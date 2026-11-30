@@ -1,10 +1,29 @@
 """Gamma and beta functions and their regularized incomplete forms, in ``float64``.
 
 All results are approximations (Lanczos, power series, continued fractions), so they are
-``float`` values accurate to roughly 1e-14 relative error, not exact decimals.
+``float`` values accurate to roughly 1e-12 or better, not exact decimals.
+
+Branching on the argument region is done by indexing a tuple of functions with a boolean
+sum, which keeps every function at a single decision point.
 """
 
+from collections.abc import Callable
 import math
+from typing import Protocol
+
+
+class _GammaRegion(Protocol):
+    """A function of ``(a, x)`` with ``x`` keyword-only."""
+
+    def __call__(self, float_a: float, *, float_x: float) -> float:
+        """Evaluate at shape ``a`` and point ``x``."""
+
+
+class _BetaRegion(Protocol):
+    """A function of ``(a, b, x)`` with ``b`` and ``x`` keyword-only."""
+
+    def __call__(self, float_a: float, *, float_b: float, float_x: float) -> float:
+        """Evaluate at shapes ``a``, ``b`` and point ``x``."""
 
 
 _LANCZOS_G = 7.0
@@ -28,10 +47,10 @@ _REFLECTION_THRESHOLD = 0.5
 
 def _lanczos_sum(float_z: float) -> float:
     """Evaluate the Lanczos partial-fraction series at ``z = x - 1``."""
-    float_series = _LANCZOS_COEFFICIENTS[0]
-    for int_k in range(1, len(_LANCZOS_COEFFICIENTS)):
-        float_series += _LANCZOS_COEFFICIENTS[int_k] / (float_z + int_k)
-    return float_series
+    return _LANCZOS_COEFFICIENTS[0] + sum(
+        float_coefficient / (float_z + int_k)
+        for int_k, float_coefficient in enumerate(_LANCZOS_COEFFICIENTS[1:], start=1)
+    )
 
 
 def _log_gamma_positive(float_x: float) -> float:
@@ -46,10 +65,34 @@ def _log_gamma_positive(float_x: float) -> float:
     )
 
 
+def _log_gamma_reflected(float_x: float) -> float:
+    """Return ``ln |Γ(x)|`` for ``x < 0.5`` through ``Γ(x)Γ(1-x) = π / sin(πx)``."""
+    float_sine = abs(math.sin(math.pi * float_x))
+    return math.log(math.pi / float_sine) - _log_gamma_positive(1.0 - float_x)
+
+
+_LOG_GAMMA_BY_REGION: tuple[Callable[[float], float], ...] = (
+    _log_gamma_positive,
+    _log_gamma_reflected,
+)
+
+
+def _check_finite(float_x: float) -> None:
+    """Raise ``ValueError`` when ``x`` is infinite or NaN."""
+    if not math.isfinite(float_x):
+        raise ValueError(f"x must be finite, got {float_x}")
+
+
 def _check_not_pole(float_x: float) -> None:
     """Raise ``ValueError`` when ``x`` is a non-positive integer, where Γ has a pole."""
     if float_x <= 0.0 and float_x == math.floor(float_x):
         raise ValueError(f"gamma has a pole at non-positive integer x={float_x}")
+
+
+def _check_no_overflow(float_x: float) -> None:
+    """Raise ``OverflowError`` when Γ(x) cannot be held by ``float64``."""
+    if float_x > _MAX_GAMMA_ARGUMENT:
+        raise OverflowError(f"gamma({float_x}) overflows float64")
 
 
 def log_gamma(float_x: float) -> float:
@@ -63,20 +106,16 @@ def log_gamma(float_x: float) -> float:
     Returns
     -------
     float
-        The natural log of the absolute value of Γ(x), relative error about 1e-14.
+        ln |Γ(x)|, error about 1e-14 relative to max(1, |ln Γ|).
 
     Raises
     ------
     ValueError
         If ``float_x`` is zero or a negative integer (a pole of Γ), or is not finite.
     """
-    if not math.isfinite(float_x):
-        raise ValueError(f"x must be finite, got {float_x}")
+    _check_finite(float_x)
     _check_not_pole(float_x)
-    if float_x < _REFLECTION_THRESHOLD:
-        float_sine = abs(math.sin(math.pi * float_x))
-        return math.log(math.pi / float_sine) - _log_gamma_positive(1.0 - float_x)
-    return _log_gamma_positive(float_x)
+    return _LOG_GAMMA_BY_REGION[float_x < _REFLECTION_THRESHOLD](float_x)
 
 
 def gamma(float_x: float) -> float:
@@ -90,7 +129,7 @@ def gamma(float_x: float) -> float:
     Returns
     -------
     float
-        Γ(x), relative error about 1e-14.
+        Γ(x), relative error below 1e-12 (grows with x, as exp amplifies the log error).
 
     Raises
     ------
@@ -99,13 +138,15 @@ def gamma(float_x: float) -> float:
     OverflowError
         If Γ(x) exceeds the ``float64`` range (x above about 171.6).
     """
-    if float_x > _MAX_GAMMA_ARGUMENT:
-        raise OverflowError(f"gamma({float_x}) overflows float64")
-    float_log = log_gamma(float_x)
-    if float_x > 0.0:
-        return math.exp(float_log)
-    float_sign = 1.0 if math.floor(float_x) % 2 == 0 else -1.0
-    return float_sign * math.exp(float_log)
+    _check_no_overflow(float_x)
+    float_negative_odd = (float_x < 0.0) * (math.floor(float_x) % 2)
+    return (1.0 - 2.0 * float_negative_odd) * math.exp(log_gamma(float_x))
+
+
+def _check_positive(float_a: float, *, float_b: float) -> None:
+    """Raise ``ValueError`` unless both ``a`` and ``b`` are positive."""
+    if float_a <= 0.0 or float_b <= 0.0:
+        raise ValueError(f"a and b must be positive, got a={float_a}, b={float_b}")
 
 
 def log_beta(float_a: float, *, float_b: float) -> float:
@@ -116,8 +157,7 @@ def log_beta(float_a: float, *, float_b: float) -> float:
     ValueError
         If ``a`` or ``b`` is not positive.
     """
-    if float_a <= 0.0 or float_b <= 0.0:
-        raise ValueError(f"a and b must be positive, got a={float_a}, b={float_b}")
+    _check_positive(float_a, float_b=float_b)
     return log_gamma(float_a) + log_gamma(float_b) - log_gamma(float_a + float_b)
 
 
@@ -138,18 +178,33 @@ def _check_gamma_arguments(float_a: float, *, float_x: float) -> None:
         raise ValueError(f"need a > 0 and x >= 0, got a={float_a}, x={float_x}")
 
 
+def _check_converged(int_iterations: int, *, str_name: str) -> None:
+    """Raise ``RuntimeError`` when an iteration used up its whole budget."""
+    if int_iterations >= _MAX_ITERATIONS:
+        raise RuntimeError(f"{str_name} did not converge in {_MAX_ITERATIONS} iterations")
+
+
+def _floor_tiny(float_value: float) -> float:
+    """Replace a value too close to zero by ``_TINY``, as the Lentz method requires."""
+    return max(abs(float_value), _TINY) * math.copysign(1.0, float_value)
+
+
+def _gamma_prefactor(float_a: float, *, float_x: float) -> float:
+    """Return ``x^a e^-x / Γ(a)``, evaluated in log space to avoid overflow."""
+    return math.exp(-float_x + float_a * math.log(float_x) - log_gamma(float_a))
+
+
 def _gamma_series(float_a: float, *, float_x: float) -> float:
     """Return ``P(a, x)`` by its power series, converging fast for ``x < a + 1``."""
     float_term = 1.0 / float_a
     float_total = float_term
-    for int_n in range(1, _MAX_ITERATIONS):
+    int_n = 0
+    while abs(float_term) >= abs(float_total) * _EPSILON and int_n < _MAX_ITERATIONS:
+        int_n += 1
         float_term *= float_x / (float_a + int_n)
         float_total += float_term
-        if abs(float_term) < abs(float_total) * _EPSILON:
-            break
-    else:
-        raise RuntimeError("incomplete gamma series did not converge")
-    return float_total * math.exp(-float_x + float_a * math.log(float_x) - log_gamma(float_a))
+    _check_converged(int_n, str_name="incomplete gamma series")
+    return float_total * _gamma_prefactor(float_a, float_x=float_x)
 
 
 def _gamma_continued_fraction(float_a: float, *, float_x: float) -> float:
@@ -158,21 +213,60 @@ def _gamma_continued_fraction(float_a: float, *, float_x: float) -> float:
     float_c = 1.0 / _TINY
     float_d = 1.0 / float_b
     float_h = float_d
-    for int_i in range(1, _MAX_ITERATIONS):
+    float_delta = 0.0
+    int_i = 0
+    while abs(float_delta - 1.0) >= _EPSILON and int_i < _MAX_ITERATIONS:
+        int_i += 1
         float_an = -int_i * (int_i - float_a)
         float_b += 2.0
-        float_d = float_an * float_d + float_b
-        float_d = _TINY if abs(float_d) < _TINY else float_d
-        float_c = float_b + float_an / float_c
-        float_c = _TINY if abs(float_c) < _TINY else float_c
-        float_d = 1.0 / float_d
+        float_d = 1.0 / _floor_tiny(float_an * float_d + float_b)
+        float_c = _floor_tiny(float_b + float_an / float_c)
         float_delta = float_d * float_c
         float_h *= float_delta
-        if abs(float_delta - 1.0) < _EPSILON:
-            break
-    else:
-        raise RuntimeError("incomplete gamma continued fraction did not converge")
-    return float_h * math.exp(-float_x + float_a * math.log(float_x) - log_gamma(float_a))
+    _check_converged(int_i, str_name="incomplete gamma continued fraction")
+    return float_h * _gamma_prefactor(float_a, float_x=float_x)
+
+
+def _lower_at_zero(float_a: float, *, float_x: float) -> float:  # noqa: ARG001
+    """Return ``P(a, 0) = 0``."""
+    return 0.0
+
+
+def _upper_at_zero(float_a: float, *, float_x: float) -> float:  # noqa: ARG001
+    """Return ``Q(a, 0) = 1``."""
+    return 1.0
+
+
+def _lower_from_series(float_a: float, *, float_x: float) -> float:
+    """Return ``P(a, x)`` from the series."""
+    return _gamma_series(float_a, float_x=float_x)
+
+
+def _lower_from_fraction(float_a: float, *, float_x: float) -> float:
+    """Return ``P(a, x)`` as ``1 - Q`` from the continued fraction."""
+    return 1.0 - _gamma_continued_fraction(float_a, float_x=float_x)
+
+
+def _upper_from_series(float_a: float, *, float_x: float) -> float:
+    """Return ``Q(a, x)`` as ``1 - P`` from the series."""
+    return 1.0 - _gamma_series(float_a, float_x=float_x)
+
+
+_LOWER_BY_REGION: tuple[_GammaRegion, ...] = (
+    _lower_at_zero,
+    _lower_from_series,
+    _lower_from_fraction,
+)
+_UPPER_BY_REGION: tuple[_GammaRegion, ...] = (
+    _upper_at_zero,
+    _upper_from_series,
+    _gamma_continued_fraction,
+)
+
+
+def _gamma_region(float_a: float, *, float_x: float) -> int:
+    """Return 0 for ``x = 0``, 1 for ``0 < x < a + 1`` and 2 for ``x >= a + 1``."""
+    return (float_x > 0.0) + (float_x >= float_a + 1.0)
 
 
 def regularized_lower_incomplete_gamma(float_a: float, *, float_x: float) -> float:
@@ -201,11 +295,7 @@ def regularized_lower_incomplete_gamma(float_a: float, *, float_x: float) -> flo
         If the iteration does not converge within 10 000 terms (huge ``a``).
     """
     _check_gamma_arguments(float_a, float_x=float_x)
-    if float_x == 0.0:
-        return 0.0
-    if float_x < float_a + 1.0:
-        return _gamma_series(float_a, float_x=float_x)
-    return 1.0 - _gamma_continued_fraction(float_a, float_x=float_x)
+    return _LOWER_BY_REGION[_gamma_region(float_a, float_x=float_x)](float_a, float_x=float_x)
 
 
 def regularized_upper_incomplete_gamma(float_a: float, *, float_x: float) -> float:
@@ -222,43 +312,101 @@ def regularized_upper_incomplete_gamma(float_a: float, *, float_x: float) -> flo
         If the iteration does not converge within 10 000 terms.
     """
     _check_gamma_arguments(float_a, float_x=float_x)
-    if float_x == 0.0:
-        return 1.0
-    if float_x < float_a + 1.0:
-        return 1.0 - _gamma_series(float_a, float_x=float_x)
-    return _gamma_continued_fraction(float_a, float_x=float_x)
+    return _UPPER_BY_REGION[_gamma_region(float_a, float_x=float_x)](float_a, float_x=float_x)
+
+
+def _lentz_step(float_term: float, *, float_c: float, float_d: float) -> tuple[float, float]:
+    """Advance the Lentz recurrence by one partial numerator, returning the new ``(c, d)``."""
+    float_new_d = 1.0 / _floor_tiny(1.0 + float_term * float_d)
+    float_new_c = _floor_tiny(1.0 + float_term / float_c)
+    return float_new_c, float_new_d
+
+
+def _beta_even_term(float_a: float, *, float_b: float, float_x: float, int_m: int) -> float:
+    """Return the ``d_(2m)`` numerator of the incomplete-beta continued fraction."""
+    float_m2 = 2.0 * int_m
+    return (
+        int_m * (float_b - int_m) * float_x / ((float_a - 1.0 + float_m2) * (float_a + float_m2))
+    )
+
+
+def _beta_odd_term(float_a: float, *, float_b: float, float_x: float, int_m: int) -> float:
+    """Return the ``d_(2m+1)`` numerator of the incomplete-beta continued fraction."""
+    float_m2 = 2.0 * int_m
+    float_numerator = -(float_a + int_m) * (float_a + float_b + int_m) * float_x
+    return float_numerator / ((float_a + float_m2) * (float_a + 1.0 + float_m2))
 
 
 def _beta_continued_fraction(float_a: float, *, float_b: float, float_x: float) -> float:
     """Return the continued fraction of ``I_x(a, b)`` by modified Lentz."""
-    float_qab = float_a + float_b
-    float_qap = float_a + 1.0
-    float_qam = float_a - 1.0
     float_c = 1.0
-    float_d = 1.0 - float_qab * float_x / float_qap
-    float_d = 1.0 / (_TINY if abs(float_d) < _TINY else float_d)
+    float_d = 1.0 / _floor_tiny(1.0 - (float_a + float_b) * float_x / (float_a + 1.0))
     float_h = float_d
-    for int_m in range(1, _MAX_ITERATIONS):
-        float_m2 = 2.0 * int_m
-        float_aa = (
-            int_m * (float_b - int_m) * float_x / ((float_qam + float_m2) * (float_a + float_m2))
+    float_delta = 0.0
+    int_m = 0
+    while abs(float_delta - 1.0) >= _EPSILON and int_m < _MAX_ITERATIONS:
+        int_m += 1
+        float_c, float_d = _lentz_step(
+            _beta_even_term(float_a, float_b=float_b, float_x=float_x, int_m=int_m),
+            float_c=float_c,
+            float_d=float_d,
         )
-        float_d = 1.0 + float_aa * float_d
-        float_d = 1.0 / (_TINY if abs(float_d) < _TINY else float_d)
-        float_c = 1.0 + float_aa / float_c
-        float_c = _TINY if abs(float_c) < _TINY else float_c
         float_h *= float_d * float_c
-        float_aa = -(float_a + int_m) * (float_qab + int_m) * float_x
-        float_aa /= (float_a + float_m2) * (float_qap + float_m2)
-        float_d = 1.0 + float_aa * float_d
-        float_d = 1.0 / (_TINY if abs(float_d) < _TINY else float_d)
-        float_c = 1.0 + float_aa / float_c
-        float_c = _TINY if abs(float_c) < _TINY else float_c
+        float_c, float_d = _lentz_step(
+            _beta_odd_term(float_a, float_b=float_b, float_x=float_x, int_m=int_m),
+            float_c=float_c,
+            float_d=float_d,
+        )
         float_delta = float_d * float_c
         float_h *= float_delta
-        if abs(float_delta - 1.0) < _EPSILON:
-            return float_h
-    raise RuntimeError("incomplete beta continued fraction did not converge")
+    _check_converged(int_m, str_name="incomplete beta continued fraction")
+    return float_h
+
+
+def _check_beta_arguments(float_a: float, *, float_b: float, float_x: float) -> None:
+    """Raise ``ValueError`` unless ``a, b > 0`` and ``0 <= x <= 1``."""
+    if float_a <= 0.0 or float_b <= 0.0 or not 0.0 <= float_x <= 1.0:
+        raise ValueError(
+            f"need a, b > 0 and 0 <= x <= 1, got a={float_a}, b={float_b}, x={float_x}"
+        )
+
+
+def _beta_front(float_a: float, *, float_b: float, float_x: float) -> float:
+    """Return ``x^a (1-x)^b / B(a, b)``, evaluated in log space."""
+    float_log_front = float_a * math.log(float_x) + float_b * math.log1p(-float_x)
+    return math.exp(float_log_front - log_beta(float_a, float_b=float_b))
+
+
+def _beta_direct(float_a: float, *, float_b: float, float_x: float) -> float:
+    """Return ``I_x(a, b)`` from the continued fraction, valid for small ``x``."""
+    float_fraction = _beta_continued_fraction(float_a, float_b=float_b, float_x=float_x)
+    return _beta_front(float_a, float_b=float_b, float_x=float_x) * float_fraction / float_a
+
+
+def _beta_swapped(float_a: float, *, float_b: float, float_x: float) -> float:
+    """Return ``I_x(a, b)`` as ``1 - I_(1-x)(b, a)``, valid for large ``x``."""
+    return 1.0 - _beta_direct(float_b, float_b=float_a, float_x=1.0 - float_x)
+
+
+def _beta_endpoint(float_a: float, *, float_b: float, float_x: float) -> float:  # noqa: ARG001
+    """Return ``I_0 = 0`` or ``I_1 = 1``, which is ``x`` itself."""
+    return float_x
+
+
+_BETA_SIDE: tuple[_BetaRegion, ...] = (_beta_direct, _beta_swapped)
+
+
+def _beta_interior(float_a: float, *, float_b: float, float_x: float) -> float:
+    """Return ``I_x(a, b)`` for ``0 < x < 1``, swapping when the fraction would converge slowly."""
+    float_split = (float_a + 1.0) / (float_a + float_b + 2.0)
+    return _BETA_SIDE[float_x >= float_split](float_a, float_b=float_b, float_x=float_x)
+
+
+_BETA_BY_REGION: tuple[_BetaRegion, ...] = (
+    _beta_endpoint,
+    _beta_endpoint,
+    _beta_interior,
+)
 
 
 def regularized_incomplete_beta(float_a: float, *, float_b: float, float_x: float) -> float:
@@ -269,8 +417,10 @@ def regularized_incomplete_beta(float_a: float, *, float_b: float, float_x: floa
 
     Parameters
     ----------
-    float_a, float_b : float
-        Shape parameters, positive.
+    float_a : float
+        Shape parameter, positive.
+    float_b : float
+        Shape parameter, positive.
     float_x : float
         Evaluation point in [0, 1].
 
@@ -286,26 +436,6 @@ def regularized_incomplete_beta(float_a: float, *, float_b: float, float_x: floa
     RuntimeError
         If the continued fraction does not converge within 10 000 terms.
     """
-    if float_a <= 0.0 or float_b <= 0.0 or not 0.0 <= float_x <= 1.0:
-        raise ValueError(
-            f"need a, b > 0 and 0 <= x <= 1, got a={float_a}, b={float_b}, x={float_x}"
-        )
-    if float_x in {0.0, 1.0}:
-        return float_x
-    float_front = math.exp(
-        -log_beta(float_a, float_b=float_b)
-        + float_a * math.log(float_x)
-        + float_b * math.log1p(-float_x)
-    )
-    if float_x < (float_a + 1.0) / (float_a + float_b + 2.0):
-        return (
-            float_front
-            * _beta_continued_fraction(float_a, float_b=float_b, float_x=float_x)
-            / float_a
-        )
-    return (
-        1.0
-        - float_front
-        * _beta_continued_fraction(float_b, float_b=float_a, float_x=1.0 - float_x)
-        / float_b
-    )
+    _check_beta_arguments(float_a, float_b=float_b, float_x=float_x)
+    int_region = (float_x > 0.0) + (float_x < 1.0)
+    return _BETA_BY_REGION[int_region](float_a, float_b=float_b, float_x=float_x)
