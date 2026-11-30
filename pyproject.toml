@@ -1,11 +1,12 @@
 [tool.poetry]
 name = "puremaths"
-version = "0.0.1"
+version = "0.0.0"  # set from the git tag, see docs/contributing.md#releasing
 description = "Hand-written numerical mathematics on a NumPy-container core: probability, interpolation, root finding, linear algebra, statistics and regression"
 authors = ["guilhermegor"]
 readme = "README.md"
 license = "MIT"
-homepage = "https://example.com/puremaths"
+homepage = "https://guilhermegor.github.io/puremaths/"
+documentation = "https://guilhermegor.github.io/puremaths/"
 repository = "https://github.com/guilhermegor/puremaths"
 keywords = ["puremaths", "python", "library"]
 packages = [{ include = "puremaths", from = "src" }]
@@ -27,6 +28,7 @@ classifiers = [
 [tool.poetry.urls]
 "Bug Reports" = "https://github.com/guilhermegor/puremaths/issues"
 "Source" = "https://github.com/guilhermegor/puremaths"
+"Documentation" = "https://guilhermegor.github.io/puremaths/"
 
 [tool.poetry.dependencies]
 python = ">=3.11,<4.0"
@@ -59,6 +61,11 @@ mkdocs-material = ">=9.5.0"
 pymdown-extensions = ">=10.0"
 mike = ">=2.1.0"
 
+[tool.poetry-dynamic-versioning]
+enable = true
+vcs = "git"
+style = "pep440"
+
 [build-system]
-requires = ["poetry-core>=1.7.0"]
-build-backend = "poetry.core.masonry.api"
+requires = ["poetry-core>=1.7.0", "poetry-dynamic-versioning>=1.4.0,<2.0.0"]
+build-backend = "poetry_dynamic_versioning.backend"
