@@ -1,4 +1,4 @@
-# Core linear algebra
+# Core operations
 
 _This page is written with #17._
 

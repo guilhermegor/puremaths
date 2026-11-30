@@ -36,7 +36,7 @@ the localized nav titles.
 The API reference is a **directory** (`docs/api/` — `index.md` overview + `reference.md`),
 never a single `api.md`: it grows once per shipped unit, and splitting it later rots every
 published deep link. Group new API pages by the codebase's own top-level split. Brand assets
-live in `docs/assets/` (placeholder `logo.png`, wired as `theme.logo`/`favicon` + the
+live in `docs/assets/` (`logo.png`, wired as `theme.logo`/`favicon` + the
 landing image), with size/position/border tuned inline on the `<img>` (`width` / `align` /
 `style="border-radius"`) in `docs/index.md` and `README.md`.
 
