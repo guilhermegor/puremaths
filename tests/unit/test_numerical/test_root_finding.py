@@ -1,0 +1,225 @@
+"""Scalar and vector root finders against textbook values, bracket guards and flags."""
+
+from collections.abc import Callable
+
+import numpy as np
+import pytest
+
+from puremaths.numerical.root_finding import (
+    RootResult,
+    bisection,
+    brent,
+    newton_raphson,
+    newton_system,
+    secant,
+)
+
+
+FLOAT_YIELD = 0.0852736277085477
+FLOAT_CUBIC_ROOT = 2.0945514815423265
+
+
+def _bond_gap(rate: float) -> float:
+    """Price of the GFP 4-year 7% bond at ``rate`` minus its market price of 950."""
+    return (
+        70 / (1 + rate)
+        + 70 / (1 + rate) ** 2
+        + 70 / (1 + rate) ** 3
+        + 1070 / (1 + rate) ** 4
+        - 950
+    )
+
+
+def _bond_slope(rate: float) -> float:
+    """Analytic derivative of ``_bond_gap``."""
+    return (
+        -70 / (1 + rate) ** 2
+        - 140 / (1 + rate) ** 3
+        - 210 / (1 + rate) ** 4
+        - 4280 / (1 + rate) ** 5
+    )
+
+
+def _square_gap(x: float) -> float:
+    """``x**2 - 2``, whose positive root is the square root of two."""
+    return x * x - 2
+
+
+def _cubic(x: float) -> float:
+    """Wallis' cubic ``x**3 - 2x - 5``."""
+    return x**3 - 2 * x - 5
+
+
+def _solve_bisection(func: Callable, *, low: float, high: float) -> RootResult:
+    return bisection(func, low=low, high=high)
+
+
+def _solve_brent(func: Callable, *, low: float, high: float) -> RootResult:
+    return brent(func, low=low, high=high)
+
+
+def _solve_newton(func: Callable, *, low: float, high: float) -> RootResult:
+    return newton_raphson(func, x0=0.5 * (low + high))
+
+
+def _solve_secant(func: Callable, *, low: float, high: float) -> RootResult:
+    return secant(func, x0=low, x1=high)
+
+
+LIST_SOLVERS = [_solve_bisection, _solve_brent, _solve_newton, _solve_secant]
+
+
+@pytest.mark.parametrize("solver", LIST_SOLVERS)
+def test_scalar_solvers_find_bond_yield(solver: Callable) -> None:
+    """Every solver recovers the 4-year bond yield, 8.527362770854770 percent."""
+    assert solver(_bond_gap, low=0.01, high=0.5).root == pytest.approx(FLOAT_YIELD, abs=1e-9)
+
+
+@pytest.mark.parametrize("solver", LIST_SOLVERS)
+def test_scalar_solvers_find_wallis_cubic_root(solver: Callable) -> None:
+    """Every solver recovers the real root 2.0945514815423265 of x**3 - 2x - 5."""
+    assert solver(_cubic, low=2.0, high=3.0).root == pytest.approx(FLOAT_CUBIC_ROOT, abs=1e-9)
+
+
+@pytest.mark.parametrize("solver", LIST_SOLVERS)
+def test_scalar_solvers_report_convergence(solver: Callable) -> None:
+    """A well-posed problem sets the convergence flag."""
+    assert solver(_square_gap, low=1.0, high=2.0).converged is True
+
+
+@pytest.mark.parametrize("solver", LIST_SOLVERS)
+def test_scalar_solvers_residual_is_small(solver: Callable) -> None:
+    """The residual at the returned root is within tolerance."""
+    assert abs(_square_gap(solver(_square_gap, low=1.0, high=2.0).root)) < 1e-9
+
+
+@pytest.mark.parametrize("solver", LIST_SOLVERS)
+def test_scalar_solvers_count_iterations(solver: Callable) -> None:
+    """At least one iteration is needed when no endpoint is a root."""
+    assert solver(_square_gap, low=1.0, high=2.0).iterations >= 1
+
+
+@pytest.mark.parametrize("solver", [bisection, brent])
+def test_bracketing_solvers_raise_without_sign_change(solver: Callable) -> None:
+    """x**2 + 1 has no sign change on [0, 1], so a bracketing solver refuses it."""
+    with pytest.raises(ValueError, match="sign change"):
+        solver(lambda x: x * x + 1, low=0.0, high=1.0)
+
+
+@pytest.mark.parametrize("solver", [bisection, brent])
+def test_bracketing_solvers_accept_reversed_bracket(solver: Callable) -> None:
+    """Swapping the endpoints gives the same root."""
+    assert solver(_square_gap, low=2.0, high=1.0).root == pytest.approx(2**0.5, abs=1e-9)
+
+
+@pytest.mark.parametrize("solver", [bisection, brent])
+def test_bracketing_solvers_return_endpoint_root(solver: Callable) -> None:
+    """An endpoint that is exactly a root is returned as is."""
+    assert solver(lambda x: x * x - 4, low=2.0, high=3.0).root == 2.0
+
+
+def test_bisection_root_stays_inside_bracket() -> None:
+    """The midpoint iterates never leave the bracket, even with a loose tolerance."""
+    float_root = bisection(_cubic, low=2.0, high=3.0, tol=1e-2).root
+    assert 2.0 <= float_root <= 3.0
+
+
+def test_bisection_halves_the_bracket() -> None:
+    """Ten halvings of a unit bracket leave a half-width below 1/1024."""
+    assert bisection(_square_gap, low=1.0, high=2.0, tol=1.0 / 1024).iterations == 9
+
+
+def test_bisection_flags_exhausted_iterations() -> None:
+    """Three halvings cannot reach 1e-12, so the flag is False."""
+    assert bisection(_square_gap, low=1.0, high=2.0, max_iter=3).converged is False
+
+
+def test_newton_finite_difference_matches_analytic_derivative() -> None:
+    """The central difference reproduces the analytic-derivative yield."""
+    float_analytic = newton_raphson(_bond_gap, x0=0.05, deriv=_bond_slope).root
+    assert newton_raphson(_bond_gap, x0=0.05).root == pytest.approx(float_analytic, abs=1e-9)
+
+
+def test_newton_quadratic_convergence_iteration_count() -> None:
+    """Newton on x**2 - 2 from 1.5 hits 1e-12 within five steps."""
+    assert newton_raphson(_square_gap, x0=1.5, deriv=lambda x: 2 * x).iterations <= 5
+
+
+def test_newton_zero_derivative_raises() -> None:
+    """A flat start (x**2 at 0 has slope 0 while f = -2 is not a root) cannot step."""
+    with pytest.raises(ValueError, match="derivative"):
+        newton_raphson(_square_gap, x0=0.0, deriv=lambda x: 2 * x)
+
+
+def test_secant_equal_starts_raise() -> None:
+    """Two identical starting points give no secant slope."""
+    with pytest.raises(ValueError, match="distinct"):
+        secant(_square_gap, x0=1.0, x1=1.0)
+
+
+def test_secant_flat_chord_raises() -> None:
+    """Equal function values at the two points give a zero-slope chord."""
+    with pytest.raises(ValueError, match="slope"):
+        secant(lambda x: x * x - 4, x0=-1.0, x1=1.0)
+
+
+@pytest.mark.parametrize("float_tol", [0.0, -1e-9])
+def test_non_positive_tolerance_raises(float_tol: float) -> None:
+    """A tolerance must be positive."""
+    with pytest.raises(ValueError, match="tol"):
+        bisection(_square_gap, low=1.0, high=2.0, tol=float_tol)
+
+
+def test_non_positive_max_iter_raises() -> None:
+    """At least one iteration must be allowed."""
+    with pytest.raises(ValueError, match="max_iter"):
+        brent(_square_gap, low=1.0, high=2.0, max_iter=0)
+
+
+def _circle_and_line(v: np.ndarray) -> np.ndarray:
+    return np.array([v[0] ** 2 + v[1] ** 2 - 4, v[0] - v[1]])
+
+
+def _circle_and_line_jacobian(v: np.ndarray) -> np.ndarray:
+    return np.array([[2 * v[0], 2 * v[1]], [1.0, -1.0]])
+
+
+def _swapped_linear(v: np.ndarray) -> np.ndarray:
+    return np.array([v[1] - 1.0, v[0] - 2.0])
+
+
+def _flat_system(v: np.ndarray) -> np.ndarray:
+    return np.array([v[0] + v[1] - 1.0, 2 * v[0] + 2 * v[1] - 2.0])
+
+
+def test_newton_system_circle_and_line_root() -> None:
+    """x^2 + y^2 = 4 and x = y meet at (sqrt 2, sqrt 2)."""
+    result = newton_system(_circle_and_line, x0=[1.0, 1.0], jac=_circle_and_line_jacobian)
+    np.testing.assert_allclose(result.root, [2**0.5, 2**0.5], atol=1e-9)
+
+
+def test_newton_system_finite_difference_jacobian_matches() -> None:
+    """Without ``jac`` the finite-difference Jacobian reaches the same root."""
+    result = newton_system(_circle_and_line, x0=[1.0, 1.0])
+    np.testing.assert_allclose(result.root, [2**0.5, 2**0.5], atol=1e-7)
+
+
+def test_newton_system_reports_convergence() -> None:
+    """A regular system sets the flag."""
+    assert newton_system(_circle_and_line, x0=[1.0, 1.0]).converged is True
+
+
+def test_newton_system_flags_exhausted_iterations() -> None:
+    """A single iteration cannot reach the tolerance."""
+    assert newton_system(_circle_and_line, x0=[1.0, 1.0], max_iter=1).converged is False
+
+
+def test_newton_system_pivots_past_zero_leading_entry() -> None:
+    """The Jacobian [[0, 1], [1, 0]] needs a row swap; the root is (2, 1)."""
+    np.testing.assert_allclose(newton_system(_swapped_linear, x0=[0.0, 0.0]).root, [2.0, 1.0])
+
+
+def test_newton_system_singular_jacobian_raises() -> None:
+    """Parallel rows make the Jacobian singular."""
+    with pytest.raises(ValueError, match="singular"):
+        newton_system(_flat_system, x0=[0.0, 0.0])
