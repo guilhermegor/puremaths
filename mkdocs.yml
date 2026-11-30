@@ -59,6 +59,8 @@ markdown_extensions:
 
 exclude_docs: |
   superpowers/
+  examples/
+  _template/
   CLAUDE.md
   AGENTS.md
   blueprintx-lessons.md

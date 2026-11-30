@@ -100,6 +100,12 @@ allow-star-arg-any = false
 [lint.per-file-ignores]
 "bin/**/*.py" = ["PLC2701"]
 
+"docs/examples/**/*.py" = [
+    "S101",
+    "PLR2004",
+    "INP001",
+]
+
 "tests/**/*.py" = [
     "S101",
     "PLC2701",
