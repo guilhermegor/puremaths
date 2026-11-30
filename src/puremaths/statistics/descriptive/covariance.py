@@ -1,0 +1,139 @@
+"""Covariance and Pearson correlation, for two series and as matrices over many variables."""
+
+import numpy as np
+from numpy.typing import ArrayLike, NDArray
+
+from puremaths._internal.utils.arrays import as_float_array
+
+
+INT_MATRIX_NDIM = 2
+INT_MIN_OBSERVATIONS = 2
+
+
+def _as_observations(array_input: ArrayLike) -> NDArray[np.float64]:
+    """Return a finite two-dimensional array with at least two rows (observations)."""
+    array_data = as_float_array(array_input)
+    if (
+        array_data.ndim != INT_MATRIX_NDIM
+        or array_data.shape[0] < INT_MIN_OBSERVATIONS
+        or not np.isfinite(array_data).all()
+    ):
+        raise ValueError(
+            "expected a finite 2-D array with observations in rows and variables in columns"
+        )
+    return array_data
+
+
+def _stack_pair(array_x: ArrayLike, *, array_y: ArrayLike) -> NDArray[np.float64]:
+    """Return two equal-length series as the two columns of one matrix."""
+    array_first = as_float_array(array_x)
+    array_second = as_float_array(array_y)
+    if array_first.shape != array_second.shape:
+        raise ValueError("the two series must have the same length")
+    return np.column_stack((array_first, array_second))
+
+
+def covariance_matrix(array_data: ArrayLike, *, int_ddof: int = 1) -> NDArray[np.float64]:
+    """Return the covariance matrix of the columns of ``array_data``.
+
+    Parameters
+    ----------
+    array_data : ArrayLike
+        A 2-D array with one observation per row and one variable per column. This is the
+        pandas orientation, the transpose of ``numpy.cov``'s default.
+    int_ddof : int, default 1
+        Delta degrees of freedom: ``1`` for the sample covariance, ``0`` for the population one.
+
+    Returns
+    -------
+    NDArray[np.float64]
+        The symmetric ``(p, p)`` matrix ``X_c' X_c / (n - int_ddof)`` of mean-centred columns.
+
+    Raises
+    ------
+    ValueError
+        If the data is not a finite 2-D array of at least two rows, or ``n <= int_ddof``.
+    """
+    array_observations = _as_observations(array_data)
+    int_n = array_observations.shape[0]
+    if int_ddof < 0 or int_n <= int_ddof:
+        raise ValueError("need 0 <= int_ddof < number of observations")
+    array_centred = array_observations - array_observations.sum(axis=0) / int_n
+    return array_centred.T @ array_centred / (int_n - int_ddof)
+
+
+def correlation_matrix(array_data: ArrayLike) -> NDArray[np.float64]:
+    """Return the Pearson correlation matrix of the columns of ``array_data``.
+
+    Parameters
+    ----------
+    array_data : ArrayLike
+        A 2-D array with one observation per row and one variable per column.
+
+    Returns
+    -------
+    NDArray[np.float64]
+        The symmetric ``(p, p)`` matrix with a unit diagonal, entries clipped to ``[-1, 1]``.
+
+    Raises
+    ------
+    ValueError
+        If the data is not a finite 2-D array of at least two rows, or a column is constant.
+    """
+    array_cov = covariance_matrix(array_data)
+    array_std = np.sqrt(np.diag(array_cov))
+    if (array_std == 0.0).any():
+        raise ValueError("correlation is undefined for a constant column")
+    array_corr = np.clip(array_cov / np.outer(array_std, array_std), -1.0, 1.0)
+    np.fill_diagonal(array_corr, 1.0)
+    return array_corr
+
+
+def covariance(array_x: ArrayLike, *, array_y: ArrayLike, int_ddof: int = 1) -> float:
+    """Return the covariance of two series of equal length.
+
+    Parameters
+    ----------
+    array_x : ArrayLike
+        The first one-dimensional series.
+    array_y : ArrayLike
+        The second one-dimensional series, same length as ``array_x``.
+    int_ddof : int, default 1
+        Delta degrees of freedom: ``1`` for the sample covariance, ``0`` for the population one.
+
+    Returns
+    -------
+    float
+        The covariance of the pair.
+
+    Raises
+    ------
+    ValueError
+        If the series differ in length or fail the checks of :func:`covariance_matrix`.
+    """
+    array_pair = _stack_pair(array_x, array_y=array_y)
+    return float(covariance_matrix(array_pair, int_ddof=int_ddof)[0, 1])
+
+
+def correlation(array_x: ArrayLike, *, array_y: ArrayLike) -> float:
+    """Return the Pearson correlation coefficient of two series of equal length.
+
+    Parameters
+    ----------
+    array_x : ArrayLike
+        The first one-dimensional series.
+    array_y : ArrayLike
+        The second one-dimensional series, same length as ``array_x``.
+
+    Returns
+    -------
+    float
+        The coefficient, in ``[-1, 1]``.
+
+    Raises
+    ------
+    ValueError
+        If the series differ in length, or either is constant.
+    """
+    array_pair = _stack_pair(array_x, array_y=array_y)
+    return float(correlation_matrix(array_pair)[0, 1])

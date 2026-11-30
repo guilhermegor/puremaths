@@ -1,0 +1,91 @@
+"""Sample quantiles for the nine Hyndman-Fan definitions, selected by quickselect."""
+
+from collections.abc import Callable
+import math
+
+import numpy as np
+from numpy.typing import ArrayLike
+
+from puremaths.statistics.descriptive._vector import as_sample, select_kth
+
+
+FLOAT_FUZZ = 4.0 * float(np.finfo(np.float64).eps)
+
+DICT_OFFSET: dict[int, Callable[[float], float]] = {
+    1: lambda float_p: 0.0,
+    2: lambda float_p: 0.0,
+    3: lambda float_p: -0.5,
+    4: lambda float_p: 0.0,
+    5: lambda float_p: 0.5,
+    6: lambda float_p: float_p,
+    7: lambda float_p: 1.0 - float_p,
+    8: lambda float_p: (float_p + 1.0) / 3.0,
+    9: lambda float_p: float_p / 4.0 + 3.0 / 8.0,
+}
+
+DICT_WEIGHT: dict[int, Callable[[float, int], float]] = {
+    1: lambda float_g, int_j: float(float_g > 0.0),
+    2: lambda float_g, int_j: 0.5 + 0.5 * float(float_g > 0.0),
+    3: lambda float_g, int_j: float(not (float_g == 0.0 and int_j % 2 == 0)),
+    4: lambda float_g, int_j: float_g,
+    5: lambda float_g, int_j: float_g,
+    6: lambda float_g, int_j: float_g,
+    7: lambda float_g, int_j: float_g,
+    8: lambda float_g, int_j: float_g,
+    9: lambda float_g, int_j: float_g,
+}
+
+TUPLE_TYPES = tuple(DICT_OFFSET)
+
+
+def _check_arguments(*, float_q: float, int_type: int) -> None:
+    """Raise ``ValueError`` for a probability outside ``[0, 1]`` or an unknown type."""
+    if not 0.0 <= float_q <= 1.0:
+        raise ValueError("float_q must lie in [0, 1]")
+    if int_type not in TUPLE_TYPES:
+        raise ValueError(f"int_type must be one of {TUPLE_TYPES}")
+
+
+def _locate(int_size: int, *, float_q: float, int_type: int) -> tuple[int, float]:
+    """Return the 1-based index ``j`` below the quantile and the weight on ``x[j + 1]``."""
+    float_position = int_size * float_q + DICT_OFFSET[int_type](float_q)
+    int_j = math.floor(float_position + FLOAT_FUZZ)
+    float_g = float_position - int_j
+    float_g *= abs(float_g) >= FLOAT_FUZZ
+    return int_j, DICT_WEIGHT[int_type](float_g, int_j)
+
+
+def quantile(array_input: ArrayLike, *, float_q: float, int_type: int = 7) -> float:
+    """Return the ``float_q`` quantile under Hyndman-Fan definition ``int_type``.
+
+    Each order statistic is found by quickselect, so the cost is O(n) on average and no sort is
+    performed. Types 1-3 are discontinuous (inverse empirical CDF); types 4-9 interpolate
+    linearly between order statistics. Type 7 is the default of R and NumPy; type 6 is the
+    default of Minitab and SPSS.
+
+    Parameters
+    ----------
+    array_input : ArrayLike
+        A non-empty one-dimensional sample of finite values.
+    float_q : float
+        The probability, in ``[0, 1]``.
+    int_type : int, default 7
+        The Hyndman-Fan definition, 1 to 9.
+
+    Returns
+    -------
+    float
+        The sample quantile.
+
+    Raises
+    ------
+    ValueError
+        If the sample is invalid, ``float_q`` is outside ``[0, 1]`` or ``int_type`` is unknown.
+    """
+    _check_arguments(float_q=float_q, int_type=int_type)
+    array_sample = as_sample(array_input)
+    int_j, float_weight = _locate(array_sample.size, float_q=float_q, int_type=int_type)
+    int_last = array_sample.size - 1
+    float_lower = select_kth(array_sample, int_k=min(max(int_j, 1), array_sample.size) - 1)
+    float_upper = select_kth(array_sample, int_k=min(max(int_j + 1, 1), int_last + 1) - 1)
+    return (1.0 - float_weight) * float_lower + float_weight * float_upper
