@@ -5,9 +5,11 @@ interpolant evaluated at the requested points. Binary64 floats are used on purpo
 are approximations, so ``Decimal`` would only add digits to an approximate value.
 """
 
+from collections.abc import Callable
 from typing import Literal
 
 import numpy as np
+from numpy.typing import ArrayLike, NDArray
 
 from puremaths._internal.utils.arrays import as_float_array
 
@@ -15,65 +17,94 @@ from puremaths._internal.utils.arrays import as_float_array
 Extrapolation = Literal["raise", "clamp", "extrapolate"]
 Boundary = Literal["natural", "clamped"]
 
+_MIN_KNOTS = 2
+
+_EXTRAPOLATION_POLICY: dict[str, Callable[[NDArray[np.float64], NDArray[np.float64]], NDArray]] = {
+    "raise": lambda arr_x, arr_q: arr_q,
+    "extrapolate": lambda arr_x, arr_q: arr_q,
+    "clamp": lambda arr_x, arr_q: np.clip(arr_q, arr_x[0], arr_x[-1]),
+}
+
+
+def _require(*, bool_ok: bool, str_message: str) -> None:
+    """Raise ``ValueError`` with ``str_message`` unless ``bool_ok`` holds."""
+    if not bool_ok:
+        raise ValueError(str_message)
+
 
 def _validate_knots(
-    arr_x: np.ndarray | list[float],
-    arr_y: np.ndarray | list[float],
-    bool_sorted: bool = True,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Return the knots as float arrays, failing on malformed input.
+    arr_x: ArrayLike, *, arr_y: ArrayLike
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Return the knots as float arrays, failing unless they are 1-D, equal-length, 2 or more.
 
     Parameters
     ----------
-    arr_x : np.ndarray | list[float]
+    arr_x : ArrayLike
         Abscissae.
-    arr_y : np.ndarray | list[float]
+    arr_y : ArrayLike
         Ordinates, one per abscissa.
-    bool_sorted : bool
-        When True the abscissae must be strictly increasing; otherwise they only need to be
-        distinct.
 
     Returns
     -------
-    tuple[np.ndarray, np.ndarray]
+    tuple[NDArray[np.float64], NDArray[np.float64]]
         The abscissae and the ordinates as 1-D float arrays.
 
     Raises
     ------
     ValueError
-        If the arrays are not 1-D of the same length with at least two knots, or if the
-        abscissae are not strictly increasing (or not distinct).
+        If the arrays are not 1-D of the same length with at least two knots.
     """
-    arr_x = as_float_array(arr_x)
-    arr_y = as_float_array(arr_y)
-    if arr_x.ndim != 1 or arr_x.shape != arr_y.shape:
-        raise ValueError("arr_x and arr_y must be 1-D arrays of the same length")
-    if arr_x.size < 2:
-        raise ValueError("at least two knots are required")
-    if bool_sorted and np.any(np.diff(arr_x) <= 0.0):
-        raise ValueError("arr_x must be strictly increasing")
-    if not bool_sorted and np.unique(arr_x).size != arr_x.size:
-        raise ValueError("arr_x must hold distinct values")
-    return arr_x, arr_y
+    arr_x_f = as_float_array(arr_x)
+    arr_y_f = as_float_array(arr_y)
+    _require(
+        bool_ok=arr_x_f.ndim == 1 and arr_x_f.shape == arr_y_f.shape,
+        str_message="arr_x and arr_y must be 1-D arrays of the same length",
+    )
+    _require(bool_ok=arr_x_f.size >= _MIN_KNOTS, str_message="at least two knots are required")
+    return arr_x_f, arr_y_f
+
+
+def _validate_sorted_knots(
+    arr_x: ArrayLike, *, arr_y: ArrayLike
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Validate the knots and require strictly increasing abscissae."""
+    arr_x_f, arr_y_f = _validate_knots(arr_x, arr_y=arr_y)
+    _require(
+        bool_ok=not np.any(np.diff(arr_x_f) <= 0.0),
+        str_message="arr_x must be strictly increasing",
+    )
+    return arr_x_f, arr_y_f
+
+
+def _validate_distinct_knots(
+    arr_x: ArrayLike, *, arr_y: ArrayLike
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Validate the knots and require distinct abscissae, in any order."""
+    arr_x_f, arr_y_f = _validate_knots(arr_x, arr_y=arr_y)
+    _require(
+        bool_ok=np.unique(arr_x_f).size == arr_x_f.size,
+        str_message="arr_x must hold distinct values",
+    )
+    return arr_x_f, arr_y_f
 
 
 def _apply_extrapolation(
-    arr_x: np.ndarray, arr_x_new: np.ndarray, str_extrapolation: str
-) -> np.ndarray:
+    arr_x: NDArray[np.float64], *, arr_x_new: ArrayLike, str_extrapolation: str
+) -> NDArray[np.float64]:
     """Apply the extrapolation policy to the query points.
 
     Parameters
     ----------
-    arr_x : np.ndarray
+    arr_x : NDArray[np.float64]
         Sorted knot abscissae.
-    arr_x_new : np.ndarray
+    arr_x_new : ArrayLike
         Query points.
     str_extrapolation : str
         ``"raise"``, ``"clamp"`` (hold the end value) or ``"extrapolate"`` (leave untouched).
 
     Returns
     -------
-    np.ndarray
+    NDArray[np.float64]
         The query points, clipped to the knot range when the policy is ``"clamp"``.
 
     Raises
@@ -81,38 +112,42 @@ def _apply_extrapolation(
     ValueError
         If the policy is unknown, or is ``"raise"`` and a point lies outside the knot range.
     """
-    if str_extrapolation not in ("raise", "clamp", "extrapolate"):
-        raise ValueError(f"unknown extrapolation policy: {str_extrapolation!r}")
-    bool_outside = bool(np.any((arr_x_new < arr_x[0]) | (arr_x_new > arr_x[-1])))
-    if str_extrapolation == "raise" and bool_outside:
-        raise ValueError("query point outside the knot range; choose an extrapolation policy")
-    if str_extrapolation == "clamp":
-        return np.clip(arr_x_new, arr_x[0], arr_x[-1])
-    return arr_x_new
+    _require(
+        bool_ok=str_extrapolation in _EXTRAPOLATION_POLICY,
+        str_message=f"unknown extrapolation policy: {str_extrapolation!r}",
+    )
+    arr_q = as_float_array(arr_x_new)
+    bool_outside = bool(np.any((arr_q < arr_x[0]) | (arr_q > arr_x[-1])))
+    _require(
+        bool_ok=not (str_extrapolation == "raise" and bool_outside),
+        str_message="query point outside the knot range; choose an extrapolation policy",
+    )
+    return _EXTRAPOLATION_POLICY[str_extrapolation](arr_x, arr_q)
 
 
-def _segment_index(arr_x: np.ndarray, arr_x_new: np.ndarray) -> np.ndarray:
+def _segment_index(arr_x: NDArray[np.float64], *, arr_q: NDArray[np.float64]) -> NDArray[np.intp]:
     """Return, for each query point, the index of the knot interval that contains it."""
-    return np.clip(np.searchsorted(arr_x, arr_x_new, side="right") - 1, 0, arr_x.size - 2)
+    return np.clip(np.searchsorted(arr_x, arr_q, side="right") - 1, 0, arr_x.size - _MIN_KNOTS)
 
 
 def linear_interpolation(
-    arr_x: np.ndarray | list[float],
-    arr_y: np.ndarray | list[float],
-    arr_x_new: np.ndarray | list[float] | float,
+    arr_x: ArrayLike,
+    *,
+    arr_y: ArrayLike,
+    arr_x_new: ArrayLike,
     str_extrapolation: Extrapolation = "raise",
-) -> np.ndarray:
+) -> NDArray[np.float64]:
     """Interpolate piecewise linearly between consecutive knots.
 
     Cost is O(m log n) for m query points over n knots.
 
     Parameters
     ----------
-    arr_x : np.ndarray | list[float]
+    arr_x : ArrayLike
         Strictly increasing abscissae.
-    arr_y : np.ndarray | list[float]
+    arr_y : ArrayLike
         Ordinates, one per abscissa.
-    arr_x_new : np.ndarray | list[float] | float
+    arr_x_new : ArrayLike
         Query points.
     str_extrapolation : Extrapolation
         ``"raise"`` (default) fails outside the knot range, ``"clamp"`` holds the end ordinate
@@ -120,7 +155,7 @@ def linear_interpolation(
 
     Returns
     -------
-    np.ndarray
+    NDArray[np.float64]
         Interpolated values, shaped like ``arr_x_new``.
 
     Raises
@@ -128,28 +163,29 @@ def linear_interpolation(
     ValueError
         On malformed knots, an unknown policy, or an out-of-range point under ``"raise"``.
     """
-    arr_x, arr_y = _validate_knots(arr_x, arr_y)
-    arr_q = _apply_extrapolation(arr_x, as_float_array(arr_x_new), str_extrapolation)
-    arr_i = _segment_index(arr_x, arr_q)
-    arr_t = (arr_q - arr_x[arr_i]) / (arr_x[arr_i + 1] - arr_x[arr_i])
-    return arr_y[arr_i] + arr_t * (arr_y[arr_i + 1] - arr_y[arr_i])
+    arr_x_f, arr_y_f = _validate_sorted_knots(arr_x, arr_y=arr_y)
+    arr_q = _apply_extrapolation(arr_x_f, arr_x_new=arr_x_new, str_extrapolation=str_extrapolation)
+    arr_i = _segment_index(arr_x_f, arr_q=arr_q)
+    arr_t = (arr_q - arr_x_f[arr_i]) / (arr_x_f[arr_i + 1] - arr_x_f[arr_i])
+    return arr_y_f[arr_i] + arr_t * (arr_y_f[arr_i + 1] - arr_y_f[arr_i])
 
 
 def nearest_interpolation(
-    arr_x: np.ndarray | list[float],
-    arr_y: np.ndarray | list[float],
-    arr_x_new: np.ndarray | list[float] | float,
+    arr_x: ArrayLike,
+    *,
+    arr_y: ArrayLike,
+    arr_x_new: ArrayLike,
     str_extrapolation: Extrapolation = "raise",
-) -> np.ndarray:
+) -> NDArray[np.float64]:
     """Return the ordinate of the nearest knot; a tie goes to the lower knot.
 
     Parameters
     ----------
-    arr_x : np.ndarray | list[float]
+    arr_x : ArrayLike
         Strictly increasing abscissae.
-    arr_y : np.ndarray | list[float]
+    arr_y : ArrayLike
         Ordinates, one per abscissa.
-    arr_x_new : np.ndarray | list[float] | float
+    arr_x_new : ArrayLike
         Query points.
     str_extrapolation : Extrapolation
         ``"raise"`` (default) fails outside the knot range; ``"clamp"`` and ``"extrapolate"``
@@ -157,7 +193,7 @@ def nearest_interpolation(
 
     Returns
     -------
-    np.ndarray
+    NDArray[np.float64]
         Ordinates of the nearest knots, shaped like ``arr_x_new``.
 
     Raises
@@ -165,18 +201,16 @@ def nearest_interpolation(
     ValueError
         On malformed knots, an unknown policy, or an out-of-range point under ``"raise"``.
     """
-    arr_x, arr_y = _validate_knots(arr_x, arr_y)
-    arr_q = _apply_extrapolation(arr_x, as_float_array(arr_x_new), str_extrapolation)
-    arr_i = _segment_index(arr_x, arr_q)
-    arr_upper = (arr_q - arr_x[arr_i]) > (arr_x[arr_i + 1] - arr_q)
-    return arr_y[arr_i + arr_upper.astype(int)]
+    arr_x_f, arr_y_f = _validate_sorted_knots(arr_x, arr_y=arr_y)
+    arr_q = _apply_extrapolation(arr_x_f, arr_x_new=arr_x_new, str_extrapolation=str_extrapolation)
+    arr_i = _segment_index(arr_x_f, arr_q=arr_q)
+    arr_upper = (arr_q - arr_x_f[arr_i]) > (arr_x_f[arr_i + 1] - arr_q)
+    return arr_y_f[arr_i + arr_upper.astype(int)]
 
 
 def lagrange_interpolation(
-    arr_x: np.ndarray | list[float],
-    arr_y: np.ndarray | list[float],
-    arr_x_new: np.ndarray | list[float] | float,
-) -> np.ndarray:
+    arr_x: ArrayLike, *, arr_y: ArrayLike, arr_x_new: ArrayLike
+) -> NDArray[np.float64]:
     """Evaluate the unique polynomial of degree n-1 through n knots, in Lagrange form.
 
     Cost is O(m n^2) for m query points. Runge phenomenon: on equispaced knots the error of
@@ -187,16 +221,16 @@ def lagrange_interpolation(
 
     Parameters
     ----------
-    arr_x : np.ndarray | list[float]
+    arr_x : ArrayLike
         Distinct abscissae, in any order.
-    arr_y : np.ndarray | list[float]
+    arr_y : ArrayLike
         Ordinates, one per abscissa.
-    arr_x_new : np.ndarray | list[float] | float
+    arr_x_new : ArrayLike
         Query points.
 
     Returns
     -------
-    np.ndarray
+    NDArray[np.float64]
         Polynomial values, shaped like ``arr_x_new``.
 
     Raises
@@ -204,33 +238,32 @@ def lagrange_interpolation(
     ValueError
         On malformed knots.
     """
-    arr_x, arr_y = _validate_knots(arr_x, arr_y, bool_sorted=False)
+    arr_x_f, arr_y_f = _validate_distinct_knots(arr_x, arr_y=arr_y)
     arr_q = as_float_array(arr_x_new)
-    arr_diff = arr_q.reshape(-1, 1) - arr_x.reshape(1, -1)
+    arr_diff = arr_q.reshape(-1, 1) - arr_x_f.reshape(1, -1)
     arr_total = np.zeros(arr_q.size)
-    for int_j in range(arr_x.size):
+    for int_j in range(arr_x_f.size):
         arr_basis = np.prod(np.delete(arr_diff, int_j, axis=1), axis=1)
-        arr_total += arr_y[int_j] * arr_basis / np.prod(arr_x[int_j] - np.delete(arr_x, int_j))
+        arr_denominator = np.prod(arr_x_f[int_j] - np.delete(arr_x_f, int_j))
+        arr_total += arr_y_f[int_j] * arr_basis / arr_denominator
     return arr_total.reshape(arr_q.shape)
 
 
-def newton_divided_differences(
-    arr_x: np.ndarray | list[float], arr_y: np.ndarray | list[float]
-) -> np.ndarray:
+def newton_divided_differences(arr_x: ArrayLike, *, arr_y: ArrayLike) -> NDArray[np.float64]:
     """Return the Newton coefficients ``f[x0], f[x0,x1], ..., f[x0,...,xn-1]``.
 
     Cost is O(n^2). The coefficients depend on the order of the knots, not on the query.
 
     Parameters
     ----------
-    arr_x : np.ndarray | list[float]
+    arr_x : ArrayLike
         Distinct abscissae.
-    arr_y : np.ndarray | list[float]
+    arr_y : ArrayLike
         Ordinates, one per abscissa.
 
     Returns
     -------
-    np.ndarray
+    NDArray[np.float64]
         The divided-difference coefficients, one per knot.
 
     Raises
@@ -238,20 +271,18 @@ def newton_divided_differences(
     ValueError
         On malformed knots.
     """
-    arr_x, arr_y = _validate_knots(arr_x, arr_y, bool_sorted=False)
-    arr_coef = arr_y.copy()
-    for int_j in range(1, arr_x.size):
+    arr_x_f, arr_y_f = _validate_distinct_knots(arr_x, arr_y=arr_y)
+    arr_coef = arr_y_f.copy()
+    for int_j in range(1, arr_x_f.size):
         arr_coef[int_j:] = (arr_coef[int_j:] - arr_coef[int_j - 1 : -1]) / (
-            arr_x[int_j:] - arr_x[:-int_j]
+            arr_x_f[int_j:] - arr_x_f[:-int_j]
         )
     return arr_coef
 
 
 def newton_interpolation(
-    arr_x: np.ndarray | list[float],
-    arr_y: np.ndarray | list[float],
-    arr_x_new: np.ndarray | list[float] | float,
-) -> np.ndarray:
+    arr_x: ArrayLike, *, arr_y: ArrayLike, arr_x_new: ArrayLike
+) -> NDArray[np.float64]:
     """Evaluate the Newton form of the interpolating polynomial by nested multiplication.
 
     Same polynomial as ``lagrange_interpolation`` (and the same Runge-phenomenon caveat), but
@@ -259,16 +290,16 @@ def newton_interpolation(
 
     Parameters
     ----------
-    arr_x : np.ndarray | list[float]
+    arr_x : ArrayLike
         Distinct abscissae.
-    arr_y : np.ndarray | list[float]
+    arr_y : ArrayLike
         Ordinates, one per abscissa.
-    arr_x_new : np.ndarray | list[float] | float
+    arr_x_new : ArrayLike
         Query points.
 
     Returns
     -------
-    np.ndarray
+    NDArray[np.float64]
         Polynomial values, shaped like ``arr_x_new``.
 
     Raises
@@ -276,90 +307,200 @@ def newton_interpolation(
     ValueError
         On malformed knots.
     """
-    arr_coef = newton_divided_differences(arr_x, arr_y)
-    arr_x = as_float_array(arr_x)
+    arr_coef = newton_divided_differences(arr_x, arr_y=arr_y)
+    arr_x_f = as_float_array(arr_x)
     arr_q = as_float_array(arr_x_new)
     arr_value = np.full(arr_q.shape, arr_coef[-1])
-    for int_k in range(arr_x.size - 2, -1, -1):
-        arr_value = arr_value * (arr_q - arr_x[int_k]) + arr_coef[int_k]
+    for int_k in range(arr_x_f.size - _MIN_KNOTS, -1, -1):
+        arr_value = arr_value * (arr_q - arr_x_f[int_k]) + arr_coef[int_k]
     return arr_value
 
 
+def _forward_sweep(
+    *,
+    arr_lower: NDArray[np.float64],
+    arr_diag: NDArray[np.float64],
+    arr_upper: NDArray[np.float64],
+    arr_rhs: NDArray[np.float64],
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Eliminate the sub-diagonal; ``arr_upper`` is padded with a trailing zero (length n)."""
+    arr_c = np.zeros(arr_diag.size)
+    arr_d = np.zeros(arr_diag.size)
+    arr_c[0] = arr_upper[0] / arr_diag[0]
+    arr_d[0] = arr_rhs[0] / arr_diag[0]
+    for int_i in range(1, arr_diag.size):
+        float_den = arr_diag[int_i] - arr_lower[int_i - 1] * arr_c[int_i - 1]
+        arr_c[int_i] = arr_upper[int_i] / float_den
+        arr_d[int_i] = (arr_rhs[int_i] - arr_lower[int_i - 1] * arr_d[int_i - 1]) / float_den
+    return arr_c, arr_d
+
+
+def _back_substitute(
+    *, arr_c: NDArray[np.float64], arr_d: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    """Recover the solution from the swept coefficients, last row first."""
+    arr_sol = arr_d.copy()
+    for int_i in range(arr_d.size - _MIN_KNOTS, -1, -1):
+        arr_sol[int_i] = arr_d[int_i] - arr_c[int_i] * arr_sol[int_i + 1]
+    return arr_sol
+
+
 def _solve_tridiagonal(
-    arr_lower: np.ndarray, arr_diag: np.ndarray, arr_upper: np.ndarray, arr_rhs: np.ndarray
-) -> np.ndarray:
+    *,
+    arr_lower: NDArray[np.float64],
+    arr_diag: NDArray[np.float64],
+    arr_upper: NDArray[np.float64],
+    arr_rhs: NDArray[np.float64],
+) -> NDArray[np.float64]:
     """Solve a tridiagonal system with the Thomas algorithm in O(n).
 
     No pivoting is done: the spline systems are strictly diagonally dominant, so it is stable.
 
     Parameters
     ----------
-    arr_lower : np.ndarray
+    arr_lower : NDArray[np.float64]
         Sub-diagonal, length n-1.
-    arr_diag : np.ndarray
+    arr_diag : NDArray[np.float64]
         Diagonal, length n.
-    arr_upper : np.ndarray
+    arr_upper : NDArray[np.float64]
         Super-diagonal, length n-1.
-    arr_rhs : np.ndarray
+    arr_rhs : NDArray[np.float64]
         Right-hand side, length n.
 
     Returns
     -------
-    np.ndarray
+    NDArray[np.float64]
         The solution, length n.
     """
-    int_n = arr_diag.size
-    arr_c = np.zeros(int_n - 1)
-    arr_d = np.zeros(int_n)
-    arr_c[0] = arr_upper[0] / arr_diag[0]
-    arr_d[0] = arr_rhs[0] / arr_diag[0]
-    for int_i in range(1, int_n):
-        float_den = arr_diag[int_i] - arr_lower[int_i - 1] * arr_c[int_i - 1]
-        if int_i < int_n - 1:
-            arr_c[int_i] = arr_upper[int_i] / float_den
-        arr_d[int_i] = (arr_rhs[int_i] - arr_lower[int_i - 1] * arr_d[int_i - 1]) / float_den
-    arr_sol = arr_d.copy()
-    for int_i in range(int_n - 2, -1, -1):
-        arr_sol[int_i] = arr_d[int_i] - arr_c[int_i] * arr_sol[int_i + 1]
-    return arr_sol
+    arr_c, arr_d = _forward_sweep(
+        arr_lower=arr_lower,
+        arr_diag=arr_diag,
+        arr_upper=np.append(arr_upper, 0.0),
+        arr_rhs=arr_rhs,
+    )
+    return _back_substitute(arr_c=arr_c, arr_d=arr_d)
+
+
+def _natural_ends(
+    *,
+    arr_h: NDArray[np.float64],
+    arr_slope: NDArray[np.float64],
+    list_system: list[NDArray[np.float64]],
+    tuple_end_slopes: tuple[float, float],
+) -> None:
+    """Natural condition: ``M = 0`` at both ends, which the identity end rows already encode."""
+
+
+def _clamped_ends(
+    *,
+    arr_h: NDArray[np.float64],
+    arr_slope: NDArray[np.float64],
+    list_system: list[NDArray[np.float64]],
+    tuple_end_slopes: tuple[float, float],
+) -> None:
+    """Clamped condition: rewrite the first and last rows to prescribe the end slopes."""
+    arr_lower, arr_diag, arr_upper, arr_rhs = list_system
+    arr_diag[0], arr_upper[0] = 2.0 * arr_h[0], arr_h[0]
+    arr_rhs[0] = 6.0 * (arr_slope[0] - tuple_end_slopes[0])
+    arr_diag[-1], arr_lower[-1] = 2.0 * arr_h[-1], arr_h[-1]
+    arr_rhs[-1] = 6.0 * (tuple_end_slopes[1] - arr_slope[-1])
+
+
+_BOUNDARY_ENDS = {"natural": _natural_ends, "clamped": _clamped_ends}
 
 
 def _spline_second_derivatives(
-    arr_x: np.ndarray,
-    arr_y: np.ndarray,
+    arr_x: NDArray[np.float64],
+    *,
+    arr_y: NDArray[np.float64],
     str_boundary: str,
-    float_slope_start: float,
-    float_slope_end: float,
-) -> np.ndarray:
+    tuple_end_slopes: tuple[float, float],
+) -> NDArray[np.float64]:
     """Return the spline's second derivatives at the knots (the "moments")."""
     arr_h = np.diff(arr_x)
     arr_slope = np.diff(arr_y) / arr_h
     arr_diag = np.ones(arr_x.size)
-    arr_upper = np.zeros(arr_x.size - 1)
-    arr_lower = np.zeros(arr_x.size - 1)
-    arr_rhs = np.zeros(arr_x.size)
     arr_diag[1:-1] = 2.0 * (arr_h[:-1] + arr_h[1:])
+    arr_upper = np.zeros(arr_x.size - 1)
     arr_upper[1:] = arr_h[1:]
+    arr_lower = np.zeros(arr_x.size - 1)
     arr_lower[:-1] = arr_h[:-1]
+    arr_rhs = np.zeros(arr_x.size)
     arr_rhs[1:-1] = 6.0 * (arr_slope[1:] - arr_slope[:-1])
-    if str_boundary == "clamped":
-        arr_diag[0], arr_upper[0] = 2.0 * arr_h[0], arr_h[0]
-        arr_rhs[0] = 6.0 * (arr_slope[0] - float_slope_start)
-        arr_diag[-1], arr_lower[-1] = 2.0 * arr_h[-1], arr_h[-1]
-        arr_rhs[-1] = 6.0 * (float_slope_end - arr_slope[-1])
-    return _solve_tridiagonal(arr_lower, arr_diag, arr_upper, arr_rhs)
+    list_system = [arr_lower, arr_diag, arr_upper, arr_rhs]
+    _BOUNDARY_ENDS[str_boundary](
+        arr_h=arr_h,
+        arr_slope=arr_slope,
+        list_system=list_system,
+        tuple_end_slopes=tuple_end_slopes,
+    )
+    return _solve_tridiagonal(
+        arr_lower=arr_lower, arr_diag=arr_diag, arr_upper=arr_upper, arr_rhs=arr_rhs
+    )
+
+
+def _spline_terms(
+    arr_x: NDArray[np.float64], *, arr_q: NDArray[np.float64]
+) -> tuple[NDArray[np.intp], NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
+    """Return the interval index, its width and the weights ``a`` and ``b`` for each query."""
+    arr_i = _segment_index(arr_x, arr_q=arr_q)
+    arr_h = arr_x[arr_i + 1] - arr_x[arr_i]
+    return arr_i, arr_h, (arr_x[arr_i + 1] - arr_q) / arr_h, (arr_q - arr_x[arr_i]) / arr_h
+
+
+def _spline_value(
+    arr_x: NDArray[np.float64],
+    *,
+    arr_y: NDArray[np.float64],
+    arr_m: NDArray[np.float64],
+    arr_q: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """Evaluate S(x) on each query's interval."""
+    arr_i, arr_h, arr_a, arr_b = _spline_terms(arr_x, arr_q=arr_q)
+    arr_cubic = (arr_a**3 - arr_a) * arr_m[arr_i] + (arr_b**3 - arr_b) * arr_m[arr_i + 1]
+    return arr_a * arr_y[arr_i] + arr_b * arr_y[arr_i + 1] + arr_cubic * arr_h**2 / 6.0
+
+
+def _spline_slope(
+    arr_x: NDArray[np.float64],
+    *,
+    arr_y: NDArray[np.float64],
+    arr_m: NDArray[np.float64],
+    arr_q: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """Evaluate S'(x) on each query's interval."""
+    arr_i, arr_h, arr_a, arr_b = _spline_terms(arr_x, arr_q=arr_q)
+    arr_chord = (arr_y[arr_i + 1] - arr_y[arr_i]) / arr_h
+    arr_bend = (3.0 * arr_b**2 - 1.0) * arr_m[arr_i + 1] - (3.0 * arr_a**2 - 1.0) * arr_m[arr_i]
+    return arr_chord + arr_bend * arr_h / 6.0
+
+
+def _spline_curvature(
+    arr_x: NDArray[np.float64],
+    *,
+    arr_y: NDArray[np.float64],
+    arr_m: NDArray[np.float64],
+    arr_q: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """Evaluate S''(x), linear on each interval between the moments."""
+    arr_i, _, arr_a, arr_b = _spline_terms(arr_x, arr_q=arr_q)
+    return arr_a * arr_m[arr_i] + arr_b * arr_m[arr_i + 1]
+
+
+_SPLINE_DERIVATIVE = {0: _spline_value, 1: _spline_slope, 2: _spline_curvature}
 
 
 def cubic_spline(
-    arr_x: np.ndarray | list[float],
-    arr_y: np.ndarray | list[float],
-    arr_x_new: np.ndarray | list[float] | float,
+    arr_x: ArrayLike,
+    *,
+    arr_y: ArrayLike,
+    arr_x_new: ArrayLike,
     str_boundary: Boundary = "natural",
     float_slope_start: float = 0.0,
     float_slope_end: float = 0.0,
     int_derivative: int = 0,
     str_extrapolation: Extrapolation = "raise",
-) -> np.ndarray:
+) -> NDArray[np.float64]:
     """Evaluate the cubic spline through the knots, or one of its derivatives.
 
     The spline is C2 at the knots. The second derivatives at the knots solve a tridiagonal
@@ -367,11 +508,11 @@ def cubic_spline(
 
     Parameters
     ----------
-    arr_x : np.ndarray | list[float]
+    arr_x : ArrayLike
         Strictly increasing abscissae.
-    arr_y : np.ndarray | list[float]
+    arr_y : ArrayLike
         Ordinates, one per abscissa.
-    arr_x_new : np.ndarray | list[float] | float
+    arr_x_new : ArrayLike
         Query points.
     str_boundary : Boundary
         ``"natural"`` (default) sets the second derivative to zero at both ends; ``"clamped"``
@@ -388,7 +529,7 @@ def cubic_spline(
 
     Returns
     -------
-    np.ndarray
+    NDArray[np.float64]
         Spline values (or derivatives), shaped like ``arr_x_new``.
 
     Raises
@@ -397,31 +538,20 @@ def cubic_spline(
         On malformed knots, an unknown boundary, policy or derivative order, or an
         out-of-range point under ``"raise"``.
     """
-    arr_x, arr_y = _validate_knots(arr_x, arr_y)
-    if str_boundary not in ("natural", "clamped"):
-        raise ValueError(f"unknown boundary condition: {str_boundary!r}")
-    if int_derivative not in (0, 1, 2):
-        raise ValueError("int_derivative must be 0, 1 or 2")
-    arr_q = _apply_extrapolation(arr_x, as_float_array(arr_x_new), str_extrapolation)
+    arr_x_f, arr_y_f = _validate_sorted_knots(arr_x, arr_y=arr_y)
+    _require(
+        bool_ok=str_boundary in _BOUNDARY_ENDS,
+        str_message=f"unknown boundary condition: {str_boundary!r}",
+    )
+    _require(
+        bool_ok=int_derivative in _SPLINE_DERIVATIVE,
+        str_message="int_derivative must be 0, 1 or 2",
+    )
+    arr_q = _apply_extrapolation(arr_x_f, arr_x_new=arr_x_new, str_extrapolation=str_extrapolation)
     arr_m = _spline_second_derivatives(
-        arr_x, arr_y, str_boundary, float_slope_start, float_slope_end
+        arr_x_f,
+        arr_y=arr_y_f,
+        str_boundary=str_boundary,
+        tuple_end_slopes=(float_slope_start, float_slope_end),
     )
-    arr_i = _segment_index(arr_x, arr_q)
-    arr_h = arr_x[arr_i + 1] - arr_x[arr_i]
-    arr_a = (arr_x[arr_i + 1] - arr_q) / arr_h
-    arr_b = (arr_q - arr_x[arr_i]) / arr_h
-    arr_m0, arr_m1 = arr_m[arr_i], arr_m[arr_i + 1]
-    if int_derivative == 2:
-        return arr_a * arr_m0 + arr_b * arr_m1
-    if int_derivative == 1:
-        arr_slope = (arr_y[arr_i + 1] - arr_y[arr_i]) / arr_h
-        return (
-            arr_slope
-            - (3.0 * arr_a**2 - 1.0) / 6.0 * arr_h * arr_m0
-            + (3.0 * arr_b**2 - 1.0) / 6.0 * arr_h * arr_m1
-        )
-    return (
-        arr_a * arr_y[arr_i]
-        + arr_b * arr_y[arr_i + 1]
-        + ((arr_a**3 - arr_a) * arr_m0 + (arr_b**3 - arr_b) * arr_m1) * arr_h**2 / 6.0
-    )
+    return _SPLINE_DERIVATIVE[int_derivative](arr_x_f, arr_y=arr_y_f, arr_m=arr_m, arr_q=arr_q)

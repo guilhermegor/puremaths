@@ -1,4 +1,4 @@
-"""Interpolation: linear, nearest, Lagrange, Newton and cubic spline against hand-derived values."""
+"""Interpolation: linear, nearest, Lagrange, Newton and cubic spline, hand-derived values."""
 
 import numpy as np
 import pytest
@@ -38,59 +38,72 @@ def test_linear_interpolation_inside_range_matches_chord(
     float_expected : float
         Hand-computed chord value.
     """
-    assert linear_interpolation(LIST_X_KINK, LIST_Y_KINK, float_x) == pytest.approx(float_expected)
+    assert linear_interpolation(
+        LIST_X_KINK, arr_y=LIST_Y_KINK, arr_x_new=float_x
+    ) == pytest.approx(float_expected)
 
 
 def test_linear_interpolation_extrapolate_extends_first_segment() -> None:
     """The ``extrapolate`` policy continues the first segment (slope 2) to the left."""
-    arr_out = linear_interpolation(LIST_X_KINK, LIST_Y_KINK, -1.0, "extrapolate")
+    arr_out = linear_interpolation(
+        LIST_X_KINK, arr_y=LIST_Y_KINK, arr_x_new=-1.0, str_extrapolation="extrapolate"
+    )
     assert arr_out == pytest.approx(-2.0)
 
 
 def test_linear_interpolation_clamp_holds_end_value() -> None:
     """The ``clamp`` policy returns the last ordinate beyond the last knot."""
-    assert linear_interpolation(LIST_X_KINK, LIST_Y_KINK, 5.0, "clamp") == pytest.approx(2.0)
+    assert linear_interpolation(
+        LIST_X_KINK, arr_y=LIST_Y_KINK, arr_x_new=5.0, str_extrapolation="clamp"
+    ) == pytest.approx(2.0)
 
 
 def test_linear_interpolation_outside_range_raises_by_default() -> None:
     """Extrapolation is never silent: the default policy raises."""
     with pytest.raises(ValueError, match="outside the knot range"):
-        linear_interpolation(LIST_X_KINK, LIST_Y_KINK, 5.0)
+        linear_interpolation(LIST_X_KINK, arr_y=LIST_Y_KINK, arr_x_new=5.0)
 
 
 def test_linear_interpolation_unknown_policy_raises() -> None:
     """A misspelled policy is rejected rather than treated as a default."""
     with pytest.raises(ValueError, match="unknown extrapolation policy"):
-        linear_interpolation(LIST_X_KINK, LIST_Y_KINK, 0.5, "silent")  # type: ignore[arg-type]
+        linear_interpolation(
+            LIST_X_KINK, arr_y=LIST_Y_KINK, arr_x_new=0.5, str_extrapolation="silent"
+        )  # type: ignore[arg-type]
 
 
 def test_linear_interpolation_unsorted_knots_raise() -> None:
     """Abscissae must be strictly increasing."""
     with pytest.raises(ValueError, match="strictly increasing"):
-        linear_interpolation([0.0, 2.0, 1.0], [0.0, 1.0, 2.0], 0.5)
+        linear_interpolation([0.0, 2.0, 1.0], arr_y=[0.0, 1.0, 2.0], arr_x_new=0.5)
 
 
 def test_linear_interpolation_length_mismatch_raises() -> None:
     """Abscissae and ordinates must have the same length."""
     with pytest.raises(ValueError, match="same length"):
-        linear_interpolation([0.0, 1.0], [0.0, 1.0, 2.0], 0.5)
+        linear_interpolation([0.0, 1.0], arr_y=[0.0, 1.0, 2.0], arr_x_new=0.5)
 
 
 def test_linear_interpolation_single_knot_raises() -> None:
     """At least two knots are needed."""
     with pytest.raises(ValueError, match="at least two knots"):
-        linear_interpolation([0.0], [1.0], 0.0, "clamp")
+        linear_interpolation([0.0], arr_y=[1.0], arr_x_new=0.0, str_extrapolation="clamp")
 
 
 def test_linear_interpolation_preserves_query_shape() -> None:
     """A 2-D query returns a 2-D result."""
     arr_query = np.array([[0.5, 1.0], [2.0, 3.0]])
-    assert linear_interpolation(LIST_X_KINK, LIST_Y_KINK, arr_query).shape == (2, 2)
+    assert linear_interpolation(LIST_X_KINK, arr_y=LIST_Y_KINK, arr_x_new=arr_query).shape == (
+        2,
+        2,
+    )
 
 
 def test_linear_interpolation_reproduces_a_linear_function() -> None:
     """A line ``2x + 1`` sampled at uneven knots is recovered exactly between them."""
-    assert linear_interpolation([0.0, 0.3, 2.0], [1.0, 1.6, 5.0], 1.7) == pytest.approx(4.4)
+    assert linear_interpolation(
+        [0.0, 0.3, 2.0], arr_y=[1.0, 1.6, 5.0], arr_x_new=1.7
+    ) == pytest.approx(4.4)
 
 
 @pytest.mark.parametrize(
@@ -110,25 +123,29 @@ def test_nearest_interpolation_returns_nearest_knot_value(
     float_expected : float
         Ordinate of the nearest knot.
     """
-    assert nearest_interpolation(LIST_X_KINK, [10.0, 20.0, 30.0], float_x) == pytest.approx(
-        float_expected
-    )
+    assert nearest_interpolation(
+        LIST_X_KINK, arr_y=[10.0, 20.0, 30.0], arr_x_new=float_x
+    ) == pytest.approx(float_expected)
 
 
 def test_nearest_interpolation_outside_range_raises_by_default() -> None:
     """The same explicit extrapolation policy applies to nearest."""
     with pytest.raises(ValueError, match="outside the knot range"):
-        nearest_interpolation(LIST_X_KINK, [10.0, 20.0, 30.0], -0.1)
+        nearest_interpolation(LIST_X_KINK, arr_y=[10.0, 20.0, 30.0], arr_x_new=-0.1)
 
 
 def test_lagrange_interpolation_recovers_parabola_outside_knots() -> None:
     """Three points of ``x^2`` determine it, so the value at 3 is 9."""
-    assert lagrange_interpolation(LIST_X_SQUARE, LIST_Y_SQUARE, 3.0) == pytest.approx(9.0)
+    assert lagrange_interpolation(
+        LIST_X_SQUARE, arr_y=LIST_Y_SQUARE, arr_x_new=3.0
+    ) == pytest.approx(9.0)
 
 
 def test_lagrange_interpolation_accepts_unsorted_knots() -> None:
     """Order of the knots does not change the polynomial."""
-    assert lagrange_interpolation([2.0, 0.0, 1.0], [4.0, 0.0, 1.0], 3.0) == pytest.approx(9.0)
+    assert lagrange_interpolation(
+        [2.0, 0.0, 1.0], arr_y=[4.0, 0.0, 1.0], arr_x_new=3.0
+    ) == pytest.approx(9.0)
 
 
 @pytest.mark.parametrize("float_knot", [0.0, 1.0, 2.0])
@@ -141,54 +158,60 @@ def test_lagrange_interpolation_passes_through_every_knot(*, float_knot: float) 
         One of the abscissae.
     """
     float_y = dict(zip(LIST_X_SQUARE, LIST_Y_SQUARE, strict=True))[float_knot]
-    assert lagrange_interpolation(LIST_X_SQUARE, LIST_Y_SQUARE, float_knot) == pytest.approx(
-        float_y
-    )
+    assert lagrange_interpolation(
+        LIST_X_SQUARE, arr_y=LIST_Y_SQUARE, arr_x_new=float_knot
+    ) == pytest.approx(float_y)
 
 
 def test_lagrange_interpolation_duplicate_knots_raise() -> None:
     """Repeated abscissae make the polynomial undefined."""
     with pytest.raises(ValueError, match="distinct"):
-        lagrange_interpolation([0.0, 1.0, 1.0], [0.0, 1.0, 2.0], 0.5)
+        lagrange_interpolation([0.0, 1.0, 1.0], arr_y=[0.0, 1.0, 2.0], arr_x_new=0.5)
 
 
 def test_newton_divided_differences_match_hand_table() -> None:
     """Points of ``x^3`` at 1, 2, 3 give the coefficients 1, 7, 6."""
-    arr_coef = newton_divided_differences([1.0, 2.0, 3.0], [1.0, 8.0, 27.0])
+    arr_coef = newton_divided_differences([1.0, 2.0, 3.0], arr_y=[1.0, 8.0, 27.0])
     assert arr_coef.tolist() == pytest.approx([1.0, 7.0, 6.0])
 
 
 def test_newton_interpolation_matches_lagrange() -> None:
     """Both forms are the same polynomial: the value at 3 is 9."""
-    assert newton_interpolation(LIST_X_SQUARE, LIST_Y_SQUARE, 3.0) == pytest.approx(9.0)
+    assert newton_interpolation(
+        LIST_X_SQUARE, arr_y=LIST_Y_SQUARE, arr_x_new=3.0
+    ) == pytest.approx(9.0)
 
 
 def test_newton_interpolation_evaluates_many_points() -> None:
     """A vector of queries is evaluated pointwise on ``x^2``."""
-    arr_out = newton_interpolation(LIST_X_SQUARE, LIST_Y_SQUARE, [-1.0, 0.5, 3.0])
+    arr_out = newton_interpolation(LIST_X_SQUARE, arr_y=LIST_Y_SQUARE, arr_x_new=[-1.0, 0.5, 3.0])
     assert arr_out.tolist() == pytest.approx([1.0, 0.25, 9.0])
 
 
 def test_cubic_spline_natural_matches_hand_solution() -> None:
     """Tent data give moments (0, -3, 0), so S(0.5) = 0.5 + 0.1875."""
-    assert cubic_spline(LIST_X_TENT, LIST_Y_TENT, 0.5) == pytest.approx(0.6875)
+    assert cubic_spline(LIST_X_TENT, arr_y=LIST_Y_TENT, arr_x_new=0.5) == pytest.approx(0.6875)
 
 
 def test_cubic_spline_natural_second_derivative_at_knot_is_hand_moment() -> None:
     """The tent's middle knot carries the second derivative -3."""
-    assert cubic_spline(LIST_X_TENT, LIST_Y_TENT, 1.0, int_derivative=2) == pytest.approx(-3.0)
+    assert cubic_spline(
+        LIST_X_TENT, arr_y=LIST_Y_TENT, arr_x_new=1.0, int_derivative=2
+    ) == pytest.approx(-3.0)
 
 
 def test_cubic_spline_natural_has_zero_curvature_at_the_ends() -> None:
     """The natural condition sets the second derivative to zero at both ends."""
-    assert cubic_spline(LIST_X_TENT, LIST_Y_TENT, 2.0, int_derivative=2) == pytest.approx(0.0)
+    assert cubic_spline(
+        LIST_X_TENT, arr_y=LIST_Y_TENT, arr_x_new=2.0, int_derivative=2
+    ) == pytest.approx(0.0)
 
 
 def test_cubic_spline_first_derivative_is_zero_at_symmetric_peak() -> None:
     """The symmetric tent has a flat peak at its middle knot."""
-    assert cubic_spline(LIST_X_TENT, LIST_Y_TENT, 1.0, int_derivative=1) == pytest.approx(
-        0.0, abs=1e-12
-    )
+    assert cubic_spline(
+        LIST_X_TENT, arr_y=LIST_Y_TENT, arr_x_new=1.0, int_derivative=1
+    ) == pytest.approx(0.0, abs=1e-12)
 
 
 @pytest.mark.parametrize("float_knot", [0.0, 1.0, 2.0, 4.0])
@@ -202,7 +225,7 @@ def test_cubic_spline_passes_through_every_knot(*, float_knot: float) -> None:
     """
     list_x, list_y = [0.0, 1.0, 2.0, 4.0], [1.0, 3.0, 2.0, 5.0]
     float_y = dict(zip(list_x, list_y, strict=True))[float_knot]
-    assert cubic_spline(list_x, list_y, float_knot) == pytest.approx(float_y)
+    assert cubic_spline(list_x, arr_y=list_y, arr_x_new=float_knot) == pytest.approx(float_y)
 
 
 @pytest.mark.parametrize("int_derivative", [0, 1, 2])
@@ -216,20 +239,20 @@ def test_cubic_spline_is_c2_at_interior_knots(*, int_derivative: int) -> None:
     """
     list_x, list_y = [0.0, 1.0, 2.0, 4.0], [1.0, 3.0, 2.0, 5.0]
     arr_sides = cubic_spline(
-        list_x, list_y, [2.0 - 1e-9, 2.0 + 1e-9], int_derivative=int_derivative
+        list_x, arr_y=list_y, arr_x_new=[2.0 - 1e-9, 2.0 + 1e-9], int_derivative=int_derivative
     )
     assert arr_sides[0] == pytest.approx(arr_sides[1], abs=1e-6)
 
 
 def test_cubic_spline_natural_reproduces_a_linear_function() -> None:
     """Data on ``2x + 1`` give zero moments, so the spline is that line."""
-    arr_out = cubic_spline([0.0, 0.3, 2.0, 3.0], [1.0, 1.6, 5.0, 7.0], 1.7)
+    arr_out = cubic_spline([0.0, 0.3, 2.0, 3.0], arr_y=[1.0, 1.6, 5.0, 7.0], arr_x_new=1.7)
     assert arr_out == pytest.approx(4.4)
 
 
 def test_cubic_spline_clamped_single_piece_is_smoothstep() -> None:
     """With zero end slopes on [0, 1] the cubic is ``3t^2 - 2t^3``; at 0.25 it is 0.15625."""
-    arr_out = cubic_spline([0.0, 1.0], [0.0, 1.0], 0.25, str_boundary="clamped")
+    arr_out = cubic_spline([0.0, 1.0], arr_y=[0.0, 1.0], arr_x_new=0.25, str_boundary="clamped")
     assert arr_out == pytest.approx(0.15625)
 
 
@@ -237,8 +260,8 @@ def test_cubic_spline_clamped_honours_end_slopes() -> None:
     """The first derivative at the right end equals the prescribed slope."""
     arr_out = cubic_spline(
         [0.0, 1.0, 2.0],
-        [0.0, 1.0, 0.0],
-        2.0,
+        arr_y=[0.0, 1.0, 0.0],
+        arr_x_new=2.0,
         str_boundary="clamped",
         float_slope_start=0.5,
         float_slope_end=-1.0,
@@ -251,8 +274,8 @@ def test_cubic_spline_clamped_reproduces_a_linear_function() -> None:
     """Clamping to the true slope recovers ``2x + 1`` exactly."""
     arr_out = cubic_spline(
         [0.0, 0.3, 2.0],
-        [1.0, 1.6, 5.0],
-        1.7,
+        arr_y=[1.0, 1.6, 5.0],
+        arr_x_new=1.7,
         str_boundary="clamped",
         float_slope_start=2.0,
         float_slope_end=2.0,
@@ -262,27 +285,32 @@ def test_cubic_spline_clamped_reproduces_a_linear_function() -> None:
 
 def test_cubic_spline_two_knots_natural_is_the_chord() -> None:
     """Two knots leave no curvature to fit: the natural spline is the line."""
-    assert cubic_spline([0.0, 2.0], [1.0, 5.0], 0.5) == pytest.approx(2.0)
+    assert cubic_spline([0.0, 2.0], arr_y=[1.0, 5.0], arr_x_new=0.5) == pytest.approx(2.0)
 
 
 def test_cubic_spline_outside_range_raises_by_default() -> None:
     """Extrapolation is never silent for the spline either."""
     with pytest.raises(ValueError, match="outside the knot range"):
-        cubic_spline(LIST_X_TENT, LIST_Y_TENT, 2.5)
+        cubic_spline(LIST_X_TENT, arr_y=LIST_Y_TENT, arr_x_new=2.5)
 
 
 def test_cubic_spline_extrapolate_continues_the_last_cubic() -> None:
     """Beyond x = 2 the last cubic keeps going; for the tent it is ``-3.. `` below zero."""
-    assert cubic_spline(LIST_X_TENT, LIST_Y_TENT, 3.0, str_extrapolation="extrapolate") < 0.0
+    assert (
+        cubic_spline(
+            LIST_X_TENT, arr_y=LIST_Y_TENT, arr_x_new=3.0, str_extrapolation="extrapolate"
+        )
+        < 0.0
+    )
 
 
 def test_cubic_spline_unknown_boundary_raises() -> None:
     """Only ``natural`` and ``clamped`` are defined."""
     with pytest.raises(ValueError, match="unknown boundary"):
-        cubic_spline(LIST_X_TENT, LIST_Y_TENT, 0.5, str_boundary="periodic")  # type: ignore[arg-type]
+        cubic_spline(LIST_X_TENT, arr_y=LIST_Y_TENT, arr_x_new=0.5, str_boundary="periodic")  # type: ignore[arg-type]
 
 
 def test_cubic_spline_bad_derivative_order_raises() -> None:
     """Derivative orders above 2 are rejected."""
     with pytest.raises(ValueError, match="int_derivative"):
-        cubic_spline(LIST_X_TENT, LIST_Y_TENT, 0.5, int_derivative=3)
+        cubic_spline(LIST_X_TENT, arr_y=LIST_Y_TENT, arr_x_new=0.5, int_derivative=3)
