@@ -1,28 +1,19 @@
-# **API Reference**
+# **Reference**
 
-Public interface for this library.
+The index of every public name, generated details below it. Each module's full reference sits at
+the end of its page under **Modules**, next to the theory and examples it belongs with.
 
 > **See also:** [Usage](../usage.md)
 
----
+## Public names
 
-## Adding new modules
+Every name in `puremaths.__all__` gets one row here, added in the PR that exports it
+(`bin/check_docs_drift.py` fails a name this page never mentions).
 
-Place new modules under `src/puremaths/`. Export public symbols from `src/puremaths/__init__.py` so callers can do:
+| Name | Module page |
+|------|-------------|
+| `__version__` | — (the installed distribution's version) |
 
-```python
-from puremaths import __version__
-```
+## Package
 
-Follow the one-class-per-file convention: utility functions with no shared state belong at module level, not wrapped in a class.
-
----
-
-## Conventions
-
-| Convention | Rule |
-|------------|------|
-| Type hints | Required on all public functions, including `-> None` return types |
-| Docstrings | NumPy style; explain *why*, not *what* |
-| Variable names | Type-prefixed (`str_`, `list_`, `cls_`, `dict_`, …) |
-| Testing | `unittest`; one assertion per test; name as `test_<unit>_<scenario>_<expected>` |
+::: puremaths
