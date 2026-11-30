@@ -49,6 +49,11 @@ Every public module gets a study page (design: `.specs/features/module-docs/desi
 - Sections, in this order: Theory, From formula to code, Usage, Use cases, API reference.
   `tests/unit/test_docs_module_pages.py` fails a page that drops or reorders one.
 - Formulas: `$…$` inline, `$$…$$` display (arithmatex + MathJax).
+  `docs/javascripts/mathjax.js` re-typesets on every instant-navigation page change, and
+  returns early while `MathJax.typesetPromise` is missing: on first load `document$` can
+  fire before MathJax finishes starting (`startup` exists before the output and typeset
+  methods do), and MathJax then typesets that page itself once ready. The file carries no
+  comments (`check_comment_budget.py`), so this is where that reasoning lives.
 - The example is a plain script at `docs/examples/<subpackage>/<module>.py`: a module
   docstring, no functions, public imports only, expected values as `assert` lines. The page
   includes it with `--8<--`; `tests/unit/test_docs_examples.py` runs it and checks the include.
