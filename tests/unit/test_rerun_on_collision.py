@@ -2,6 +2,7 @@
 
 import functools
 import importlib.util
+import io
 from pathlib import Path
 import sys
 from unittest import mock
@@ -179,7 +180,7 @@ def test_update_failures_are_logged_and_the_run_still_exits_0(
     monkeypatch.delenv("BASE_BRANCH", raising=False)
     monkeypatch.delenv("RERUN_EXCLUDE_FILES", raising=False)
     list_prs = [{"number": int_pr, "draft": False, "user": {"type": "User"}} for int_pr in (1, 2)]
-    exc_err = urllib.error.HTTPError("u", 422, "m", None, None)
+    exc_err = urllib.error.HTTPError("u", 422, "m", None, io.BytesIO())
     dict_pull = {"head": {"sha": "old"}}
     list_side = [
         {"files": [{"filename": "a.py"}]},
