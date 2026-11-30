@@ -2,8 +2,6 @@
 
 from pathlib import Path
 
-import pytest
-
 
 PATH_PACKAGE = Path(__file__).resolve().parents[2] / "src" / "puremaths"
 
@@ -54,7 +52,7 @@ def _mixed_packages(path_root: Path) -> list[str]:
 
 
 def _package_id(path_package: Path) -> str:
-    """Name a parametrized case by its path under ``src``."""
+    """Return the package's path under ``src``, as the discovery test compares it."""
     return path_package.relative_to(PATH_PACKAGE.parent).as_posix()
 
 
@@ -81,20 +79,17 @@ def _mixes_subpackages_and_modules(path_package: Path) -> bool:
     return bool_has_subpackage and bool_has_module
 
 
-@pytest.mark.parametrize("path_package", _public_packages(), ids=_package_id)
-def test_package_layout_holds_subpackages_or_modules_never_both(path_package: Path) -> None:
-    """A public package that gains a module beside a subpackage fails, naming the package.
+def test_package_layout_holds_subpackages_or_modules_never_both() -> None:
+    """No public package mixes the two; a failure lists every offending package.
 
-    Parameters
-    ----------
-    path_package : Path
-        One public package under ``src/puremaths``, the root included.
+    It runs ``_mixed_packages``, the same function the planted-tree test below proves names
+    exactly the mixed package, so the check and its should-fail case share one code path.
     """
-    assert not _mixes_subpackages_and_modules(path_package), _package_id(path_package)
+    assert _mixed_packages(PATH_PACKAGE) == []
 
 
 def test_package_layout_discovery_reaches_nested_public_packages() -> None:
-    """Discovery finds a nested package, so the parametrized check cannot pass on zero cases."""
+    """Discovery finds a nested package, so the layout check cannot pass on an empty scan."""
     assert "puremaths/probability/interface" in map(_package_id, _public_packages())
 
 
