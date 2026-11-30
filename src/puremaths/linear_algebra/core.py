@@ -408,8 +408,8 @@ def distance(arr_left: ArrayLike, *, arr_right: ArrayLike, float_order: float = 
         First vector.
     arr_right : ArrayLike
         Second vector, same length.
-    float_order : float, default 2.0
-        The order ``p``, at least 1. 1 is Manhattan, 2 is Euclidean.
+    float_order : float, optional
+        The order ``p``, at least 1. 1 is Manhattan, 2 is Euclidean. Defaults to 2.
 
     Returns
     -------
