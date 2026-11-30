@@ -28,8 +28,9 @@ def check_probability(value: float, *, name: str, open_bounds: bool = False) -> 
         The number to check.
     name : str
         The argument name, used in the error message.
-    open_bounds : bool, default False
-        When True the interval is the open ``(0, 1)``; otherwise the closed ``[0, 1]``.
+    open_bounds : bool, optional
+        When True the interval is the open ``(0, 1)``; otherwise (the default) the
+        closed ``[0, 1]``.
 
     Raises
     ------
