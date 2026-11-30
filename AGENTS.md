@@ -61,6 +61,18 @@ detail: re-export each class from the package `__all__` and let consumers write
 `schemas/` package. Accepted cost: the class's `__module__` (tracebacks, mkdocstrings paths,
 pickles) shows the `_internal` path, so moving the file later is a pickle-compatibility change.
 
+## Subpackages
+
+- `special/` — gamma, beta, their incomplete forms, erf.
+- `numerical/` — interpolation, root finding, quadrature, differentiation, optimization.
+- `prob/` — distributions behind one SciPy-style interface (`pdf`, `cdf`, `ppf`, `sf`, …).
+- `linalg/` — matrix operations by hand; NumPy arrays are only containers.
+- `stats/` — descriptive statistics and hypothesis tests.
+
+Dependencies run one way: `special`, `numerical` → `prob` → `stats`. `linalg` depends on
+nothing else in the package. Each module's study page lives under `docs/<subpackage>/`
+(see `docs/AGENTS.md`).
+
 ## Architecture
 
 - **One public class per module/file.** The public class is named after the file

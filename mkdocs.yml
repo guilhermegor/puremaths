@@ -7,6 +7,23 @@ nav:
   - Guide:
       - Usage: usage.md
       - Examples: examples.md
+  - Modules:
+      - Special functions:
+          - special/index.md
+          - Gamma and beta: special/gamma_beta.md
+      - Numerical methods:
+          - numerical/index.md
+          - Interpolation: numerical/interpolation.md
+          - Root finding: numerical/root_finding.md
+      - Probability:
+          - prob/index.md
+          - Distribution interface: prob/distribution.md
+      - Linear algebra:
+          - linalg/index.md
+          - Core operations: linalg/core.md
+      - Statistics:
+          - stats/index.md
+          - Descriptive statistics: stats/descriptive.md
   - API Reference:
       - Overview: api/index.md
       - Reference: api/reference.md

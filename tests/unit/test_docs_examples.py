@@ -35,10 +35,14 @@ def _imported_modules(path_example: Path) -> list[str]:
 
 
 def _included_paths() -> set[str]:
-    """Return every example path that a docs page pulls in with ``--8<--``."""
+    """Return every example path a published page pulls in with ``--8<--``.
+
+    ``docs/_template`` is skipped: its include names a placeholder path, not a file.
+    """
     return {
         str_match
         for path_page in (PATH_ROOT / "docs").rglob("*.md")
+        if "_template" not in path_page.parts
         for str_match in RE_INCLUDE.findall(path_page.read_text(encoding="utf-8"))
     }
 

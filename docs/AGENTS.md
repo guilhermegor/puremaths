@@ -39,3 +39,19 @@ published deep link. Group new API pages by the codebase's own top-level split. 
 live in `docs/assets/` (placeholder `logo.png`, wired as `theme.logo`/`favicon` + the
 landing image), with size/position/border tuned inline on the `<img>` (`width` / `align` /
 `style="border-radius"`) in `docs/index.md` and `README.md`.
+
+## Module pages
+
+Every public module gets a study page (design: `.specs/features/module-docs/design.md`).
+
+- Path: `docs/<subpackage>/<module>.md`, listed in `docs/<subpackage>/index.md` and in `nav:`
+  under **Modules** in the same commit. Start from `docs/_template/module.md`.
+- Sections, in this order: Theory, From formula to code, Usage, Use cases, API reference.
+  `tests/unit/test_docs_module_pages.py` fails a page that drops or reorders one.
+- Formulas: `$…$` inline, `$$…$$` display (arithmatex + MathJax).
+- The example is a plain script at `docs/examples/<subpackage>/<module>.py`: a module
+  docstring, no functions, public imports only, expected values as `assert` lines. The page
+  includes it with `--8<--`; `tests/unit/test_docs_examples.py` runs it and checks the include.
+- Add the `::: puremaths.<subpackage>.<module>` directive in the PR that creates the module,
+  never before: a directive for a missing module breaks `mkdocs build --strict`.
+- *Use cases* ends with a `### When to use which` table when the module offers alternatives.
