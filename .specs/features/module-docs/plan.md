@@ -111,8 +111,13 @@
 **Files:**
 - Modify: `pyproject.toml` and `poetry.lock` via `poetry add --group docs "mkdocstrings[python]"`
 - Modify: `mkdocs.yml` (`plugins:` and `nav:`)
-- Delete: `docs/api/reference.md`
+- Modify: `docs/api/reference.md` (kept, see the ruling below)
 - Modify: `docs/api/index.md`
+
+> **Ruling during execution:** `docs/api/reference.md` was kept rather than deleted.
+> `bin/check_docs_drift.py` requires every `__all__` name to appear in it, so it stays as the
+> public-name index and ends in `::: puremaths`. Step 2's delete and the `::: puremaths` in
+> `docs/api/index.md` did not ship; spec ASM-005 records the same change.
 
 - [ ] **Step 1: Configure.**
   - `mkdocs.yml` gets its first `plugins:` block. It must list `- search` first, because declaring `plugins:` drops the implicit search.

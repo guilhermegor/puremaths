@@ -66,8 +66,11 @@ My calls, all accepted by the owner on 2026-11-30.
   the result and CI checks it (a value in a comment could drift). One parametrized test,
   `tests/unit/test_docs_examples.py`, runs every file under `docs/examples/` with `runpy`. The page
   includes the file with `--8<-- "docs/examples/<subpackage>/<module>.py"`.
-- ASM-005: `mkdocstrings[python]` joins the docs dependency group and replaces the hand-written
-  `docs/api/reference.md`.
+- ASM-005: `mkdocstrings[python]` joins the docs dependency group and renders every reference
+  (each module page ends in its `:::` line). `docs/api/reference.md` stays as the index of public
+  names, because `bin/check_docs_drift.py` requires every `__all__` name to appear there, and it
+  ends in `::: puremaths`. That index is the only hand-kept list; the reference itself is
+  generated. (Changed during execution; the plan's Task 4 records the same ruling.)
 - ASM-006: Derivations go only as deep as needed to explain the formula, cite the source (e.g.
   Costa Neto & Cymbalista, eq. 5.13) and flag known errata.
 - ASM-007: Wiring is serialized. The prep commit before wave 1 adds the extensions, the template,
