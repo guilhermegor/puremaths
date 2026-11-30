@@ -33,7 +33,7 @@ directory and the `pyproject.toml` placeholders via `envsubst`.
 ```
 src/<project_name>/
     __init__.py            # the public API surface (control it with __all__)
-    main.py                # library core / entry point — rename or split as it grows
+    <subpackage>/          # one per roadmap area: prob, numerical, linalg, stats, regression, metrics
     _internal/             # PRIVATE — ships in the wheel, but not a public API
         utils/             # vendored helpers (dtypes, tabular_reader, retry/, http_downloader,
                            #   text, zip_extractor, br_identifiers, typing/)
@@ -161,5 +161,24 @@ summary: run `poe enable_pages` once afterwards.
 
 ## Placeholder files (remove before 1.0.0)
 
-The example boilerplate is `main()` in `main.py`, its test in `tests/unit/test_main.py` and the `main` re-export in the package
-`__init__.py`. Delete or replace them, and every doc or example that still shows the greeting.
+The starter `main()` (its module, test, re-export and docs) was removed in puremaths#3. The
+remaining unused scaffold modules are removed before 1.0.0 in puremaths#23.
+
+## Dependency boundary (puremaths-specific)
+
+Every algorithm is written by hand; the old stpstone code and external libraries are a
+specification and a test oracle, never an implementation.
+
+- **Runtime:** `numpy` only, as a container — `ndarray`, dtypes, indexing, broadcasting,
+  elementwise arithmetic, `asarray`/`zeros`/`ones`/`sum`/`cumsum`.
+- **Banned in `src/`** by ruff `TID251` (`ruff.toml`, `[lint.flake8-tidy-imports.banned-api]`):
+  `scipy`, `sklearn`, `statsmodels`, `sympy`, `cvxopt`, `mystic`, `numdifftools`, and the
+  algorithmic half of numpy (`linalg`, `random`, `polynomial`, `fft`, `std`, `var`, `cov`,
+  `corrcoef`, `percentile`, `quantile`, `median`, `polyfit`, `interp`, `gradient`, `trapz`,
+  `trapezoid`). `banned-api` also catches attribute access such as `np.linalg.solve`.
+- **Allowed in `tests/`** as oracles: the same libraries, declared as dev dependencies.
+- **Inputs:** route every vector argument through
+  `puremaths._internal.utils.arrays.as_float_array`, which accepts list, tuple, nested lists,
+  `range` and `ndarray`, and rejects `dict` and `set` with `TypeError`.
+- Signatures use `float`, never `Decimal`: these values approximate irrationals, and the
+  dominant error is the method's truncation error, not decimal representation.

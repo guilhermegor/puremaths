@@ -24,7 +24,11 @@ Hand-written numerical mathematics on a NumPy-container core: probability, inter
 <!-- slug: features -->
 ## Features
 
-- The capabilities users care about, one line each.
+- Every algorithm is written by hand and readable; `numpy` is the only runtime dependency, used
+  as a container (arrays, dtypes, broadcasting), never for its algorithms.
+- Inputs accept `list`, `tuple`, nested lists, `range` and `ndarray`; outputs are `ndarray`.
+- Not a performance replacement for SciPy: correctness is tested against SciPy, scikit-learn and
+  statsmodels as oracles, but speed is not a goal.
 
 <!-- slug: documentation -->
 ## Documentation
@@ -66,8 +70,15 @@ venv's `poe` on its own. Behind a TLS-inspecting proxy with `bin/corporate_ca.pe
 <!-- slug: usage -->
 ### Usage
 
-Run the project through its entry points under `src/`; replace this paragraph with the
-commands your users run first.
+```python
+import puremaths
+
+
+print(puremaths.__version__)
+```
+
+The mathematical modules ship one roadmap issue at a time; see the
+[usage guide](https://guilhermegor.github.io/puremaths/usage/).
 
 <!-- slug: project-structure -->
 ## Project Structure

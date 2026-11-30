@@ -9,33 +9,37 @@ Examples for installing and using this library.
 ## Installation
 
 ```bash
-pip install <package-name>
+pip install puremaths
 ```
 
 Or with Poetry:
 
 ```bash
-poetry add <package-name>
+poetry add puremaths
 ```
 
-With an optional extra, keep the extras identical on both sides:
-
-```bash
-pip install "<package-name>[<extra>]"
-poetry add "<package-name>[<extra>]"
-```
-
-Every `pip install` line has a Poetry twin.
+The only runtime dependency is `numpy`, used as an array container. Every algorithm is
+written by hand in this package.
 
 ---
 
 ## Basic usage
 
-```python
-from <package_name>.main import main
+The public modules land one roadmap issue at a time; until the first one ships, the
+package exposes only its version:
 
-main()
+```python
+import puremaths
+
+print(puremaths.__version__)
 ```
+
+### Accepted inputs
+
+Functions that take a vector accept a `list`, a `tuple`, nested lists, a `range` or a
+`numpy.ndarray`, and return `numpy.ndarray` (scalars stay `float`). A `dict` or a `set` is
+rejected with `TypeError`: a set has no order, and a dict is ambiguous between its keys and
+its values, so pass `d.values()` explicitly.
 
 ---
 
