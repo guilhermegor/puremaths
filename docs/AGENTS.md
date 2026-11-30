@@ -53,5 +53,6 @@ Every public module gets a study page (design: `.specs/features/module-docs/desi
   docstring, no functions, public imports only, expected values as `assert` lines. The page
   includes it with `--8<--`; `tests/unit/test_docs_examples.py` runs it and checks the include.
 - Add the `::: puremaths.<subpackage>.<module>` directive in the PR that creates the module,
-  never before: a directive for a missing module breaks `mkdocs build --strict`.
+  never before: a directive for a missing module breaks `mkdocs build --strict`. Once the module
+  exists, `tests/unit/test_docs_module_pages.py` fails a page that lacks the directive.
 - *Use cases* ends with a `### When to use which` table when the module offers alternatives.
