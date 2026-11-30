@@ -1,5 +1,7 @@
 """Toy distributions that implement only the abstract surface, so every default is exercised."""
 
+# ruff: noqa: PLR6301
+
 import pytest
 
 from puremaths.probability.interface.continuous_distribution import ContinuousDistribution

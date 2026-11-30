@@ -1,25 +1,42 @@
 # Distribution
 
-_This page is written with #41._
+The abstract base every univariate distribution implements. It fixes the SciPy-style method names (`cdf`, `ppf`, `sf`, `isf`, …) and writes every derived quantity once, so a concrete distribution supplies only its closed forms. It sits at the bottom of `probability`; consumers annotate against `Distribution`, never a concrete class.
 
 ## Theory
 
+A random variable $X$ is described by its cumulative distribution function
+
 $$F(x) = P(X \le x)$$
 
-_Written with #41._
+and, for $q \in (0, 1)$, by its quantile function $F^{-1}(q)$ (`ppf`). Everything else on the base class is derived from these two:
+
+- survival function $S(x) = 1 - F(x)$ (`sf`) and its inverse $S^{-1}(q) = F^{-1}(1 - q)$ (`isf`);
+- median $F^{-1}(1/2)$;
+- central interval of probability $c$: $\left[F^{-1}\!\left(\tfrac{1-c}{2}\right),\ F^{-1}\!\left(\tfrac{1+c}{2}\right)\right]$;
+- $\log F$, $\log S$ and the cumulative hazard $H(x) = -\log S(x)$.
+
+Method names follow SciPy, not R's `d/p/q/r`, because SciPy is the test oracle and comparisons then read one to one. Source: Costa Neto & Cymbalista, *Probabilidades*, appendix II (reliability).
 
 ## From formula to code
 
-_Written with #41._
+The class uses the Template Method: `mean`, `var`, `cdf`, `ppf` and `support` are abstract, and the rest are concrete defaults built from them, each $O(1)$ calls to the abstract methods. A subclass overrides a default when a stable closed form exists (the normal `logpdf` is $-z^2/2 - \log(\sigma\sqrt{2\pi})$, not $\log$ of the density).
+
+- `std` is `sqrt(var)`.
+- A zero probability gives `-inf` from the log methods, never a `ValueError`.
+- `interval` rejects a confidence outside $(0, 1)$ and `ppf` rejects a probability outside $[0, 1]$ with `ValueError`.
+- `support` returns a tuple: the points for a discrete law, the two bounds for a continuous one.
+- Arguments are plain `float`, since these values approximate real numbers rather than decimal quantities.
 
 ## Usage
 
-_Written with #41._
+```python
+--8<-- "docs/examples/probability/interface/distribution.py"
+```
 
 ## Use cases
 
-_Written with #41._
+Pricing, hypothesis tests and Monte Carlo take a `Distribution` injected, so the same code runs on any law: a confidence interval of a statistic, a value-at-risk read as `isf`, the survival probability of a contract as `sf`.
 
 ## API reference
 
-_Written with #41._
+::: puremaths.probability.interface.distribution

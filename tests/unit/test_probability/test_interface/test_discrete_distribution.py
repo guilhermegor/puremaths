@@ -1,4 +1,4 @@
-"""``DiscreteDistribution``: summation defaults on a toy law with masses 0.2, 0.3, 0.5 at 1, 2, 3."""
+"""``DiscreteDistribution``: summation defaults on a toy law (masses 0.2, 0.3, 0.5 at 1, 2, 3)."""
 
 import math
 
@@ -43,7 +43,9 @@ def test_std_is_square_root_of_var(toy_discrete: DiscreteDistribution) -> None:
 
 
 @pytest.mark.parametrize(("k", "expected"), [(0, 1.0), (1, 2.3), (2, 5.9), (3, 16.1)])
-def test_moment_is_raw_moment(toy_discrete: DiscreteDistribution, k: int, expected: float) -> None:
+def test_moment_is_raw_moment(
+    toy_discrete: DiscreteDistribution, *, k: int, expected: float
+) -> None:
     """``E[X**k]`` for k = 0..3, e.g. ``0.2 + 2.4 + 13.5 = 16.1`` at k = 3."""
     assert toy_discrete.moment(k) == pytest.approx(expected)
 
@@ -69,7 +71,7 @@ def test_entropy_is_minus_sum_p_log_p(toy_discrete: DiscreteDistribution) -> Non
     ("x", "expected"), [(0.5, 0.0), (1.0, 0.2), (2.0, 0.5), (2.5, 0.5), (3.0, 1.0), (9.0, 1.0)]
 )
 def test_cdf_is_cumulative_sum(
-    toy_discrete: DiscreteDistribution, x: float, expected: float
+    toy_discrete: DiscreteDistribution, *, x: float, expected: float
 ) -> None:
     """The cdf is a right-continuous step function."""
     assert toy_discrete.cdf(x) == pytest.approx(expected)
@@ -79,21 +81,21 @@ def test_cdf_is_cumulative_sum(
     ("q", "expected"), [(0.0, 1.0), (0.2, 1.0), (0.21, 2.0), (0.5, 2.0), (0.51, 3.0), (1.0, 3.0)]
 )
 def test_ppf_is_smallest_point_with_cdf_at_least_q(
-    toy_discrete: DiscreteDistribution, q: float, expected: float
+    toy_discrete: DiscreteDistribution, *, q: float, expected: float
 ) -> None:
     """The quantile is the first support point whose cumulative mass reaches ``q``."""
     assert toy_discrete.ppf(q) == expected
 
 
 @pytest.mark.parametrize("q", [-0.1, 1.1])
-def test_ppf_out_of_range_raises(toy_discrete: DiscreteDistribution, q: float) -> None:
+def test_ppf_out_of_range_raises(toy_discrete: DiscreteDistribution, *, q: float) -> None:
     """A probability outside [0, 1] is rejected."""
     with pytest.raises(ValueError, match="q"):
         toy_discrete.ppf(q)
 
 
 @pytest.mark.parametrize("x", [1.0, 2.0, 3.0])
-def test_ppf_inverts_cdf_on_the_support(toy_discrete: DiscreteDistribution, x: float) -> None:
+def test_ppf_inverts_cdf_on_the_support(toy_discrete: DiscreteDistribution, *, x: float) -> None:
     """``ppf(cdf(x)) == x`` at every support point."""
     assert toy_discrete.ppf(toy_discrete.cdf(x)) == x
 

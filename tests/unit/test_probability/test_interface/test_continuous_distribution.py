@@ -33,7 +33,7 @@ def test_logpdf_outside_support_is_negative_infinity(
 
 @pytest.mark.parametrize(("x", "expected"), [(0.0, 0.5), (1.0, 1.0), (1.5, 2.0)])
 def test_hazard_is_pdf_over_sf(
-    toy_uniform: ContinuousDistribution, x: float, expected: float
+    toy_uniform: ContinuousDistribution, *, x: float, expected: float
 ) -> None:
     """For the uniform on [0, 2] the hazard is ``0.5 / (1 - x/2)``."""
     assert toy_uniform.hazard(x) == pytest.approx(expected)

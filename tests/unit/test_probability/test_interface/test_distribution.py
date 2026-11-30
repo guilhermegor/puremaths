@@ -36,7 +36,7 @@ def test_std_is_square_root_of_var(toy_uniform: Distribution) -> None:
 
 
 @pytest.mark.parametrize(("x", "expected"), [(0.0, 1.0), (1.0, 0.5), (2.0, 0.0), (3.0, 0.0)])
-def test_sf_is_one_minus_cdf(toy_uniform: Distribution, x: float, expected: float) -> None:
+def test_sf_is_one_minus_cdf(toy_uniform: Distribution, *, x: float, expected: float) -> None:
     """The survival function is ``1 - x/2`` clipped to [0, 1]."""
     assert toy_uniform.sf(x) == pytest.approx(expected)
 
@@ -58,7 +58,7 @@ def test_interval_returns_central_quantiles(toy_uniform: Distribution) -> None:
 
 @pytest.mark.parametrize("confidence", [0.1, 0.5, 0.95])
 def test_interval_holds_the_requested_probability(
-    toy_uniform: Distribution, confidence: float
+    toy_uniform: Distribution, *, confidence: float
 ) -> None:
     """``cdf(hi) - cdf(lo)`` equals the confidence."""
     tuple_bounds = toy_uniform.interval(confidence)
@@ -69,7 +69,7 @@ def test_interval_holds_the_requested_probability(
 
 @pytest.mark.parametrize("confidence", [0.0, 1.0, -0.2, 1.5])
 def test_interval_confidence_out_of_range_raises(
-    toy_uniform: Distribution, confidence: float
+    toy_uniform: Distribution, *, confidence: float
 ) -> None:
     """A confidence outside (0, 1) is rejected."""
     with pytest.raises(ValueError, match="confidence"):
