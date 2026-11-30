@@ -39,7 +39,7 @@ print(puremaths.__version__)
 Functions that take a vector accept a `list`, a `tuple`, nested lists, a `range` or a
 `numpy.ndarray`, and return `numpy.ndarray` (scalars stay `float`). A `dict` or a `set` is
 rejected with `TypeError`: a set has no order, and a dict is ambiguous between its keys and
-its values, so pass `d.values()` explicitly.
+its values, so pass `list(d.values())` explicitly.
 
 ---
 

@@ -1,5 +1,6 @@
 """Accepted and rejected inputs of ``as_float_array``, plus the ruff dependency boundary."""
 
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -39,10 +40,17 @@ def test_as_float_array_unordered_input_raises_type_error(array_input: object) -
 
 
 def test_ruff_banned_api_flags_numpy_linalg_in_src(tmp_path: Path) -> None:
-    """``np.linalg.solve`` in ``src/`` fails ruff ``banned-api``."""
+    """``np.linalg.solve`` in ``src/`` fails ruff ``banned-api``, naming the file."""
     path_module = tmp_path / "src" / "puremaths" / "probe.py"
     path_module.parent.mkdir(parents=True)
     path_module.write_text("import numpy as np\n\nX = np.linalg.solve\n", encoding="utf-8")
+    dict_env = dict(os.environ)
+    dict_env.pop("FORCE_COLOR", None)
+    dict_env.pop("CLICOLOR_FORCE", None)
+    dict_env.pop("NO_COLOR", None)
+    dict_env.pop("LC_ALL", None)
+    dict_env.pop("COLUMNS", None)
+    dict_env.pop("TZ", None)
     cls_result = subprocess.run(  # noqa: S603 - fixed argv, no shell
         [
             sys.executable,
@@ -59,6 +67,11 @@ def test_ruff_banned_api_flags_numpy_linalg_in_src(tmp_path: Path) -> None:
         capture_output=True,
         text=True,
         encoding="utf-8",
+        env=dict_env,
         check=False,
     )
-    assert "`numpy.linalg` is banned" in cls_result.stdout
+    assert (
+        cls_result.returncode,
+        "probe.py" in cls_result.stdout,
+        "`numpy.linalg` is banned" in cls_result.stdout,
+    ) == (1, True, True)

@@ -26,7 +26,8 @@ Hand-written numerical mathematics on a NumPy-container core: probability, inter
 
 - Every algorithm is written by hand and readable; `numpy` is the only runtime dependency, used
   as a container (arrays, dtypes, broadcasting), never for its algorithms.
-- Inputs accept `list`, `tuple`, nested lists, `range` and `ndarray`; outputs are `ndarray`.
+- Planned input contract (no vector function ships yet): inputs accept `list`, `tuple`, nested
+  lists, `range` and `ndarray`; outputs are `ndarray`.
 - Not a performance replacement for SciPy: correctness is tested against SciPy, scikit-learn and
   statsmodels as oracles, but speed is not a goal.
 

@@ -176,7 +176,8 @@ specification and a test oracle, never an implementation.
   algorithmic half of numpy (`linalg`, `random`, `polynomial`, `fft`, `std`, `var`, `cov`,
   `corrcoef`, `percentile`, `quantile`, `median`, `polyfit`, `interp`, `gradient`, `trapz`,
   `trapezoid`). `banned-api` also catches attribute access such as `np.linalg.solve`.
-- **Allowed in `tests/`** as oracles: the same libraries, declared as dev dependencies.
+- **Allowed in `tests/`** as oracles: the same libraries. None is declared yet; the PR whose
+  test first needs one adds it with `poetry add --group dev <package>`.
 - **Inputs:** route every vector argument through
   `puremaths._internal.utils.arrays.as_float_array`, which accepts list, tuple, nested lists,
   `range` and `ndarray`, and rejects `dict` and `set` with `TypeError`.

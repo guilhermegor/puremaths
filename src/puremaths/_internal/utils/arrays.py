@@ -29,12 +29,12 @@ def as_float_array(array_input: ArrayLike) -> NDArray[np.float64]:
     ------
     TypeError
         If ``array_input`` is a ``dict``, ``set`` or ``frozenset``. A set has no order, and a
-        dict is ambiguous between its keys and its values; pass ``d.values()`` explicitly.
+        dict is ambiguous between its keys and its values; pass ``list(d.values())`` explicitly.
     """
     if isinstance(array_input, _UNORDERED_TYPES):
         str_type = type(array_input).__name__
         raise TypeError(
             f"{str_type} is not accepted as an array input: it has no defined element order; "
-            "pass a list, tuple, range or ndarray (for a dict, pass d.values() explicitly)"
+            "pass a list, tuple, range or ndarray (for a dict, pass list(d.values()) explicitly)"
         )
     return np.asarray(array_input, dtype=np.float64)
