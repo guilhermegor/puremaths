@@ -1,6 +1,6 @@
 # Module documentation pages
 
-Status: draft
+Status: approved
 Owner: guilhermegor
 Created: 2026-11-30
 
@@ -50,14 +50,17 @@ is a table inside *Use cases*, not its own section; method names follow SciPy (`
 
 ## Assumptions
 
-These are my calls; the owner can correct any of them.
+My calls, all accepted by the owner on 2026-11-30.
 
 - ASM-001: Page path `docs/<subpackage>/<module>.md`, one nav section per subpackage under a
   top-level **Modules** tab, with `docs/<subpackage>/index.md` as the subpackage overview.
 - ASM-002: The template lives in `docs/_template/module.md` (excluded from the build) and the
   layout rule in `docs/AGENTS.md`, so every agent follows it.
 - ASM-003: Maths via `pymdownx.arithmatex` (`generic: true`) plus MathJax 3 from a pinned CDN URL
-  in `extra_javascript`; no new Python dependency.
+  in `extra_javascript`. The owner's dependency rule (2026-11-30) bans libraries that do the maths
+  or wrap its objects, not docs tooling, so any docs-side Python package goes in the `docs`
+  group. Arithmatex is already there (`pymdown-extensions`); MathJax itself is JavaScript run in
+  the reader's browser, which no `pyproject.toml` group can install, so it stays a pinned URL.
 - ASM-004: Examples are plain scripts with no functions, at
   `docs/examples/<subpackage>/<module>.py`. Expected values are `assert` lines, so the reader sees
   the result and CI checks it (a value in a comment could drift). One parametrized test,
