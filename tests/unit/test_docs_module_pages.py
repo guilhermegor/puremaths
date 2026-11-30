@@ -6,24 +6,30 @@ import pytest
 
 
 PATH_ROOT = Path(__file__).resolve().parents[2]
+PATH_PACKAGE = PATH_ROOT / "src" / "puremaths"
+PATH_DOCS = PATH_ROOT / "docs"
 TUPLE_SECTIONS = ("Theory", "From formula to code", "Usage", "Use cases", "API reference")
 
 
-def _module_pages() -> list[Path]:
-    """Return ``docs/<sub>/<name>.md`` for every public subpackage ``<sub>`` under ``src/``.
-
-    The subpackages are read from ``src/puremaths``, never listed, so a new one is covered the
-    day its directory exists.
-    """
-    list_subpackages = [
-        path.name
-        for path in (PATH_ROOT / "src" / "puremaths").iterdir()
+def _public_subpackages() -> list[Path]:
+    """Return the top-level public subpackages of ``src/puremaths``, read from disk."""
+    return [
+        path
+        for path in PATH_PACKAGE.iterdir()
         if path.is_dir() and not path.name.startswith(("_", "."))
     ]
+
+
+def _module_pages() -> list[Path]:
+    """Return every ``docs/<sub>/**/<name>.md`` page of a public subpackage, at any depth.
+
+    The subpackages are read from ``src/puremaths``, never listed, so a new one is covered the
+    day its directory exists; ``index.md`` pages are folder overviews, not module pages.
+    """
     return sorted(
         path_page
-        for str_sub in list_subpackages
-        for path_page in (PATH_ROOT / "docs" / str_sub).glob("*.md")
+        for path_sub in _public_subpackages()
+        for path_page in (PATH_DOCS / path_sub.name).rglob("*.md")
         if path_page.name != "index.md"
     )
 
@@ -44,32 +50,38 @@ def _contract_sections(path_page: Path) -> list[str]:
 
 
 def _public_modules() -> list[Path]:
-    """Return ``src/puremaths/<sub>/<module>.py`` for every public module of a public subpackage.
+    """Return every public module of a public subpackage, at any depth.
 
-    Read from ``src/``, never listed, so a module is covered the day its file exists.
+    Read from ``src/``, never listed, so a module is covered the day its file exists. A module
+    is public when no part of its path below ``src/puremaths`` starts with ``_``.
     """
     return sorted(
         path_module
-        for path_sub in (PATH_ROOT / "src" / "puremaths").iterdir()
-        if path_sub.is_dir() and not path_sub.name.startswith(("_", "."))
-        for path_module in path_sub.glob("*.py")
-        if not path_module.name.startswith("_")
+        for path_sub in _public_subpackages()
+        for path_module in path_sub.rglob("*.py")
+        if not any(
+            str_part.startswith("_") for str_part in path_module.relative_to(PATH_PACKAGE).parts
+        )
     )
 
 
 def _module_id(path_module: Path) -> str:
     """Name a parametrized case by its path under ``src/puremaths``."""
-    return path_module.relative_to(PATH_ROOT / "src" / "puremaths").as_posix()
+    return path_module.relative_to(PATH_PACKAGE).as_posix()
 
 
 def _api_directive(path_module: Path) -> str:
     """Return the mkdocstrings line that renders ``path_module``'s API reference."""
-    return f"::: puremaths.{path_module.parent.name}.{path_module.stem}"
+    str_dotted = ".".join(path_module.relative_to(PATH_PACKAGE).with_suffix("").parts)
+    return f"::: puremaths.{str_dotted}"
 
 
 def _page_lines(path_module: Path) -> list[str]:
-    """Return the stripped lines of ``docs/<sub>/<module>.md`` (raises if the page is missing)."""
-    path_page = PATH_ROOT / "docs" / path_module.parent.name / f"{path_module.stem}.md"
+    """Return the stripped lines of the module's page, which mirrors its path under ``docs/``.
+
+    ``src/puremaths/a/b/m.py`` is documented by ``docs/a/b/m.md``; a missing page raises.
+    """
+    path_page = PATH_DOCS / path_module.relative_to(PATH_PACKAGE).with_suffix(".md")
     return [str_line.strip() for str_line in path_page.read_text(encoding="utf-8").splitlines()]
 
 

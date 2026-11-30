@@ -1,4 +1,4 @@
-# Descriptive statistics
+# Central tendency
 
 _This page is written with #20._
 

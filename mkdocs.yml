@@ -16,14 +16,22 @@ nav:
           - Interpolation: numerical/interpolation.md
           - Root finding: numerical/root_finding.md
       - Probability:
-          - prob/index.md
-          - Distribution interface: prob/distribution.md
+          - probability/index.md
+          - Distribution interface:
+              - Distribution: probability/interface/distribution.md
+              - Discrete distribution: probability/interface/discrete_distribution.md
+              - Continuous distribution: probability/interface/continuous_distribution.md
       - Linear algebra:
-          - linalg/index.md
-          - Core operations: linalg/core.md
+          - linear_algebra/index.md
+          - Core operations: linear_algebra/core.md
       - Statistics:
-          - stats/index.md
-          - Descriptive statistics: stats/descriptive.md
+          - statistics/index.md
+          - Descriptive statistics:
+              - Central tendency: statistics/descriptive/central_tendency.md
+              - Dispersion: statistics/descriptive/dispersion.md
+              - Quantiles: statistics/descriptive/quantiles.md
+              - Moments: statistics/descriptive/moments.md
+              - Covariance and correlation: statistics/descriptive/covariance.md
   - API Reference:
       - Overview: api/index.md
       - Reference: api/reference.md
