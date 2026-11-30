@@ -33,7 +33,7 @@ directory and the `pyproject.toml` placeholders via `envsubst`.
 ```
 src/<project_name>/
     __init__.py            # the public API surface (control it with __all__)
-    <subpackage>/          # one per roadmap area: prob, numerical, linalg, stats, regression, metrics
+    <subpackage>/          # one per roadmap area (see Subpackages; regression, metrics later)
     _internal/             # PRIVATE — ships in the wheel, but not a public API
         utils/             # vendored helpers (dtypes, tabular_reader, retry/, http_downloader,
                            #   text, zip_extractor, br_identifiers, typing/)
@@ -74,7 +74,9 @@ may import any subpackage below it, directly or not (`stats` may import `special
 never one beside or above it: `special` and `numerical` do not import each other. `linalg` is
 the bottom layer and imports no other subpackage, only the NumPy container and `_internal`, so
 multivariate Newton in `numerical` and covariance matrices in `stats` can use its solvers.
-Each module's study page lives under `docs/<subpackage>/` (see `docs/AGENTS.md`).
+`regression` (#30) and `metrics` (#21) are on the roadmap but not created yet; each
+takes its place in this graph in the PR that creates it. Each module's study page lives
+under `docs/<subpackage>/` (see `docs/AGENTS.md`).
 
 ## Architecture
 

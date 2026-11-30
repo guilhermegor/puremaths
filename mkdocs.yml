@@ -94,7 +94,7 @@ markdown_extensions:
 
 exclude_docs: |
   superpowers/
-  examples/
+  /examples/
   _template/
   CLAUDE.md
   AGENTS.md
