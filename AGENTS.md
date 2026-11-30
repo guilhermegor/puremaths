@@ -69,11 +69,12 @@ pickles) shows the `_internal` path, so moving the file later is a pickle-compat
 - `linalg/` — matrix operations by hand; NumPy arrays are only containers.
 - `stats/` — descriptive statistics and hypothesis tests.
 
-Dependencies run one way: `special`, `numerical` → `prob` → `stats`. A subpackage may import
-any subpackage below it, directly or not (`stats` may import `special`), never one beside or
-above it: `special` and `numerical` do not import each other. `linalg` imports no other
-subpackage, only the NumPy container and `_internal`. Each module's study page lives under
-`docs/<subpackage>/` (see `docs/AGENTS.md`).
+Dependencies run one way: `linalg` → `special`, `numerical` → `prob` → `stats`. A subpackage
+may import any subpackage below it, directly or not (`stats` may import `special` or `linalg`),
+never one beside or above it: `special` and `numerical` do not import each other. `linalg` is
+the bottom layer and imports no other subpackage, only the NumPy container and `_internal`, so
+multivariate Newton in `numerical` and covariance matrices in `stats` can use its solvers.
+Each module's study page lives under `docs/<subpackage>/` (see `docs/AGENTS.md`).
 
 ## Architecture
 

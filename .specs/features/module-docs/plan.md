@@ -122,16 +122,16 @@
 - [ ] **Step 1: Configure.**
   - `mkdocs.yml` gets its first `plugins:` block. It must list `- search` first, because declaring `plugins:` drops the implicit search.
   - Then `- mkdocstrings` with `handlers.python.paths: [src]` and `options`: `docstring_style: numpy`, `show_source: true`, `show_root_heading: true`, `members_order: source`.
-- [ ] **Step 2: Replace the hand-written reference.**
-  - Delete `docs/api/reference.md` and its nav line.
+- [ ] **Step 2: Generate the reference (as shipped, per the ruling above).**
+  - Keep `docs/api/reference.md` and its nav line as the public-name index, ending in
+    `::: puremaths` as the package-level reference, which is also the plugin smoke test.
   - Rewrite `docs/api/index.md`:
     - one paragraph saying each module's reference lives at the end of its page under **Modules**;
-    - the table now lists the subpackage index pages;
-    - keep the "Growing this section" rationale;
-    - finish with `::: puremaths` as the package-level reference, which is also the plugin smoke test.
+    - the table lists the reference page and the subpackage index pages;
+    - keep the "Growing this section" rationale.
 - [ ] **Step 3: Verify.**
   - `poetry run mkdocs build --strict`: clean.
-  - `grep -c 'doc-heading' site/api/index.html` → ≥ 1.
+  - `grep -c 'doc-heading' site/api/reference/index.html` → ≥ 1.
   - `poetry run python bin/check_docs_sections.py` and `python bin/check_docs_gap.py --root .`: clean.
   - `bash bin/lint_deps.sh`: clean, since deptry scans `src/` only.
 - [ ] **Step 4: Commit.** `docs: generate the API reference with mkdocstrings`.
