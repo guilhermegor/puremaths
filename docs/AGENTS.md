@@ -36,6 +36,28 @@ the localized nav titles.
 The API reference is a **directory** (`docs/api/` — `index.md` overview + `reference.md`),
 never a single `api.md`: it grows once per shipped unit, and splitting it later rots every
 published deep link. Group new API pages by the codebase's own top-level split. Brand assets
-live in `docs/assets/` (placeholder `logo.png`, wired as `theme.logo`/`favicon` + the
+live in `docs/assets/` (`logo.png`, wired as `theme.logo`/`favicon` + the
 landing image), with size/position/border tuned inline on the `<img>` (`width` / `align` /
 `style="border-radius"`) in `docs/index.md` and `README.md`.
+
+## Module pages
+
+Every public module gets a study page (design: `.specs/features/module-docs/design.md`).
+
+- Path: `docs/<subpackage>/<module>.md`, listed in `docs/<subpackage>/index.md` and in `nav:`
+  under **Modules** in the same commit. Start from `docs/_template/module.md`.
+- Sections, in this order: Theory, From formula to code, Usage, Use cases, API reference.
+  `tests/unit/test_docs_module_pages.py` fails a page that drops or reorders one.
+- Formulas: `$…$` inline, `$$…$$` display (arithmatex + MathJax).
+  `docs/javascripts/mathjax.js` re-typesets on every instant-navigation page change, and
+  returns early while `MathJax.typesetPromise` is missing: on first load `document$` can
+  fire before MathJax finishes starting (`startup` exists before the output and typeset
+  methods do), and MathJax then typesets that page itself once ready. The file carries no
+  comments (`check_comment_budget.py`), so this is where that reasoning lives.
+- The example is a plain script at `docs/examples/<subpackage>/<module>.py`: a module
+  docstring, no functions, public imports only, expected values as `assert` lines. The page
+  includes it with `--8<--`; `tests/unit/test_docs_examples.py` runs it and checks the include.
+- Add the `::: puremaths.<subpackage>.<module>` directive in the PR that creates the module,
+  never before: a directive for a missing module breaks `mkdocs build --strict`. Once the module
+  exists, `tests/unit/test_docs_module_pages.py` fails a page that lacks the directive.
+- *Use cases* ends with a `### When to use which` table when the module offers alternatives.

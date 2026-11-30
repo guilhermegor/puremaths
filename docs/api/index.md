@@ -1,14 +1,21 @@
 # **API Reference**
 
-The public interface, grouped by the code's own top-level split.
+Each module's reference is generated from its docstrings and sits at the end of that module's
+page under **Modules**, next to the theory and examples it belongs with. [Reference](reference.md)
+indexes every public name and holds the package-level reference.
 
 > **See also:** [Usage](../usage.md)
 
-## Pages
+## Subpackages
 
 | Group | Contents |
 |-------|----------|
-| [Reference](reference.md) | The public surface shipped on day one |
+| [Reference](reference.md) | Every public name, and the package-level reference |
+| [Special functions](../special/index.md) | Gamma, beta, their incomplete forms, erf |
+| [Numerical methods](../numerical/index.md) | Interpolation, root finding, quadrature, optimization |
+| [Probability](../prob/index.md) | Distributions behind one SciPy-style interface |
+| [Linear algebra](../linalg/index.md) | Matrix operations over NumPy containers |
+| [Statistics](../stats/index.md) | Descriptive statistics and hypothesis tests |
 
 ## Growing this section
 

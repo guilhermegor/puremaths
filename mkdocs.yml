@@ -1,12 +1,29 @@
 site_name: puremaths
 site_description: "Hand-written numerical mathematics on a NumPy-container core: probability, interpolation, root finding, linear algebra, statistics and regression"
 repo_url: https://github.com/guilhermegor/puremaths
-copyright: 'Generated from the lib-minimal template via <a href="https://github.com/guilhermegor/blueprintx">BlueprintX</a>.'
+copyright: 'Generated from the lib-minimal template via <a href="https://github.com/guilhermegor/blueprintx">BlueprintX</a>. Logo photo by <a href="https://www.pexels.com/photo/notebook-1314540/">Black ice</a> on Pexels.'
 nav:
   - Home: index.md
   - Guide:
       - Usage: usage.md
       - Examples: examples.md
+  - Modules:
+      - Special functions:
+          - special/index.md
+          - Gamma and beta: special/gamma_beta.md
+      - Numerical methods:
+          - numerical/index.md
+          - Interpolation: numerical/interpolation.md
+          - Root finding: numerical/root_finding.md
+      - Probability:
+          - prob/index.md
+          - Distribution interface: prob/distribution.md
+      - Linear algebra:
+          - linalg/index.md
+          - Core operations: linalg/core.md
+      - Statistics:
+          - stats/index.md
+          - Descriptive statistics: stats/descriptive.md
   - API Reference:
       - Overview: api/index.md
       - Reference: api/reference.md
@@ -36,11 +53,26 @@ theme:
       toggle:
         icon: material/white-balance-sunny
         name: Switch to light mode
+extra_javascript:
+  - javascripts/mathjax.js
+  - https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js
 extra_css:
   - stylesheets/brand.css
 extra:
   version:
     provider: mike
+
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [src]
+          options:
+            docstring_style: numpy
+            show_source: true
+            show_root_heading: true
+            members_order: source
 
 markdown_extensions:
   - admonition
@@ -51,14 +83,19 @@ markdown_extensions:
       anchor_linenums: true
       line_spans: __span
       pygments_lang_class: true
+  - pymdownx.arithmatex:
+      generic: true
   - pymdownx.inlinehilite
   - pymdownx.superfences
   - pymdownx.snippets:
+      check_paths: true
       base_path:
         - .
 
 exclude_docs: |
   superpowers/
+  /examples/
+  _template/
   CLAUDE.md
   AGENTS.md
   blueprintx-lessons.md
