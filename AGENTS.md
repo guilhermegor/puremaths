@@ -33,7 +33,7 @@ directory and the `pyproject.toml` placeholders via `envsubst`.
 ```
 src/<project_name>/
     __init__.py            # the public API surface (control it with __all__)
-    <subpackage>/          # one per roadmap area (see Subpackages; regression, metrics later)
+    <subpackage>/          # one per roadmap area, whole-word names (see Subpackages)
     _internal/             # PRIVATE — ships in the wheel, but not a public API
         utils/             # vendored helpers (dtypes, tabular_reader, retry/, http_downloader,
                            #   text, zip_extractor, br_identifiers, typing/)
@@ -65,18 +65,35 @@ pickles) shows the `_internal` path, so moving the file later is a pickle-compat
 
 - `special/` — gamma, beta, their incomplete forms, erf.
 - `numerical/` — interpolation, root finding, quadrature, differentiation, optimization.
-- `prob/` — distributions behind one SciPy-style interface (`pdf`, `cdf`, `ppf`, `sf`, …).
-- `linalg/` — matrix operations by hand; NumPy arrays are only containers.
-- `stats/` — descriptive statistics and hypothesis tests.
+- `probability/` — distributions behind one SciPy-style interface (`pdf`, `cdf`, `ppf`, `sf`,
+  …), in folders: `interface/` (the base classes), `discrete/`, `continuous/`,
+  `multivariate/`, `random_generation/`, `tail_bounds/`.
+- `linear_algebra/` — matrix operations by hand; NumPy arrays are only containers.
+- `statistics/` — in folders: `descriptive/`, `inference/` (hypothesis tests), `estimation/`
+  (method of moments, maximum likelihood).
 
-Dependencies run one way: `linalg` → `special`, `numerical` → `prob` → `stats`. A subpackage
-may import any subpackage below it, directly or not (`stats` may import `special` or `linalg`),
-never one beside or above it: `special` and `numerical` do not import each other. `linalg` is
-the bottom layer and imports no other subpackage, only the NumPy container and `_internal`, so
-multivariate Newton in `numerical` and covariance matrices in `stats` can use its solvers.
-`regression` (#30) and `metrics` (#21) are on the roadmap but not created yet; each
-takes its place in this graph in the PR that creates it. Each module's study page lives
-under `docs/<subpackage>/` (see `docs/AGENTS.md`).
+Names are whole words, never abbreviations. A folder is created by the first PR that puts a
+module in it, so the list above is the target layout, not what exists today.
+
+Dependencies run one way: `linear_algebra` → `special`, `numerical` → `probability` →
+`statistics`. A subpackage may import any subpackage below it, directly or not (`statistics`
+may import `special` or `linear_algebra`), never one beside or above it: `special` and
+`numerical` do not import each other. `linear_algebra` is the bottom layer and imports no other
+subpackage, only the NumPy container and `_internal`, so multivariate Newton in `numerical` and
+covariance matrices in `statistics` can use its solvers. `regression` (#30) and `metrics` (#21)
+are on the roadmap but not created yet; each takes its place in this graph in the PR that
+creates it.
+
+**A package holds subpackages or modules, never both** (besides `__init__.py`);
+`tests/unit/test_package_layout.py` enforces it. **No flat re-exports:** a parent package's
+`__init__.py` holds only its docstring, and users import from the leaf folder —
+`from puremaths.probability.discrete import Binomial`. A leaf folder's `__init__.py` may
+re-export its own modules' public names.
+
+Each module's study page mirrors its path: `src/puremaths/a/b/m.py` is documented by
+`docs/a/b/m.md` (see `docs/AGENTS.md`). Test folders mirror the package too, but never take a
+stdlib module's name: `tests/unit/test_statistics/`, not `tests/unit/statistics/`, which
+shadows Python's `statistics` once pytest puts `tests/unit` on `sys.path`.
 
 ## Architecture
 

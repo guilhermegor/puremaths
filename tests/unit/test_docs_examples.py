@@ -11,7 +11,7 @@ import pytest
 PATH_ROOT = Path(__file__).resolve().parents[2]
 PATH_EXAMPLES = PATH_ROOT / "docs" / "examples"
 LIST_EXAMPLES = sorted(PATH_EXAMPLES.rglob("*.py"))
-STR_PROBE_EXAMPLE = "docs/examples/stats/descriptive.py"
+STR_PROBE_EXAMPLE = "docs/examples/statistics/descriptive/central_tendency.py"
 RE_INCLUDE = re.compile(r'--8<--\s+"(docs/examples/[^"<>:]+\.py)(?::[^"]*)?"')
 
 

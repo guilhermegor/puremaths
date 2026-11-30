@@ -1,10 +1,8 @@
-# Distribution interface
+# Continuous distribution
 
 _This page is written with #41._
 
 ## Theory
-
-$$F(x) = P(X \le x)$$
 
 _Written with #41._
 

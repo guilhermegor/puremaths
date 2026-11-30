@@ -13,9 +13,9 @@ indexes every public name and holds the package-level reference.
 | [Reference](reference.md) | Every public name, and the package-level reference |
 | [Special functions](../special/index.md) | Gamma, beta, their incomplete forms, erf |
 | [Numerical methods](../numerical/index.md) | Interpolation, root finding, quadrature, optimization |
-| [Probability](../prob/index.md) | Distributions behind one SciPy-style interface |
-| [Linear algebra](../linalg/index.md) | Matrix operations over NumPy containers |
-| [Statistics](../stats/index.md) | Descriptive statistics and hypothesis tests |
+| [Probability](../probability/index.md) | Distributions behind one SciPy-style interface |
+| [Linear algebra](../linear_algebra/index.md) | Matrix operations over NumPy containers |
+| [Statistics](../statistics/index.md) | Descriptive statistics, hypothesis tests, estimation |
 
 ## Growing this section
 
