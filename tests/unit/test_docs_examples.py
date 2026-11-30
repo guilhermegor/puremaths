@@ -11,7 +11,8 @@ import pytest
 PATH_ROOT = Path(__file__).resolve().parents[2]
 PATH_EXAMPLES = PATH_ROOT / "docs" / "examples"
 LIST_EXAMPLES = sorted(PATH_EXAMPLES.rglob("*.py"))
-RE_INCLUDE = re.compile(r'--8<--\s+"(docs/examples/[^"]+\.py)"')
+STR_PROBE_EXAMPLE = "docs/examples/stats/descriptive.py"
+RE_INCLUDE = re.compile(r'--8<--\s+"(docs/examples/[^"<>:]+\.py)(?::[^"]*)?"')
 
 
 def _example_id(path_example: Path) -> str:
@@ -104,6 +105,30 @@ def test_docs_examples_private_imports_catch_a_name_imported_from_a_package(
     path_probe = tmp_path / "probe.py"
     path_probe.write_text("from puremaths import _internal\n", encoding="utf-8")
     assert _private_imports(path_probe) == ["puremaths._internal"]
+
+
+@pytest.mark.parametrize(
+    ("str_line", "list_expected"),
+    [
+        (f'--8<-- "{STR_PROBE_EXAMPLE}"', [STR_PROBE_EXAMPLE]),
+        (f'--8<-- "{STR_PROBE_EXAMPLE}:3:10"', [STR_PROBE_EXAMPLE]),
+        ('--8<-- "docs/examples/<subpackage>/<module>.py"', []),
+    ],
+    ids=["whole-file", "line-range", "placeholder"],
+)
+def test_docs_examples_include_pattern_reads_real_paths_only(
+    *, str_line: str, list_expected: list[str]
+) -> None:
+    """A line-range include names its file; a ``<placeholder>`` path quoted in prose names none.
+
+    Parameters
+    ----------
+    str_line : str
+        One include line as a page would write it.
+    list_expected : list[str]
+        The example paths the pattern must extract.
+    """
+    assert RE_INCLUDE.findall(str_line) == list_expected
 
 
 def test_docs_examples_includes_match_files() -> None:
