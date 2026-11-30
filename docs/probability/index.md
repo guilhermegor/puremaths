@@ -1,6 +1,6 @@
 # Probability
 
-Probability distributions behind one SciPy-style interface (`pdf`, `pmf`, `cdf`, `ppf`, `sf`, `isf`, `rvs`, …). They build on `special` and `numerical`, and `statistics` builds on them. Import from the folder: `from puremaths.probability.interface import Distribution`.
+Probability distributions behind one SciPy-style interface (`pdf`, `pmf`, `cdf`, `ppf`, `sf`, `isf`, `rvs`, …). They build on `special` and `numerical`, and `statistics` builds on them. Users import from the folder, never from `puremaths.probability` itself: once #41 ships, `from puremaths.probability.interface import Distribution`.
 
 | Page | Contents |
 |---|---|

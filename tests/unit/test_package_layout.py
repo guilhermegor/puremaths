@@ -63,6 +63,11 @@ def test_package_layout_holds_subpackages_or_modules_never_both(path_package: Pa
     assert not _mixes_subpackages_and_modules(path_package), _package_id(path_package)
 
 
+def test_package_layout_discovery_reaches_nested_public_packages() -> None:
+    """Discovery finds a nested package, so the parametrized check cannot pass on zero cases."""
+    assert "puremaths/probability/interface" in map(_package_id, _public_packages())
+
+
 def test_package_layout_mixed_package_is_detected(tmp_path: Path) -> None:
     """The check fires on a package holding ``descriptive.py`` beside ``inference/``.
 

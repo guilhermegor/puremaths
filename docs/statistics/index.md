@@ -1,6 +1,6 @@
 # Statistics
 
-Descriptive statistics, hypothesis tests and parameter estimation. This is the top of the layer graph: it uses `probability` for the reference distributions and `special` for their tails. Import from the folder: `from puremaths.statistics.descriptive import ...`.
+Descriptive statistics, hypothesis tests and parameter estimation. This is the top of the layer graph: it uses `probability` for the reference distributions and `special` for their tails. Users import from the folder, never from `puremaths.statistics` itself; the import lines appear on each page as its module ships (#20 for `descriptive`).
 
 | Page | Contents |
 |---|---|
