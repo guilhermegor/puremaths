@@ -53,6 +53,9 @@ theme:
       toggle:
         icon: material/white-balance-sunny
         name: Switch to light mode
+extra_javascript:
+  - javascripts/mathjax.js
+  - https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js
 extra_css:
   - stylesheets/brand.css
 extra:
@@ -68,6 +71,8 @@ markdown_extensions:
       anchor_linenums: true
       line_spans: __span
       pygments_lang_class: true
+  - pymdownx.arithmatex:
+      generic: true
   - pymdownx.inlinehilite
   - pymdownx.superfences
   - pymdownx.snippets:

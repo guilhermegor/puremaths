@@ -4,6 +4,8 @@ _This page is written with #41._
 
 ## Theory
 
+$$F(x) = P(X \le x)$$
+
 _Written with #41._
 
 ## From formula to code
