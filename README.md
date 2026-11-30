@@ -28,8 +28,8 @@ Hand-written numerical mathematics on a NumPy-container core: probability, inter
   as a container (arrays, dtypes, broadcasting), never for its algorithms.
 - Planned input contract (no vector function ships yet): inputs accept `list`, `tuple`, nested
   lists, `range` and `ndarray`; outputs are `ndarray`.
-- Not a performance replacement for SciPy: correctness is tested against SciPy, scikit-learn and
-  statsmodels as oracles, but speed is not a goal.
+- Not a performance replacement for SciPy: correctness will be tested against SciPy,
+  scikit-learn and statsmodels as oracles as each module ships, but speed is not a goal.
 
 <!-- slug: documentation -->
 ## Documentation
