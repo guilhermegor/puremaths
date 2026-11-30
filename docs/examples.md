@@ -8,22 +8,13 @@ alone — copy it and adjust.
 
 ---
 
-## Recipe: <a common task>
+## Recipe: check the installed version
 
-Briefly describe the problem this recipe solves, then show the smallest working snippet.
-
-```python
-from <project_name> import main
-
-
-# Replace with a real, runnable example of your public API.
-main()
-```
-
-## Recipe: <another task>
-
-Add one `##` section per recipe. Comments in the code should explain **why**, not just what.
+Recipes for the mathematical modules are added with each module as it ships.
 
 ```python
-# Replace with a second illustrative example.
+import puremaths
+
+
+print(puremaths.__version__)
 ```
