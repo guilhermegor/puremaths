@@ -1,0 +1,199 @@
+"""Reference values, properties and domain errors of the gamma and beta functions."""
+
+import math
+
+import pytest
+
+from puremaths.special.gamma_beta import (
+    beta,
+    gamma,
+    log_beta,
+    log_gamma,
+    regularized_incomplete_beta,
+    regularized_lower_incomplete_gamma,
+    regularized_upper_incomplete_gamma,
+)
+
+
+FLOAT_REL = 1e-12
+FLOAT_ABS = 1e-13
+
+
+@pytest.mark.parametrize(
+    ("float_x", "float_expected"),
+    [
+        (1.0, 1.0),
+        (5.0, 24.0),
+        (10.0, 362880.0),
+        (0.5, 1.7724538509055159),
+        (1.5, 0.886226925452758),
+        (-1.5, 2.3632718012073544),
+        (-0.5, -3.544907701811032),
+        (100.0, 9.332621544394415e155),
+    ],
+)
+def test_gamma_reference_values_match_within_tolerance(
+    float_x: float, *, float_expected: float
+) -> None:
+    """Γ matches textbook values (factorials, √π multiples) to 1e-12 relative."""
+    assert gamma(float_x) == pytest.approx(float_expected, rel=FLOAT_REL)
+
+
+@pytest.mark.parametrize("float_x", [0.3, 2.7, 9.1, 33.3])
+def test_gamma_recurrence_holds(float_x: float) -> None:
+    """Γ(x + 1) = x Γ(x)."""
+    assert gamma(float_x + 1.0) == pytest.approx(float_x * gamma(float_x), rel=FLOAT_REL)
+
+
+@pytest.mark.parametrize("float_x", [0.01, 0.5, 3.3, 50.0, 170.0, 1e5])
+def test_log_gamma_matches_math_lgamma(float_x: float) -> None:
+    """Natural log: ln Γ agrees with the stdlib oracle."""
+    assert log_gamma(float_x) == pytest.approx(math.lgamma(float_x), rel=FLOAT_REL, abs=FLOAT_ABS)
+
+
+def test_log_gamma_negative_argument_returns_log_of_absolute_value() -> None:
+    """ln|Γ(-1.5)| = ln(4√π / 3)."""
+    assert log_gamma(-1.5) == pytest.approx(math.log(2.3632718012073544), rel=FLOAT_REL)
+
+
+@pytest.mark.parametrize("float_x", [0.0, -1.0, -7.0])
+def test_gamma_pole_raises_value_error(float_x: float) -> None:
+    """Non-positive integers are poles."""
+    with pytest.raises(ValueError, match="pole"):
+        gamma(float_x)
+
+
+def test_log_gamma_non_finite_raises_value_error() -> None:
+    """Infinity is refused."""
+    with pytest.raises(ValueError, match="finite"):
+        log_gamma(math.inf)
+
+
+def test_gamma_overflow_raises_overflow_error() -> None:
+    """Γ(172) exceeds float64."""
+    with pytest.raises(OverflowError):
+        gamma(172.0)
+
+
+def test_beta_reference_value_matches() -> None:
+    """B(2, 3) = 1!2!/4! = 1/12."""
+    assert beta(2.0, float_b=3.0) == pytest.approx(1.0 / 12.0, rel=FLOAT_REL)
+
+
+def test_beta_is_symmetric() -> None:
+    """B(a, b) = B(b, a)."""
+    assert beta(0.7, float_b=4.2) == pytest.approx(beta(4.2, float_b=0.7), rel=FLOAT_REL)
+
+
+def test_log_beta_matches_log_of_beta() -> None:
+    """Natural log: ln B(2, 3) = -ln 12."""
+    assert log_beta(2.0, float_b=3.0) == pytest.approx(-math.log(12.0), rel=FLOAT_REL)
+
+
+@pytest.mark.parametrize(("float_a", "float_b"), [(0.0, 1.0), (1.0, -2.0)])
+def test_beta_non_positive_argument_raises_value_error(float_a: float, *, float_b: float) -> None:
+    """Both arguments must be positive."""
+    with pytest.raises(ValueError, match="positive"):
+        beta(float_a, float_b=float_b)
+
+
+@pytest.mark.parametrize(
+    ("float_a", "float_x", "float_expected"),
+    [
+        (1.0, 2.0, 0.8646647167633873),
+        (0.5, 2.0, 0.9544997361036416),
+        (2.0, 3.0, 0.8008517265285442),
+        (5.0, 5.0, 0.5595067149347875),
+        (3.0, 0.5, 0.014387677966970686),
+    ],
+)
+def test_lower_incomplete_gamma_reference_values_match(
+    float_a: float, *, float_x: float, float_expected: float
+) -> None:
+    """P(a, x) matches closed forms (1 - e^-x, erf √x) and tabulated values."""
+    assert regularized_lower_incomplete_gamma(float_a, float_x=float_x) == pytest.approx(
+        float_expected, abs=1e-12
+    )
+
+
+@pytest.mark.parametrize(("float_a", "float_x"), [(0.5, 0.3), (2.0, 7.0), (10.0, 9.0), (4.0, 4.0)])
+def test_incomplete_gamma_lower_plus_upper_is_one(float_a: float, *, float_x: float) -> None:
+    """P + Q = 1."""
+    float_total = regularized_lower_incomplete_gamma(
+        float_a, float_x=float_x
+    ) + regularized_upper_incomplete_gamma(float_a, float_x=float_x)
+    assert float_total == pytest.approx(1.0, abs=FLOAT_ABS)
+
+
+def test_upper_incomplete_gamma_keeps_tail_precision() -> None:
+    """Q(1, 30) = e^-30, which 1 - P would cancel away."""
+    assert regularized_upper_incomplete_gamma(1.0, float_x=30.0) == pytest.approx(
+        math.exp(-30.0), rel=1e-10
+    )
+
+
+def test_incomplete_gamma_at_zero_is_zero() -> None:
+    """P(a, 0) = 0."""
+    assert regularized_lower_incomplete_gamma(2.0, float_x=0.0) == 0.0
+
+
+def test_upper_incomplete_gamma_at_zero_is_one() -> None:
+    """Q(a, 0) = 1."""
+    assert regularized_upper_incomplete_gamma(2.0, float_x=0.0) == 1.0
+
+
+@pytest.mark.parametrize(("float_a", "float_x"), [(0.0, 1.0), (-1.0, 1.0), (1.0, -0.1)])
+def test_incomplete_gamma_domain_error_raises_value_error(
+    float_a: float, *, float_x: float
+) -> None:
+    """Shape a must be positive and x non-negative."""
+    with pytest.raises(ValueError, match="a > 0"):
+        regularized_lower_incomplete_gamma(float_a, float_x=float_x)
+
+
+@pytest.mark.parametrize(
+    ("float_a", "float_b", "float_x", "float_expected"),
+    [
+        (1.0, 1.0, 0.37, 0.37),
+        (2.0, 3.0, 0.2, 0.1808),
+        (2.0, 3.0, 0.9, 0.9963),
+        (5.0, 2.0, 0.7, 0.420175),
+        (0.5, 0.5, 0.5, 0.5),
+        (3.0, 1.0, 0.5, 0.125),
+    ],
+)
+def test_incomplete_beta_reference_values_match(
+    float_a: float, *, float_b: float, float_x: float, float_expected: float
+) -> None:
+    """I_x(a, b) matches binomial-sum closed forms for integer parameters."""
+    assert regularized_incomplete_beta(float_a, float_b=float_b, float_x=float_x) == pytest.approx(
+        float_expected, abs=1e-12
+    )
+
+
+@pytest.mark.parametrize(
+    ("float_a", "float_b", "float_x"), [(2.0, 3.0, 0.3), (0.7, 5.5, 0.8), (30.0, 40.0, 0.4)]
+)
+def test_incomplete_beta_symmetry_holds(float_a: float, *, float_b: float, float_x: float) -> None:
+    """I_x(a, b) = 1 - I_(1-x)(b, a)."""
+    assert regularized_incomplete_beta(float_a, float_b=float_b, float_x=float_x) == pytest.approx(
+        1.0 - regularized_incomplete_beta(float_b, float_b=float_a, float_x=1.0 - float_x),
+        abs=FLOAT_ABS,
+    )
+
+
+@pytest.mark.parametrize(("float_x", "float_expected"), [(0.0, 0.0), (1.0, 1.0)])
+def test_incomplete_beta_endpoints_return_x(float_x: float, *, float_expected: float) -> None:
+    """I_0 = 0 and I_1 = 1."""
+    assert regularized_incomplete_beta(2.0, float_b=3.0, float_x=float_x) == float_expected
+
+
+@pytest.mark.parametrize(
+    ("float_a", "float_b", "float_x"), [(0.0, 1.0, 0.5), (1.0, -1.0, 0.5), (1.0, 1.0, 1.5)]
+)
+def test_incomplete_beta_domain_error_raises_value_error(
+    float_a: float, *, float_b: float, float_x: float
+) -> None:
+    """Shapes a, b must be positive and x in [0, 1]."""
+    with pytest.raises(ValueError, match="0 <= x <= 1"):
+        regularized_incomplete_beta(float_a, float_b=float_b, float_x=float_x)
