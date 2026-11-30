@@ -19,8 +19,12 @@ def _example_id(path_example: Path) -> str:
     return path_example.relative_to(PATH_EXAMPLES).as_posix()
 
 
-def _imported_modules(path_example: Path) -> list[str]:
-    """Return every module name an example imports, in source order."""
+def _imported_names(path_example: Path) -> list[str]:
+    """Return every dotted name an example imports, in source order.
+
+    ``from X import Y`` yields ``X.Y``, so a private name imported from a public package is
+    seen as well as a private module path.
+    """
     cls_tree = ast.parse(path_example.read_text(encoding="utf-8"))
     list_import = [
         alias.name
@@ -29,9 +33,24 @@ def _imported_modules(path_example: Path) -> list[str]:
         for alias in node.names
     ]
     list_from = [
-        node.module or "" for node in ast.walk(cls_tree) if isinstance(node, ast.ImportFrom)
+        f"{node.module or ''}.{alias.name}"
+        for node in ast.walk(cls_tree)
+        if isinstance(node, ast.ImportFrom)
+        for alias in node.names
     ]
     return list_import + list_from
+
+
+def _private_imports(path_example: Path) -> list[str]:
+    """Return the imported names with a ``_private`` part (dunders like ``__future__`` pass)."""
+    return [
+        str_name
+        for str_name in _imported_names(path_example)
+        if any(
+            str_part.startswith("_") and not str_part.startswith("__")
+            for str_part in str_name.split(".")
+        )
+    ]
 
 
 def _included_paths() -> set[str]:
@@ -68,10 +87,23 @@ def test_docs_examples_import_only_public_api(path_example: Path) -> None:
     path_example : Path
         One script under ``docs/examples``.
     """
-    list_private = [
-        str_name for str_name in _imported_modules(path_example) if "._internal" in str_name
-    ]
-    assert list_private == [], f"{path_example.name} imports private modules: {list_private}"
+    list_private = _private_imports(path_example)
+    assert list_private == [], f"{path_example.name} imports private names: {list_private}"
+
+
+def test_docs_examples_private_imports_catch_a_name_imported_from_a_package(
+    tmp_path: Path,
+) -> None:
+    """``from puremaths import _internal`` names the private module only after ``import``.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Holds the probe script.
+    """
+    path_probe = tmp_path / "probe.py"
+    path_probe.write_text("from puremaths import _internal\n", encoding="utf-8")
+    assert _private_imports(path_probe) == ["puremaths._internal"]
 
 
 def test_docs_examples_includes_match_files() -> None:
