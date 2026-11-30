@@ -1,7 +1,7 @@
 <!-- readme-archetype: library -->
 # puremaths
 
-<p align="center"><img src="https://raw.githubusercontent.com/guilhermegor/puremaths/main/assets/logo_lorem_ipsum.png" width="200" alt="puremaths logo"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/guilhermegor/puremaths/main/assets/logo.png" width="200" alt="puremaths logo"></p>
 
 [![Project Status: Active](https://www.repostatus.org/badges/latest/active.svg)](https://www.repostatus.org/#active)
 ![Python Version](https://img.shields.io/badge/python-3.11%2B-blue.svg)
@@ -163,5 +163,5 @@ This project is licensed under MIT; see [LICENSE](LICENSE).
 
 ---
 
-<sub>Generated from the lib-minimal template via [BlueprintX](https://github.com/guilhermegor/blueprintx).</sub>
+<sub>Generated from the lib-minimal template via [BlueprintX](https://github.com/guilhermegor/blueprintx). Logo photo by [Black ice](https://www.pexels.com/photo/notebook-1314540/) on Pexels.</sub>
 <!-- disclaimers and credits go inside the sub tag above, never in the body: e.g. "Unofficial, community library. Not affiliated with or endorsed by ORG_NAME." and "Logo photo by AUTHOR on Pexels." -->

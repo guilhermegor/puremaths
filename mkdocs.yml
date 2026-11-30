@@ -1,7 +1,7 @@
 site_name: puremaths
 site_description: "Hand-written numerical mathematics on a NumPy-container core: probability, interpolation, root finding, linear algebra, statistics and regression"
 repo_url: https://github.com/guilhermegor/puremaths
-copyright: 'Generated from the lib-minimal template via <a href="https://github.com/guilhermegor/blueprintx">BlueprintX</a>.'
+copyright: 'Generated from the lib-minimal template via <a href="https://github.com/guilhermegor/blueprintx">BlueprintX</a>. Logo photo by <a href="https://www.pexels.com/photo/notebook-1314540/">Black ice</a> on Pexels.'
 nav:
   - Home: index.md
   - Guide:
