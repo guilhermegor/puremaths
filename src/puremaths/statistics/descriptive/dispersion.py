@@ -29,7 +29,7 @@ def variance(array_input: ArrayLike, *, int_ddof: int = 1) -> float:
     ----------
     array_input : ArrayLike
         A one-dimensional sample of finite values.
-    int_ddof : int, default 1
+    int_ddof : int, optional
         Delta degrees of freedom: ``1`` for the sample variance, ``0`` for the population one.
 
     Returns
@@ -56,7 +56,7 @@ def standard_deviation(array_input: ArrayLike, *, int_ddof: int = 1) -> float:
     ----------
     array_input : ArrayLike
         A one-dimensional sample of finite values.
-    int_ddof : int, default 1
+    int_ddof : int, optional
         Delta degrees of freedom: ``1`` for the sample, ``0`` for the population.
 
     Returns
@@ -90,7 +90,7 @@ def ewma_variance(array_returns: ArrayLike, *, float_decay: float = 0.94) -> NDA
     ----------
     array_returns : ArrayLike
         A non-empty one-dimensional series of returns, oldest first.
-    float_decay : float, default 0.94
+    float_decay : float, optional
         The decay factor in ``(0, 1)``; ``0.94`` is the RiskMetrics daily value.
 
     Returns

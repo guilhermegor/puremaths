@@ -45,7 +45,7 @@ def covariance_matrix(array_data: ArrayLike, *, int_ddof: int = 1) -> NDArray[np
     array_data : ArrayLike
         A 2-D array with one observation per row and one variable per column. This is the
         pandas orientation, the transpose of ``numpy.cov``'s default.
-    int_ddof : int, default 1
+    int_ddof : int, optional
         Delta degrees of freedom: ``1`` for the sample covariance, ``0`` for the population one.
 
     Returns
@@ -104,7 +104,7 @@ def covariance(array_x: ArrayLike, *, array_y: ArrayLike, int_ddof: int = 1) -> 
         The first one-dimensional series.
     array_y : ArrayLike
         The second one-dimensional series, same length as ``array_x``.
-    int_ddof : int, default 1
+    int_ddof : int, optional
         Delta degrees of freedom: ``1`` for the sample covariance, ``0`` for the population one.
 
     Returns

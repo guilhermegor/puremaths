@@ -33,7 +33,7 @@ def skewness(array_input: ArrayLike, *, bool_bias: bool = True) -> float:
     ----------
     array_input : ArrayLike
         A one-dimensional sample of finite values, not all equal.
-    bool_bias : bool, default True
+    bool_bias : bool, optional
         ``True`` for the Fisher-Pearson coefficient ``g1``; ``False`` applies the
         ``sqrt(n (n - 1)) / (n - 2)`` correction (needs ``n >= 3``).
 
@@ -64,10 +64,10 @@ def kurtosis(array_input: ArrayLike, *, bool_fisher: bool = True, bool_bias: boo
     ----------
     array_input : ArrayLike
         A one-dimensional sample of finite values, not all equal.
-    bool_fisher : bool, default True
+    bool_fisher : bool, optional
         ``True`` returns the excess kurtosis (a normal gives 0); ``False`` returns Pearson's
         kurtosis (a normal gives 3).
-    bool_bias : bool, default True
+    bool_bias : bool, optional
         ``True`` for the plain moment ratio ``g2``; ``False`` applies the standard unbiased
         correction ``G2`` (needs ``n >= 4``).
 

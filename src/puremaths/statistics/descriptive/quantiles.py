@@ -78,7 +78,7 @@ def quantile(array_input: ArrayLike, *, float_q: float, int_type: int = 7) -> fl
         A non-empty one-dimensional sample of finite values.
     float_q : float
         The probability, in ``[0, 1]``.
-    int_type : int, default 7
+    int_type : int, optional
         The Hyndman-Fan definition, 1 to 9.
 
     Returns
