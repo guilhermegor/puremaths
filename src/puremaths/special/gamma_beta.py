@@ -11,6 +11,8 @@ from collections.abc import Callable
 import math
 from typing import Protocol
 
+from puremaths._internal.utils.typing import type_checker
+
 
 class _GammaRegion(Protocol):
     """A function of ``(a, x)`` with ``x`` keyword-only."""
@@ -45,6 +47,7 @@ _MAX_GAMMA_ARGUMENT = 171.6
 _REFLECTION_THRESHOLD = 0.5
 
 
+@type_checker
 def _lanczos_sum(float_z: float) -> float:
     """Evaluate the Lanczos partial-fraction series at ``z = x - 1``."""
     return _LANCZOS_COEFFICIENTS[0] + sum(
@@ -53,6 +56,7 @@ def _lanczos_sum(float_z: float) -> float:
     )
 
 
+@type_checker
 def _log_gamma_positive(float_x: float) -> float:
     """Return ``ln Γ(x)`` for ``x >= 0.5`` by the Lanczos approximation."""
     float_z = float_x - 1.0
@@ -65,6 +69,7 @@ def _log_gamma_positive(float_x: float) -> float:
     )
 
 
+@type_checker
 def _log_gamma_reflected(float_x: float) -> float:
     """Return ``ln |Γ(x)|`` for ``x < 0.5`` through ``Γ(x)Γ(1-x) = π / sin(πx)``."""
     float_sine = abs(math.sin(math.pi * float_x))
@@ -77,24 +82,28 @@ _LOG_GAMMA_BY_REGION: tuple[Callable[[float], float], ...] = (
 )
 
 
+@type_checker
 def _check_finite(float_x: float) -> None:
     """Raise ``ValueError`` when ``x`` is infinite or NaN."""
     if not math.isfinite(float_x):
         raise ValueError(f"x must be finite, got {float_x}")
 
 
+@type_checker
 def _check_not_pole(float_x: float) -> None:
     """Raise ``ValueError`` when ``x`` is a non-positive integer, where Γ has a pole."""
     if float_x <= 0.0 and float_x == math.floor(float_x):
         raise ValueError(f"gamma has a pole at non-positive integer x={float_x}")
 
 
+@type_checker
 def _check_no_overflow(float_x: float) -> None:
     """Raise ``OverflowError`` when Γ(x) cannot be held by ``float64``."""
     if float_x > _MAX_GAMMA_ARGUMENT:
         raise OverflowError(f"gamma({float_x}) overflows float64")
 
 
+@type_checker
 def log_gamma(float_x: float) -> float:
     """Return ``ln |Γ(x)|`` by the Lanczos approximation (g = 7, 9 terms).
 
@@ -118,6 +127,7 @@ def log_gamma(float_x: float) -> float:
     return _LOG_GAMMA_BY_REGION[float_x < _REFLECTION_THRESHOLD](float_x)
 
 
+@type_checker
 def gamma(float_x: float) -> float:
     """Return Γ(x) by the Lanczos approximation, with the reflection formula for x < 0.5.
 
@@ -143,12 +153,14 @@ def gamma(float_x: float) -> float:
     return (1.0 - 2.0 * float_negative_odd) * math.exp(log_gamma(float_x))
 
 
+@type_checker
 def _check_positive(float_a: float, *, float_b: float) -> None:
     """Raise ``ValueError`` unless both ``a`` and ``b`` are positive."""
     if float_a <= 0.0 or float_b <= 0.0:
         raise ValueError(f"a and b must be positive, got a={float_a}, b={float_b}")
 
 
+@type_checker
 def log_beta(float_a: float, *, float_b: float) -> float:
     """Return ``ln B(a, b) = ln Γ(a) + ln Γ(b) - ln Γ(a + b)`` for ``a, b > 0``.
 
@@ -161,6 +173,7 @@ def log_beta(float_a: float, *, float_b: float) -> float:
     return log_gamma(float_a) + log_gamma(float_b) - log_gamma(float_a + float_b)
 
 
+@type_checker
 def beta(float_a: float, *, float_b: float) -> float:
     """Return the beta function ``B(a, b) = Γ(a)Γ(b) / Γ(a + b)`` for ``a, b > 0``.
 
@@ -172,28 +185,33 @@ def beta(float_a: float, *, float_b: float) -> float:
     return math.exp(log_beta(float_a, float_b=float_b))
 
 
+@type_checker
 def _check_gamma_arguments(float_a: float, *, float_x: float) -> None:
     """Raise ``ValueError`` unless ``a > 0`` and ``x >= 0``."""
     if float_a <= 0.0 or float_x < 0.0:
         raise ValueError(f"need a > 0 and x >= 0, got a={float_a}, x={float_x}")
 
 
+@type_checker
 def _check_converged(int_iterations: int, *, str_name: str) -> None:
     """Raise ``RuntimeError`` when an iteration used up its whole budget."""
     if int_iterations >= _MAX_ITERATIONS:
         raise RuntimeError(f"{str_name} did not converge in {_MAX_ITERATIONS} iterations")
 
 
+@type_checker
 def _floor_tiny(float_value: float) -> float:
     """Replace a value too close to zero by ``_TINY``, as the Lentz method requires."""
     return max(abs(float_value), _TINY) * math.copysign(1.0, float_value)
 
 
+@type_checker
 def _gamma_prefactor(float_a: float, *, float_x: float) -> float:
     """Return ``x^a e^-x / Γ(a)``, evaluated in log space to avoid overflow."""
     return math.exp(-float_x + float_a * math.log(float_x) - log_gamma(float_a))
 
 
+@type_checker
 def _gamma_series(float_a: float, *, float_x: float) -> float:
     """Return ``P(a, x)`` by its power series, converging fast for ``x < a + 1``."""
     float_term = 1.0 / float_a
@@ -207,6 +225,7 @@ def _gamma_series(float_a: float, *, float_x: float) -> float:
     return float_total * _gamma_prefactor(float_a, float_x=float_x)
 
 
+@type_checker
 def _gamma_continued_fraction(float_a: float, *, float_x: float) -> float:
     """Return ``Q(a, x)`` by its continued fraction (modified Lentz), for ``x >= a + 1``."""
     float_b = float_x + 1.0 - float_a
@@ -227,26 +246,31 @@ def _gamma_continued_fraction(float_a: float, *, float_x: float) -> float:
     return float_h * _gamma_prefactor(float_a, float_x=float_x)
 
 
+@type_checker
 def _lower_at_zero(float_a: float, *, float_x: float) -> float:  # noqa: ARG001
     """Return ``P(a, 0) = 0``."""
     return 0.0
 
 
+@type_checker
 def _upper_at_zero(float_a: float, *, float_x: float) -> float:  # noqa: ARG001
     """Return ``Q(a, 0) = 1``."""
     return 1.0
 
 
+@type_checker
 def _lower_from_series(float_a: float, *, float_x: float) -> float:
     """Return ``P(a, x)`` from the series."""
     return _gamma_series(float_a, float_x=float_x)
 
 
+@type_checker
 def _lower_from_fraction(float_a: float, *, float_x: float) -> float:
     """Return ``P(a, x)`` as ``1 - Q`` from the continued fraction."""
     return 1.0 - _gamma_continued_fraction(float_a, float_x=float_x)
 
 
+@type_checker
 def _upper_from_series(float_a: float, *, float_x: float) -> float:
     """Return ``Q(a, x)`` as ``1 - P`` from the series."""
     return 1.0 - _gamma_series(float_a, float_x=float_x)
@@ -264,11 +288,13 @@ _UPPER_BY_REGION: tuple[_GammaRegion, ...] = (
 )
 
 
+@type_checker
 def _gamma_region(float_a: float, *, float_x: float) -> int:
     """Return 0 for ``x = 0``, 1 for ``0 < x < a + 1`` and 2 for ``x >= a + 1``."""
     return (float_x > 0.0) + (float_x >= float_a + 1.0)
 
 
+@type_checker
 def regularized_lower_incomplete_gamma(float_a: float, *, float_x: float) -> float:
     """Return ``P(a, x) = γ(a, x) / Γ(a)``, the regularized lower incomplete gamma.
 
@@ -298,6 +324,7 @@ def regularized_lower_incomplete_gamma(float_a: float, *, float_x: float) -> flo
     return _LOWER_BY_REGION[_gamma_region(float_a, float_x=float_x)](float_a, float_x=float_x)
 
 
+@type_checker
 def regularized_upper_incomplete_gamma(float_a: float, *, float_x: float) -> float:
     """Return ``Q(a, x) = 1 - P(a, x)``, the regularized upper incomplete gamma.
 
@@ -315,6 +342,7 @@ def regularized_upper_incomplete_gamma(float_a: float, *, float_x: float) -> flo
     return _UPPER_BY_REGION[_gamma_region(float_a, float_x=float_x)](float_a, float_x=float_x)
 
 
+@type_checker
 def _lentz_step(float_term: float, *, float_c: float, float_d: float) -> tuple[float, float]:
     """Advance the Lentz recurrence by one partial numerator, returning the new ``(c, d)``."""
     float_new_d = 1.0 / _floor_tiny(1.0 + float_term * float_d)
@@ -322,6 +350,7 @@ def _lentz_step(float_term: float, *, float_c: float, float_d: float) -> tuple[f
     return float_new_c, float_new_d
 
 
+@type_checker
 def _beta_even_term(float_a: float, *, float_b: float, float_x: float, int_m: int) -> float:
     """Return the ``d_(2m)`` numerator of the incomplete-beta continued fraction."""
     float_m2 = 2.0 * int_m
@@ -330,6 +359,7 @@ def _beta_even_term(float_a: float, *, float_b: float, float_x: float, int_m: in
     )
 
 
+@type_checker
 def _beta_odd_term(float_a: float, *, float_b: float, float_x: float, int_m: int) -> float:
     """Return the ``d_(2m+1)`` numerator of the incomplete-beta continued fraction."""
     float_m2 = 2.0 * int_m
@@ -337,6 +367,7 @@ def _beta_odd_term(float_a: float, *, float_b: float, float_x: float, int_m: int
     return float_numerator / ((float_a + float_m2) * (float_a + 1.0 + float_m2))
 
 
+@type_checker
 def _beta_continued_fraction(float_a: float, *, float_b: float, float_x: float) -> float:
     """Return the continued fraction of ``I_x(a, b)`` by modified Lentz."""
     float_c = 1.0
@@ -363,6 +394,7 @@ def _beta_continued_fraction(float_a: float, *, float_b: float, float_x: float) 
     return float_h
 
 
+@type_checker
 def _check_beta_arguments(float_a: float, *, float_b: float, float_x: float) -> None:
     """Raise ``ValueError`` unless ``a, b > 0`` and ``0 <= x <= 1``."""
     if float_a <= 0.0 or float_b <= 0.0 or not 0.0 <= float_x <= 1.0:
@@ -371,23 +403,27 @@ def _check_beta_arguments(float_a: float, *, float_b: float, float_x: float) -> 
         )
 
 
+@type_checker
 def _beta_front(float_a: float, *, float_b: float, float_x: float) -> float:
     """Return ``x^a (1-x)^b / B(a, b)``, evaluated in log space."""
     float_log_front = float_a * math.log(float_x) + float_b * math.log1p(-float_x)
     return math.exp(float_log_front - log_beta(float_a, float_b=float_b))
 
 
+@type_checker
 def _beta_direct(float_a: float, *, float_b: float, float_x: float) -> float:
     """Return ``I_x(a, b)`` from the continued fraction, valid for small ``x``."""
     float_fraction = _beta_continued_fraction(float_a, float_b=float_b, float_x=float_x)
     return _beta_front(float_a, float_b=float_b, float_x=float_x) * float_fraction / float_a
 
 
+@type_checker
 def _beta_swapped(float_a: float, *, float_b: float, float_x: float) -> float:
     """Return ``I_x(a, b)`` as ``1 - I_(1-x)(b, a)``, valid for large ``x``."""
     return 1.0 - _beta_direct(float_b, float_b=float_a, float_x=1.0 - float_x)
 
 
+@type_checker
 def _beta_endpoint(float_a: float, *, float_b: float, float_x: float) -> float:  # noqa: ARG001
     """Return ``I_0 = 0`` or ``I_1 = 1``, which is ``x`` itself."""
     return float_x
@@ -396,6 +432,7 @@ def _beta_endpoint(float_a: float, *, float_b: float, float_x: float) -> float: 
 _BETA_SIDE: tuple[_BetaRegion, ...] = (_beta_direct, _beta_swapped)
 
 
+@type_checker
 def _beta_interior(float_a: float, *, float_b: float, float_x: float) -> float:
     """Return ``I_x(a, b)`` for ``0 < x < 1``, swapping when the fraction would converge slowly."""
     float_split = (float_a + 1.0) / (float_a + float_b + 2.0)
@@ -409,6 +446,7 @@ _BETA_BY_REGION: tuple[_BetaRegion, ...] = (
 )
 
 
+@type_checker
 def regularized_incomplete_beta(float_a: float, *, float_b: float, float_x: float) -> float:
     """Return ``I_x(a, b) = B(x; a, b) / B(a, b)``, the regularized incomplete beta.
 
