@@ -217,3 +217,35 @@ specification and a test oracle, never an implementation.
   `range` and `ndarray`, and rejects `dict` and `set` with `TypeError`.
 - Signatures use `float`, never `Decimal`: these values approximate irrationals, and the
   dominant error is the method's truncation error, not decimal representation.
+
+## Citing sources (puremaths-specific)
+
+Every function, method or class whose algorithm comes from a book, paper, blog or course
+cites it in a numpydoc `References` section, so a formula can be audited against its source
+(puremaths#62).
+
+- **Structure:** numbered notes `.. [1]` in `References`, placed after `Notes` and before
+  `Examples`; cite them inline as `[1]_` next to the formula they back.
+- **Content:** ABNT shape with English connectives (`2nd ed.`, `Chap.`, `Sec.`, `p.`); keep
+  the title in its original language; give the ISBN for a book (it pins the edition, and
+  chapter numbering changes between editions).
+- **Honesty:** cite only what was actually checked against the source. If only the chapter
+  was checked, cite the chapter; a page number appears only when that page was opened. Never
+  invent a location.
+- A library used only as a test oracle (scipy, statsmodels) is not a source: the test shows it.
+
+```python
+    Notes
+    -----
+    For :math:`X \\sim B(n, p)`, as derived in [1]_:
+
+    .. math::
+
+        P(X = k) = \\binom{n}{k} p^k (1 - p)^{n - k}
+
+    References
+    ----------
+    .. [1] COSTA NETO, P. L. O.; CYMBALISTA, M. *Probabilidades: resumos
+       teóricos, exercícios resolvidos, exercícios propostos*. 2nd ed. rev.
+       São Paulo: Blucher, 2006. ISBN 978-85-212-0383-4. Chap. 5.
+```
