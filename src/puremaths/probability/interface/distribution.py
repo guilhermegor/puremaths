@@ -1,15 +1,16 @@
 """The abstract distribution: the surface every concrete distribution implements."""
 
-from abc import ABC, abstractmethod
+from abc import abstractmethod
 import math
 
-from puremaths.probability.interface._helpers import check_probability, log_or_neg_inf
+from puremaths._internal.utils.probability_checks import check_probability, log_or_neg_inf
+from puremaths._internal.utils.typing import ABCTypeCheckerMeta
 
 
 __all__ = ["Distribution"]
 
 
-class Distribution(ABC):
+class Distribution(metaclass=ABCTypeCheckerMeta):
     """A univariate probability distribution, with SciPy-style method names.
 
     A subclass implements ``mean``, ``var``, ``cdf``, ``ppf`` and ``support``. Every other

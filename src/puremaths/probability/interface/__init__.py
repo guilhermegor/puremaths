@@ -5,4 +5,8 @@ from puremaths.probability.interface.discrete_distribution import DiscreteDistri
 from puremaths.probability.interface.distribution import Distribution
 
 
-__all__ = ["ContinuousDistribution", "DiscreteDistribution", "Distribution"]
+__all__ = [
+    "ContinuousDistribution",
+    "DiscreteDistribution",
+    "Distribution",
+]

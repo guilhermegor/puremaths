@@ -2,7 +2,7 @@
 
 from abc import abstractmethod
 
-from puremaths.probability.interface._helpers import log_or_neg_inf
+from puremaths._internal.utils.probability_checks import log_or_neg_inf
 from puremaths.probability.interface.distribution import Distribution
 
 

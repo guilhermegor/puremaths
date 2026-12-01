@@ -2,7 +2,10 @@
 
 import math
 
+from puremaths._internal.utils.typing import type_checker
 
+
+@type_checker
 def log_or_neg_inf(value: float) -> float:
     """Return the natural logarithm of ``value``, or ``-inf`` at zero.
 
@@ -19,6 +22,7 @@ def log_or_neg_inf(value: float) -> float:
     return math.log(value) if value > 0.0 else -math.inf
 
 
+@type_checker
 def check_probability(value: float, *, name: str, open_bounds: bool = False) -> None:
     """Raise ``ValueError`` unless ``value`` lies in the unit interval.
 
