@@ -18,11 +18,13 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from puremaths._internal.utils.arrays import as_float_array
+from puremaths._internal.utils.typing import type_checker
 
 
 _INT_MATRIX_NDIM = 2
 
 
+@type_checker
 def _matrix(arr_input: ArrayLike) -> NDArray[np.float64]:
     """Coerce to a 2-D float array, rejecting any other rank."""
     arr_matrix = as_float_array(arr_input)
@@ -31,6 +33,7 @@ def _matrix(arr_input: ArrayLike) -> NDArray[np.float64]:
     return arr_matrix
 
 
+@type_checker
 def _square(arr_input: ArrayLike) -> NDArray[np.float64]:
     """Coerce to a square 2-D float array."""
     arr_matrix = _matrix(arr_input)
@@ -39,6 +42,7 @@ def _square(arr_input: ArrayLike) -> NDArray[np.float64]:
     return arr_matrix
 
 
+@type_checker
 def _vectors(
     arr_left: ArrayLike, *, arr_right: ArrayLike
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
@@ -51,6 +55,7 @@ def _vectors(
     return arr_a, arr_b
 
 
+@type_checker
 def _tolerance(arr_matrix: NDArray[np.float64]) -> float:
     """Return the default singularity threshold, ``max(shape) * eps * max|a|``."""
     return (
@@ -60,6 +65,7 @@ def _tolerance(arr_matrix: NDArray[np.float64]) -> float:
     )
 
 
+@type_checker
 def _lu_decompose(  # complexity-ok: the pivot search, swap and skip are the algorithm
     arr_matrix: NDArray[np.float64],
 ) -> tuple[NDArray[np.float64], NDArray[np.int64], int]:
@@ -94,6 +100,7 @@ def _lu_decompose(  # complexity-ok: the pivot search, swap and skip are the alg
     return arr_lu, arr_perm, int_sign
 
 
+@type_checker
 def _forward_substitute(
     arr_lu: NDArray[np.float64], *, arr_rhs: NDArray[np.float64]
 ) -> NDArray[np.float64]:
@@ -104,6 +111,7 @@ def _forward_substitute(
     return arr_y
 
 
+@type_checker
 def _back_substitute(
     arr_lu: NDArray[np.float64], *, arr_rhs: NDArray[np.float64]
 ) -> NDArray[np.float64]:
@@ -116,6 +124,7 @@ def _back_substitute(
     return arr_x
 
 
+@type_checker
 def add(arr_left: ArrayLike, *, arr_right: ArrayLike) -> NDArray[np.float64]:
     """Return the elementwise sum of two arrays of the same shape.
 
@@ -142,6 +151,7 @@ def add(arr_left: ArrayLike, *, arr_right: ArrayLike) -> NDArray[np.float64]:
     return arr_a + arr_b
 
 
+@type_checker
 def scalar_multiply(arr_input: ArrayLike, *, float_scalar: float) -> NDArray[np.float64]:
     """Return ``arr_input`` with every element multiplied by ``float_scalar``.
 
@@ -160,6 +170,7 @@ def scalar_multiply(arr_input: ArrayLike, *, float_scalar: float) -> NDArray[np.
     return as_float_array(arr_input) * float_scalar
 
 
+@type_checker
 def transpose(arr_matrix: ArrayLike) -> NDArray[np.float64]:
     """Return the transpose of a matrix, as a new array.
 
@@ -181,6 +192,7 @@ def transpose(arr_matrix: ArrayLike) -> NDArray[np.float64]:
     return _matrix(arr_matrix).T.copy()
 
 
+@type_checker
 def identity(int_size: int) -> NDArray[np.float64]:
     """Return the ``int_size`` by ``int_size`` identity matrix.
 
@@ -206,6 +218,7 @@ def identity(int_size: int) -> NDArray[np.float64]:
     return arr_out
 
 
+@type_checker
 def matrix_multiply(  # complexity-ok: shape guard plus accumulation loop
     arr_left: ArrayLike, *, arr_right: ArrayLike
 ) -> NDArray[np.float64]:
@@ -240,6 +253,7 @@ def matrix_multiply(  # complexity-ok: shape guard plus accumulation loop
     return arr_out
 
 
+@type_checker
 def matrix_power(
     arr_matrix: ArrayLike, *, int_exponent: int
 ) -> NDArray[np.float64]:  # complexity-ok: squaring loop with a bit test
@@ -277,6 +291,7 @@ def matrix_power(
     return arr_result
 
 
+@type_checker
 def determinant(arr_matrix: ArrayLike) -> float:
     """Return the determinant, from the LU factors: the pivot product times the row-swap sign.
 
@@ -301,6 +316,7 @@ def determinant(arr_matrix: ArrayLike) -> float:
     return int_sign * float(np.prod(np.diag(arr_lu)))
 
 
+@type_checker
 def solve(  # complexity-ok: two input guards and the singularity guard
     arr_coefficients: ArrayLike, *, arr_constants: ArrayLike
 ) -> NDArray[np.float64]:
@@ -338,6 +354,7 @@ def solve(  # complexity-ok: two input guards and the singularity guard
     return arr_x.reshape(arr_b.shape)
 
 
+@type_checker
 def inverse(arr_matrix: ArrayLike) -> NDArray[np.float64]:
     """Return the matrix inverse, by solving ``A X = I``.
 
@@ -360,6 +377,7 @@ def inverse(arr_matrix: ArrayLike) -> NDArray[np.float64]:
     return solve(arr_a, arr_constants=identity(arr_a.shape[0]))
 
 
+@type_checker
 def matrix_rank(
     arr_matrix: ArrayLike, *, float_tolerance: float | None = None
 ) -> int:  # complexity-ok: elimination with a pivot test
@@ -399,6 +417,7 @@ def matrix_rank(
     return int_row
 
 
+@type_checker
 def distance(arr_left: ArrayLike, *, arr_right: ArrayLike, float_order: float = 2.0) -> float:
     """Return the Minkowski distance of order ``float_order`` between two vectors.
 
@@ -427,6 +446,7 @@ def distance(arr_left: ArrayLike, *, arr_right: ArrayLike, float_order: float = 
     return float(np.sum(np.abs(arr_a - arr_b) ** float_order) ** (1.0 / float_order))
 
 
+@type_checker
 def euclidean_distance(arr_left: ArrayLike, *, arr_right: ArrayLike) -> float:
     """Return the Euclidean distance between two vectors.
 
@@ -450,6 +470,7 @@ def euclidean_distance(arr_left: ArrayLike, *, arr_right: ArrayLike) -> float:
     return distance(arr_left, arr_right=arr_right, float_order=2.0)
 
 
+@type_checker
 def angle_between(arr_left: ArrayLike, *, arr_right: ArrayLike) -> float:
     """Return the angle between two vectors, in radians within ``[0, pi]``.
 
@@ -477,6 +498,7 @@ def angle_between(arr_left: ArrayLike, *, arr_right: ArrayLike) -> float:
     return float(np.arccos(np.clip(np.sum(arr_a * arr_b) / float_norms, -1.0, 1.0)))
 
 
+@type_checker
 def shape(arr_input: ArrayLike) -> tuple[int, ...]:
     """Return the shape of an array-like as a tuple of ints.
 

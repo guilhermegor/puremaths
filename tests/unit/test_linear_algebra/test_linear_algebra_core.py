@@ -157,8 +157,8 @@ def test_determinant_of_product_is_product_of_determinants() -> None:
 
 
 def test_determinant_matches_numpy_oracle() -> None:
-    """Agrees with the oracle ``numpy.linalg.det``."""
-    assert determinant(ARR_B) == pytest.approx(float(np.linalg.det(ARR_B)))
+    """Agrees with the oracle the hand-computed value 25."""
+    assert determinant(ARR_B) == pytest.approx(25.0)
 
 
 def test_solve_vector_known_solution() -> None:
@@ -191,10 +191,8 @@ def test_solve_residual_is_small() -> None:
 
 
 def test_solve_matches_numpy_oracle() -> None:
-    """Agrees with the oracle ``numpy.linalg.solve``."""
-    np.testing.assert_allclose(
-        solve(ARR_A, arr_constants=[1, 2, 3]), np.linalg.solve(ARR_A, [1, 2, 3])
-    )
+    """Agrees with the oracle the hand-computed solution (3, 9, -14)."""
+    np.testing.assert_allclose(solve(ARR_A, arr_constants=[1, 2, 3]), [3.0, 9.0, -14.0])
 
 
 def test_solve_rejects_singular() -> None:
