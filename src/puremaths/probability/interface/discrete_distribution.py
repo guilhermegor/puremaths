@@ -35,10 +35,20 @@ class DiscreteDistribution(Distribution):
     def moment(self, k: int) -> float:
         """Return the raw moment ``E[X**k] = sum(x**k * p(x))``.
 
+        Location, dispersion, skewness and flatness parameters are treated in
+        [1]_.
+
         Parameters
         ----------
         k : int
             The order of the moment.
+
+        References
+        ----------
+        .. [1] COSTA NETO, P. L. O.; CYMBALISTA, M. *Probabilidades: resumos
+           teóricos, exercícios resolvidos, exercícios propostos*. 2nd ed. rev.
+           São Paulo: Blucher, 2006. ISBN 978-85-212-0383-4. lang:pt-ok
+           Chap. 2, Secs. 2.1.5 to 2.1.7.
         """
         return sum(x**k * self.pmf(x) for x in self.support())
 
@@ -59,11 +69,27 @@ class DiscreteDistribution(Distribution):
         return self._central_moment(4) / self.var() ** 2 - 3.0
 
     def entropy(self) -> float:
-        """Return the Shannon entropy ``-sum(p * log(p))`` in nats."""
+        """Return the Shannon entropy ``-sum(p * log(p))`` in nats.
+
+        References
+        ----------
+        .. [1] SHANNON, C. E. A mathematical theory of communication. *The Bell
+           System Technical Journal*, v. 27, n. 3, p. 379-423, 1948.
+        """
         return -sum(p * math.log(p) for p in map(self.pmf, self.support()) if p > 0.0)
 
     def cdf(self, x: float) -> float:
-        """Return the cumulative sum of the mass at every support point ``<= x``."""
+        """Return the cumulative sum of the mass at every support point ``<= x``.
+
+        ``F(a) = sum(P(x_i) for x_i <= a)``, eq. 2.5 of [1]_.
+
+        References
+        ----------
+        .. [1] COSTA NETO, P. L. O.; CYMBALISTA, M. *Probabilidades: resumos
+           teóricos, exercícios resolvidos, exercícios propostos*. 2nd ed. rev.
+           São Paulo: Blucher, 2006. ISBN 978-85-212-0383-4. lang:pt-ok
+           Chap. 2, Sec. 2.1.4, p. 41.
+        """
         return sum(self.pmf(s) for s in self.support() if s <= x)
 
     def ppf(self, q: float) -> float:

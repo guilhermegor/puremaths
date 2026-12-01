@@ -35,5 +35,16 @@ class ContinuousDistribution(Distribution):
         return log_or_neg_inf(self.pdf(x))
 
     def hazard(self, x: float) -> float:
-        """Return the hazard rate ``pdf(x) / sf(x)``, the failure rate of reliability."""
+        """Return the hazard rate ``pdf(x) / sf(x)``, the failure rate of reliability.
+
+        The book writes it :math:`z(t)` and pairs it with :math:`f(t)` and
+        :math:`R(t)` for the exponential, normal and Weibull life curves [1]_.
+
+        References
+        ----------
+        .. [1] COSTA NETO, P. L. O.; CYMBALISTA, M. *Probabilidades: resumos
+           teóricos, exercícios resolvidos, exercícios propostos*. 2nd ed. rev.
+           São Paulo: Blucher, 2006. ISBN 978-85-212-0383-4. lang:pt-ok
+           Appendix II (Confiabilidade), Sec. 5, pp. 161-162.
+        """
         return self.pdf(x) / self.sf(x)

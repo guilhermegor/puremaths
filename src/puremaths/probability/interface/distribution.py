@@ -31,10 +31,19 @@ class Distribution(metaclass=ABCTypeCheckerMeta):
     def cdf(self, x: float) -> float:
         """Return the cumulative distribution function ``P(X <= x)``.
 
+        Defined as ``F(a) = P(X <= a)`` in [1]_.
+
         Parameters
         ----------
         x : float
             The point at which to evaluate.
+
+        References
+        ----------
+        .. [1] COSTA NETO, P. L. O.; CYMBALISTA, M. *Probabilidades: resumos
+           teóricos, exercícios resolvidos, exercícios propostos*. 2nd ed. rev.
+           São Paulo: Blucher, 2006. ISBN 978-85-212-0383-4. lang:pt-ok
+           Chap. 2, Sec. 2.1.4, p. 41 (eq. 2.4).
         """
 
     @abstractmethod
@@ -56,7 +65,17 @@ class Distribution(metaclass=ABCTypeCheckerMeta):
         return math.sqrt(self.var())
 
     def sf(self, x: float) -> float:
-        """Return the survival function ``1 - cdf(x)``."""
+        """Return the survival function ``1 - cdf(x)``.
+
+        This is the reliability :math:`R(t)` of [1]_.
+
+        References
+        ----------
+        .. [1] COSTA NETO, P. L. O.; CYMBALISTA, M. *Probabilidades: resumos
+           teóricos, exercícios resolvidos, exercícios propostos*. 2nd ed. rev.
+           São Paulo: Blucher, 2006. ISBN 978-85-212-0383-4. lang:pt-ok
+           Appendix II (Confiabilidade), Sec. 5, p. 161.
+        """
         return 1.0 - self.cdf(x)
 
     def isf(self, q: float) -> float:
