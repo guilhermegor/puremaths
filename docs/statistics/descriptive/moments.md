@@ -1,22 +1,27 @@
 # Moments
 
-Sample skewness and kurtosis, the standardised third and fourth central moments.
+Sample skewness and kurtosis (the standardised third and fourth central moments) under three estimators each, plus Bowley's quartile skewness.
 
 ## Theory
 
-With central moments $m_k=\frac1n\sum_i(x_i-\bar{x})^k$:
+With central moments $m_k=\frac1n\sum_i(x_i-\bar{x})^k$, Joanes and Gill (1998) compare three estimators. Skewness:
 
-$$g_1=\frac{m_3}{m_2^{3/2}},\qquad g_2=\frac{m_4}{m_2^{2}}-3.$$
+$$g_1=\frac{m_3}{m_2^{3/2}},\qquad G_1=\frac{\sqrt{n(n-1)}}{n-2}\,g_1,\qquad b_1=\Big(\frac{n-1}{n}\Big)^{3/2} g_1.$$
 
-Skewness is positive when the right tail is longer. $g_2$ is the excess kurtosis (0 for a normal); Pearson's kurtosis is $g_2+3$. The bias-corrected forms are
+Excess kurtosis:
 
-$$G_1=\frac{\sqrt{n(n-1)}}{n-2}\,g_1,\qquad G_2=\frac{n-1}{(n-2)(n-3)}\big((n+1)\,g_2+6\big).$$
+$$g_2=\frac{m_4}{m_2^{2}}-3,\qquad G_2=\frac{n-1}{(n-2)(n-3)}\big((n+1)\,g_2+6\big),\qquad b_2=\frac{m_4}{m_2^2}\Big(\frac{n-1}{n}\Big)^{2}-3.$$
+
+Skewness is positive when the right tail is longer. Pearson's kurtosis is the excess plus 3. Bowley's coefficient uses quartiles only, so outliers barely move it:
+
+$$B=\frac{Q_3+Q_1-2Q_2}{Q_3-Q_1}\in[-1,1].$$
 
 ## From formula to code
 
 - Central moments are computed in two passes with exactly summed terms (`math.fsum`), O(n) time.
-- `bool_bias=True` returns $g_1$ and $g_2$; `bool_bias=False` returns $G_1$ (needs $n\ge3$) and $G_2$ (needs $n\ge4$). `bool_fisher=False` adds 3 to the kurtosis.
-- A constant sample has $m_2=0$ and an undefined shape; it raises `ValueError` rather than returning NaN.
+- `str_estimator` selects `"g"` (default), `"G"` (needs $n\ge3$ for skewness, $n\ge4$ for kurtosis) or `"b"`; the factors live in dictionaries, so the valid names are their keys. `bool_fisher=False` adds 3 to the kurtosis.
+- A constant sample has $m_2=0$ and an undefined shape; it raises `ValueError` rather than returning NaN, as does too small a sample or an unknown estimator.
+- `bowley_skewness` takes the three quartiles from `quantile` (Hyndman-Fan type 7 by default, `int_type` to change it) and raises when $Q_3=Q_1$. Bowley's coefficient is left uncited in the docstring: no source was checked.
 
 ## Usage
 
@@ -26,16 +31,17 @@ $$G_1=\frac{\sqrt{n(n-1)}}{n-2}\,g_1,\qquad G_2=\frac{n-1}{(n-2)(n-3)}\big((n+1)
 
 ## Use cases
 
-Checking returns for fat tails before trusting a normal model, spotting asymmetric error distributions, normality diagnostics.
+Checking returns for fat tails before trusting a normal model, spotting asymmetric error distributions, a robust asymmetry measure when outliers are present.
 
 ### When to use which
 
 | Situation | Use | Why |
 |---|---|---|
-| Describing the sample itself | biased forms (default) | Plain moment ratios |
-| Estimating a population value from a small sample | `bool_bias=False` | Corrects the bias for normal data |
+| Describing the sample itself | `"g"` (default) | Plain moment ratios, matches `scipy.stats` with `bias=True` |
+| Estimating a population value from a small sample | `"G"` | Bias-corrected for normal data, matches `bias=False` |
+| Minimum mean squared error under normality | `"b"` | Joanes and Gill's alternative |
 | Comparing to a normal | Fisher (default) | A normal gives 0 |
-| Textbook convention of 3 for a normal | `bool_fisher=False` | Pearson's definition |
+| Heavy outliers | `bowley_skewness` | Depends only on quartiles |
 
 ## API reference
 
