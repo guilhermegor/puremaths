@@ -11,7 +11,10 @@ src_prefix_marker: _internal
 
 layers:
   __root__:
-    allow: {}
+    allow:
+      numpy: >-
+        The runtime container for every public algorithm (AGENTS.md, Dependency boundary).
+        The algorithmic half of numpy stays banned by ruff TID251 in ruff.toml.
 
   utils:
     allow:
