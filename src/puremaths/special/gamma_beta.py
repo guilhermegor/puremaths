@@ -44,7 +44,7 @@ _LANCZOS_COEFFICIENTS: tuple[float, ...] = (
 _MAX_ITERATIONS = 10_000
 _EPSILON = sys.float_info.epsilon
 _TINY = 1e-300
-_MAX_GAMMA_ARGUMENT = 171.6
+_LOG_FLOAT_MAX = math.log(sys.float_info.max)
 _REFLECTION_THRESHOLD = 0.5
 
 
@@ -84,10 +84,10 @@ _LOG_GAMMA_BY_REGION: tuple[Callable[[float], float], ...] = (
 
 
 @type_checker
-def _check_finite(float_x: float) -> None:
-    """Raise ``ValueError`` when ``x`` is infinite or NaN."""
-    if not math.isfinite(float_x):
-        raise ValueError(f"x must be finite, got {float_x}")
+def _check_finite(float_value: float, *, str_name: str) -> None:
+    """Raise ``ValueError`` when the argument called ``str_name`` is infinite or NaN."""
+    if not math.isfinite(float_value):
+        raise ValueError(f"{str_name} must be finite, got {float_value}")
 
 
 @type_checker
@@ -98,9 +98,9 @@ def _check_not_pole(float_x: float) -> None:
 
 
 @type_checker
-def _check_no_overflow(float_x: float) -> None:
-    """Raise ``OverflowError`` when Γ(x) cannot be held by ``float64``."""
-    if float_x > _MAX_GAMMA_ARGUMENT:
+def _check_no_overflow(float_x: float, *, float_log: float) -> None:
+    """Raise ``OverflowError`` when ``Γ(x) = exp(float_log)`` cannot be held by ``float64``."""
+    if float_log > _LOG_FLOAT_MAX:
         raise OverflowError(f"gamma({float_x}) overflows float64")
 
 
@@ -135,7 +135,7 @@ def log_gamma(float_x: float) -> float:
        Formulas, Graphs, and Mathematical Tables*. New York: Dover, 1972.
        ISBN 978-0-486-61272-0. Chap. 6.
     """
-    _check_finite(float_x)
+    _check_finite(float_x, str_name="x")
     _check_not_pole(float_x)
     return _LOG_GAMMA_BY_REGION[float_x < _REFLECTION_THRESHOLD](float_x)
 
@@ -159,7 +159,8 @@ def gamma(float_x: float) -> float:
     ValueError
         If ``float_x`` is zero or a negative integer, or is not finite.
     OverflowError
-        If Γ(x) exceeds the ``float64`` range (x above about 171.6).
+        If Γ(x) exceeds the ``float64`` range: x above about 171.6, or x within about 5.6e-309
+        of zero or of a negative integer.
 
     References
     ----------
@@ -173,15 +174,17 @@ def gamma(float_x: float) -> float:
        Formulas, Graphs, and Mathematical Tables*. New York: Dover, 1972.
        ISBN 978-0-486-61272-0. Chap. 6.
     """
-    _check_finite(float_x)
-    _check_no_overflow(float_x)
+    float_log = log_gamma(float_x)
+    _check_no_overflow(float_x, float_log=float_log)
     float_negative_odd = (float_x < 0.0) * (math.floor(float_x) % 2)
-    return (1.0 - 2.0 * float_negative_odd) * math.exp(log_gamma(float_x))
+    return (1.0 - 2.0 * float_negative_odd) * math.exp(float_log)
 
 
 @type_checker
 def _check_positive(float_a: float, *, float_b: float) -> None:
-    """Raise ``ValueError`` unless both ``a`` and ``b`` are positive."""
+    """Raise ``ValueError`` unless both ``a`` and ``b`` are finite and positive."""
+    _check_finite(float_a, str_name="a")
+    _check_finite(float_b, str_name="b")
     if float_a <= 0.0 or float_b <= 0.0:
         raise ValueError(f"a and b must be positive, got a={float_a}, b={float_b}")
 
@@ -206,7 +209,7 @@ def log_beta(float_a: float, *, float_b: float) -> float:
     Raises
     ------
     ValueError
-        If ``a`` or ``b`` is not positive.
+        If ``a`` or ``b`` is not positive, or is NaN or infinite.
 
     References
     ----------
@@ -240,7 +243,7 @@ def beta(float_a: float, *, float_b: float) -> float:
     Raises
     ------
     ValueError
-        If ``a`` or ``b`` is not positive.
+        If ``a`` or ``b`` is not positive, or is NaN or infinite.
 
     References
     ----------
@@ -254,16 +257,16 @@ def beta(float_a: float, *, float_b: float) -> float:
 @type_checker
 def _check_gamma_arguments(float_a: float, *, float_x: float) -> None:
     """Raise ``ValueError`` unless ``a > 0`` and ``x >= 0``."""
-    _check_finite(float_a)
-    _check_finite(float_x)
+    _check_finite(float_a, str_name="a")
+    _check_finite(float_x, str_name="x")
     if float_a <= 0.0 or float_x < 0.0:
         raise ValueError(f"need a > 0 and x >= 0, got a={float_a}, x={float_x}")
 
 
 @type_checker
-def _check_converged(int_iterations: int, *, str_name: str) -> None:
-    """Raise ``RuntimeError`` when an iteration used up its whole budget."""
-    if int_iterations >= _MAX_ITERATIONS:
+def _check_converged(*, bool_converged: bool, str_name: str) -> None:
+    """Raise ``RuntimeError`` when an iteration stopped on its budget without converging."""
+    if not bool_converged:
         raise RuntimeError(f"{str_name} did not converge in {_MAX_ITERATIONS} iterations")
 
 
@@ -289,7 +292,10 @@ def _gamma_series(float_a: float, *, float_x: float) -> float:
         int_n += 1
         float_term *= float_x / (float_a + int_n)
         float_total += float_term
-    _check_converged(int_n, str_name="incomplete gamma series")
+    _check_converged(
+        bool_converged=abs(float_term) < abs(float_total) * _EPSILON,
+        str_name="incomplete gamma series",
+    )
     return float_total * _gamma_prefactor(float_a, float_x=float_x)
 
 
@@ -310,7 +316,10 @@ def _gamma_continued_fraction(float_a: float, *, float_x: float) -> float:
         float_c = _floor_tiny(float_b + float_an / float_c)
         float_delta = float_d * float_c
         float_h *= float_delta
-    _check_converged(int_i, str_name="incomplete gamma continued fraction")
+    _check_converged(
+        bool_converged=abs(float_delta - 1.0) < _EPSILON,
+        str_name="incomplete gamma continued fraction",
+    )
     return float_h * _gamma_prefactor(float_a, float_x=float_x)
 
 
@@ -384,9 +393,9 @@ def regularized_lower_incomplete_gamma(float_a: float, *, float_x: float) -> flo
     Raises
     ------
     ValueError
-        If ``a <= 0`` or ``x < 0``.
+        If ``a <= 0``, ``x < 0``, or either is NaN or infinite.
     RuntimeError
-        If the iteration does not converge within 10 000 terms (huge ``a``).
+        If the iteration does not converge within 10 000 terms (``a`` above about 1.7e6).
 
     References
     ----------
@@ -420,7 +429,7 @@ def regularized_upper_incomplete_gamma(float_a: float, *, float_x: float) -> flo
     Raises
     ------
     ValueError
-        If ``a <= 0`` or ``x < 0``.
+        If ``a <= 0``, ``x < 0``, or either is NaN or infinite.
     RuntimeError
         If the iteration does not converge within 10 000 terms.
 
@@ -482,15 +491,18 @@ def _beta_continued_fraction(float_a: float, *, float_b: float, float_x: float) 
         )
         float_delta = float_d * float_c
         float_h *= float_delta
-    _check_converged(int_m, str_name="incomplete beta continued fraction")
+    _check_converged(
+        bool_converged=abs(float_delta - 1.0) < _EPSILON,
+        str_name="incomplete beta continued fraction",
+    )
     return float_h
 
 
 @type_checker
 def _check_beta_arguments(float_a: float, *, float_b: float, float_x: float) -> None:
     """Raise ``ValueError`` unless ``a, b > 0`` and ``0 <= x <= 1``."""
-    _check_finite(float_a)
-    _check_finite(float_b)
+    _check_finite(float_a, str_name="a")
+    _check_finite(float_b, str_name="b")
     if float_a <= 0.0 or float_b <= 0.0 or not 0.0 <= float_x <= 1.0:
         raise ValueError(
             f"need a, b > 0 and 0 <= x <= 1, got a={float_a}, b={float_b}, x={float_x}"
@@ -564,7 +576,7 @@ def regularized_incomplete_beta(float_a: float, *, float_b: float, float_x: floa
     Raises
     ------
     ValueError
-        If ``a <= 0``, ``b <= 0`` or ``x`` is outside [0, 1].
+        If ``a <= 0``, ``b <= 0``, ``x`` is outside [0, 1], or ``a`` or ``b`` is NaN or infinite.
     RuntimeError
         If the continued fraction does not converge within 10 000 terms.
 

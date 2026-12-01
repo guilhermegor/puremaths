@@ -13,8 +13,8 @@ Branch `feat/10-gamma-beta`.
 
 - [ ] Compare incomplete gamma/beta against `scipy.special.gammainc` / `betainc` once scipy is a
       dev dependency (none is declared yet).
-- [ ] Very large `a` (above about 1e8) hits the 10 000 iteration cap; an asymptotic expansion
-      would lift it.
+- [ ] `P(a, a)` hits the 10 000 iteration cap near a = 1.74e6 (measured: a = 1.5e6 converges,
+      a = 2e6 raises `RuntimeError`); an asymptotic expansion would lift it.
 
 ## Decisions
 

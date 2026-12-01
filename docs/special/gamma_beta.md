@@ -35,11 +35,11 @@ All seven public functions return approximations, so they are `float64`, not `De
 - **Gamma**: $\exp$ of log-gamma, with the sign from the reflection formula for negative $x$.
   The exponential multiplies the log error by $x$, so relative error grows to about
   $3\cdot 10^{-13}$ near $x = 171$ (measured against `math.gamma`); the tests assert $10^{-12}$.
-  Above 171.6 it raises `OverflowError`; zero and negative integers raise `ValueError`.
+  It raises `OverflowError` when the result exceeds float64: above 171.6, and within about $5.6\cdot 10^{-309}$ of zero or of a negative integer; zero and negative integers raise `ValueError`.
 - **Precision degrades with argument size.** The figures on this page were measured for moderate
   arguments (gamma up to 171, $a$ and $b$ up to a few tens). `log_beta` and the prefactors of
   $P$, $Q$ and $I_x$ subtract large $\ln\Gamma$ values, so their absolute error grows with the
-  shape parameters; for shapes near $10^{10}$ expect errors many orders above $10^{-14}$.
+  shape parameters; for shapes near $10^{10}$ expect errors many orders above $10^{-14}$ in `log_beta`. $P$ and $Q$ never reach such shapes: near $x \approx a$ the series needs about $\sqrt{72a}$ terms, and $P(a, a)$ raises `RuntimeError` from $a \approx 1.74\cdot 10^{6}$ (measured: converges at $1.5\cdot 10^{6}$, raises at $2\cdot 10^{6}$).
 - **Non-finite input**: NaN and infinities raise `ValueError` in every public function.
 - **Beta**: $\exp(\ln\Gamma(a) + \ln\Gamma(b) - \ln\Gamma(a+b))$, which never overflows
   prematurely.
@@ -77,7 +77,8 @@ repository's one-positional-argument rule.
 | Value of $\Gamma$ or $B$ below about 171 | `gamma`, `beta` | Direct value |
 | Larger arguments, or products and ratios of them | `log_gamma`, `log_beta` | No overflow |
 | Lower tail of a gamma-family CDF | `regularized_lower_incomplete_gamma` | Series converges fast |
-| Tiny upper-tail probabilities | `regularized_upper_incomplete_gamma` | Avoids $1 - P$ cancellation |
+| Tiny upper-tail probabilities with $x \ge a + 1$ | `regularized_upper_incomplete_gamma` | Avoids $1 - P$ cancellation |
+| Upper tail with $x < a + 1$ and a tiny shape | `regularized_upper_incomplete_gamma` | Still computed as $1 - P$ from the series, so relative error grows as $Q$ shrinks (about $5\cdot 10^{-8}$ for $a = 10^{-8}$) |
 
 ## API reference
 

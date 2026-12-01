@@ -213,11 +213,11 @@ def test_incomplete_gamma_non_finite_x_raises_value_error(float_x: float) -> Non
         regularized_lower_incomplete_gamma(2.0, float_x=float_x)
 
 
-@pytest.mark.parametrize("float_x", [math.nan, math.inf])
-def test_upper_incomplete_gamma_non_finite_a_raises_value_error(float_x: float) -> None:
+@pytest.mark.parametrize("float_a", [math.nan, math.inf])
+def test_upper_incomplete_gamma_non_finite_a_raises_value_error(float_a: float) -> None:
     """Q rejects a NaN or infinite shape."""
     with pytest.raises(ValueError, match="finite"):
-        regularized_upper_incomplete_gamma(float_x, float_x=1.0)
+        regularized_upper_incomplete_gamma(float_a, float_x=1.0)
 
 
 @pytest.mark.parametrize("float_a", [math.nan, math.inf])
@@ -248,3 +248,64 @@ def test_upper_incomplete_gamma_tail_with_larger_shape() -> None:
     assert regularized_upper_incomplete_gamma(2.0, float_x=40.0) == pytest.approx(
         41.0 * math.exp(-40.0), rel=1e-10
     )
+
+
+def test_gamma_integer_argument_is_accepted() -> None:
+    """Γ(5) with an int argument is 24, so the type policy accepts int for float."""
+    assert gamma(5) == pytest.approx(24.0, rel=FLOAT_REL)
+
+
+def test_beta_integer_arguments_are_accepted() -> None:
+    """B(2, 3) with int arguments is 1/12."""
+    assert beta(2, float_b=3) == pytest.approx(1.0 / 12.0, rel=FLOAT_REL)
+
+
+def test_incomplete_gamma_integer_arguments_are_accepted() -> None:
+    """P(2, 3) with int arguments equals the float result."""
+    assert regularized_lower_incomplete_gamma(2, float_x=3) == pytest.approx(
+        0.8008517265285442, abs=1e-12
+    )
+
+
+def test_upper_incomplete_gamma_integer_arguments_are_accepted() -> None:
+    """Q(3, 2) with int arguments equals e^-2 (1 + 2 + 2)."""
+    assert regularized_upper_incomplete_gamma(3, float_x=2) == pytest.approx(
+        5.0 * math.exp(-2.0), abs=1e-12
+    )
+
+
+def test_incomplete_beta_integer_arguments_are_accepted() -> None:
+    """I_1(2, 3) with int arguments is 1."""
+    assert regularized_incomplete_beta(2, float_b=3, float_x=1) == 1.0
+
+
+@pytest.mark.parametrize("float_x", [1e-310, 5e-324])
+def test_gamma_near_zero_overflow_raises_module_error(float_x: float) -> None:
+    """Γ(x) for a tiny positive x exceeds float64 and raises the module's own message."""
+    with pytest.raises(OverflowError, match="overflows float64"):
+        gamma(float_x)
+
+
+def test_gamma_large_argument_overflow_message_names_the_argument() -> None:
+    """The overflow message quotes the offending argument."""
+    with pytest.raises(OverflowError, match="gamma\\(172"):
+        gamma(172.0)
+
+
+def test_incomplete_beta_non_finite_shape_message_names_the_shape() -> None:
+    """The finiteness error names ``a``, not ``x``."""
+    with pytest.raises(ValueError, match="a must be finite"):
+        regularized_incomplete_beta(math.nan, float_b=1.0, float_x=0.5)
+
+
+def test_incomplete_gamma_shape_one_million_converges() -> None:
+    """P(1e6, 1e6) converges within the cap and sits just above one half."""
+    assert regularized_lower_incomplete_gamma(1e6, float_x=1e6) == pytest.approx(
+        0.5001329804188095, abs=1e-9
+    )
+
+
+def test_incomplete_gamma_shape_two_million_raises_runtime_error() -> None:
+    """P(2e6, 2e6) needs more than 10 000 series terms and says so."""
+    with pytest.raises(RuntimeError, match="did not converge"):
+        regularized_lower_incomplete_gamma(2e6, float_x=2e6)
