@@ -6,11 +6,14 @@ because `__root__` allowed no third-party import.
 ## Done
 
 - [x] `numpy` added to `layers.__root__.allow` in `.layer-policy.yaml`, with the reason.
-- [x] Verified: `bin/check_layer_imports.py` passes with #17's `linear_algebra/core.py` in place.
+- [x] Verified: `bin/check_layer_imports.py` passes with #17's `linear_algebra/core.py` in place,
+      and with #20's nested `statistics/descriptive/*.py` (20 modules, all resolve to `__root__`).
 
 ## Open
 
-- [ ] Wave-1 branches (#53–#57, #20) rebase onto main once this merges.
+None. Rebasing the wave-1 branches onto main is tracked on their own PRs.
+
+Completed — kept as a record.
 
 ## Decisions
 
