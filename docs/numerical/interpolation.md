@@ -1,6 +1,6 @@
 # Interpolation
 
-Given abscissae $x_0 < \dots < x_{n-1}$ and ordinates $y_i$, build a function that passes through every point and evaluate it between them. It sits in `numerical`, which does not import `special` or `linear_algebra`; the one tridiagonal solve it needs is written inside the module.
+Given abscissae $x_0 < \dots < x_{n-1}$ and ordinates $y_i$, build a function that passes through every point and evaluate it between them. It sits in `numerical`. The one tridiagonal solve it needs is written inside the module (Thomas algorithm) rather than waiting for `linear_algebra`; the two can be reconciled once that layer has a solver.
 
 ## Theory
 
@@ -33,10 +33,10 @@ Source: Burden & Faires, *Numerical Analysis*, sections 3.1 to 3.5.
 ## From formula to code
 
 - **Runge phenomenon.** A high-degree polynomial through equispaced knots can oscillate wildly near the ends ($1/(1+25x^2)$ on $[-1, 1]$ is the classic case); the error grows with $n$. Keep the degree low, use Chebyshev knots, or use the spline.
-- **Complexity.** Linear and nearest: $O(m \log n)$ for $m$ queries (binary search for the interval). Lagrange: $O(mn^2)$. Newton: $O(n^2)$ once for the coefficients, then $O(n)$ per query by nested multiplication. Spline: $O(n)$ to build (the Thomas algorithm, no pivoting, stable because the system is strictly diagonally dominant) and $O(m \log n)$ to evaluate.
-- **Extrapolation is explicit.** `linear_interpolation`, `nearest_interpolation` and `cubic_spline` take `str_extrapolation`: `"raise"` (default), `"clamp"` or `"extrapolate"` (continue the end segment or end cubic). Nothing is extended silently. The polynomial forms accept any query, but extrapolating a polynomial is unreliable.
+- **Complexity.** Linear and nearest: $O(m \log n)$ for $m$ queries (binary search for the interval). Lagrange: $O(mn^2)$. Newton: $O(n^2)$ once for the coefficients, then $O(n)$ per query by nested multiplication, all within one call: nothing is cached between calls, so batch the queries. Spline: $O(n)$ to build (the Thomas algorithm, no pivoting, stable because the system is strictly diagonally dominant) and $O(m \log n)$ to evaluate.
+- **Extrapolation is explicit.** `linear_interpolation`, `nearest_interpolation` and `cubic_spline` take `str_extrapolation`: `"raise"` (default), `"clamp"` or `"extrapolate"` (continue the end segment or end cubic); `"clamp"` is values only and the spline rejects it with a derivative. Nothing is extended silently. The polynomial forms accept any query, but extrapolating a polynomial is unreliable.
 - **Signatures.** Only the abscissae are positional; everything else is keyword-only (`arr_y=`, `arr_x_new=`), per the repo's `max-positional-args = 1`.
-- **Validation.** Spline, linear and nearest need strictly increasing abscissae; Lagrange and Newton need distinct ones in any order.
+- **Validation.** Knots and queries must be finite. Spline, linear and nearest need strictly increasing abscissae; Lagrange and Newton need distinct ones in any order.
 - **Floats.** Binary64 on purpose: the results are approximations.
 
 ## Usage
@@ -58,7 +58,7 @@ Source: Burden & Faires, *Numerical Analysis*, sections 3.1 to 3.5.
 | Noisy data, need monotone, no overshoot | `linear_interpolation` | Never leaves the range of neighbouring ordinates |
 | Categorical or step data | `nearest_interpolation` | Returns an observed value |
 | Few nodes, low degree, exact polynomial wanted | `lagrange_interpolation` | Closed form, no setup |
-| Many queries on the same nodes | `newton_interpolation` | Coefficients computed once, $O(n)$ per query |
+| Many queries in one call | `newton_interpolation` | One $O(n^2)$ coefficient pass per call, then $O(n)$ per query, against $O(n^2)$ per query for Lagrange |
 | Many nodes, smooth curve | `cubic_spline` | $C^2$, no Runge oscillation, $O(n)$ build |
 | Known end slopes | `cubic_spline` with `"clamped"` | Prescribes the derivative at the ends |
 

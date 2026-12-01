@@ -25,7 +25,7 @@ _EXTRAPOLATION_POLICY: dict[
 ] = {
     "raise": lambda arr_x, arr_q: arr_q,
     "extrapolate": lambda arr_x, arr_q: arr_q,
-    "clamp": lambda arr_x, arr_q: np.clip(arr_q, arr_x[0], arr_x[-1]),
+    "clamp": lambda arr_x, arr_q: np.asarray(np.clip(arr_q, arr_x[0], arr_x[-1])),
 }
 
 
@@ -34,6 +34,14 @@ def _require(*, bool_ok: bool, str_message: str) -> None:
     """Raise ``ValueError`` with ``str_message`` unless ``bool_ok`` holds."""
     if not bool_ok:
         raise ValueError(str_message)
+
+
+@type_checker
+def _as_finite_array(arr_input: ArrayLike, *, str_name: str) -> NDArray[np.float64]:
+    """Return ``arr_input`` as floats, failing on NaN or infinity (no silent propagation)."""
+    arr_f = as_float_array(arr_input)
+    _require(bool_ok=bool(np.all(np.isfinite(arr_f))), str_message=f"{str_name} must be finite")
+    return arr_f
 
 
 @type_checker
@@ -59,8 +67,8 @@ def _validate_knots(
     ValueError
         If the arrays are not 1-D of the same length with at least two knots.
     """
-    arr_x_f = as_float_array(arr_x)
-    arr_y_f = as_float_array(arr_y)
+    arr_x_f = _as_finite_array(arr_x, str_name="arr_x")
+    arr_y_f = _as_finite_array(arr_y, str_name="arr_y")
     _require(
         bool_ok=arr_x_f.ndim == 1 and arr_x_f.shape == arr_y_f.shape,
         str_message="arr_x and arr_y must be 1-D arrays of the same length",
@@ -124,7 +132,7 @@ def _apply_extrapolation(
         bool_ok=str_extrapolation in _EXTRAPOLATION_POLICY,
         str_message=f"unknown extrapolation policy: {str_extrapolation!r}",
     )
-    arr_q = as_float_array(arr_x_new)
+    arr_q = _as_finite_array(arr_x_new, str_name="arr_x_new")
     bool_outside = bool(np.any((arr_q < arr_x[0]) | (arr_q > arr_x[-1])))
     _require(
         bool_ok=not (str_extrapolation == "raise" and bool_outside),
@@ -136,7 +144,8 @@ def _apply_extrapolation(
 @type_checker
 def _segment_index(arr_x: NDArray[np.float64], *, arr_q: NDArray[np.float64]) -> NDArray[np.intp]:
     """Return, for each query point, the index of the knot interval that contains it."""
-    return np.clip(np.searchsorted(arr_x, arr_q, side="right") - 1, 0, arr_x.size - _MIN_KNOTS)
+    arr_i = np.searchsorted(arr_x, arr_q, side="right") - 1
+    return np.asarray(np.clip(arr_i, 0, arr_x.size - _MIN_KNOTS))
 
 
 @type_checker
@@ -256,13 +265,13 @@ def lagrange_interpolation(
        2011. ISBN 978-0-538-73351-9. Chap. 3, Sec. 3.1 (Lagrange polynomial).
     """
     arr_x_f, arr_y_f = _validate_distinct_knots(arr_x, arr_y=arr_y)
-    arr_q = as_float_array(arr_x_new)
+    arr_q = _as_finite_array(arr_x_new, str_name="arr_x_new")
     arr_diff = arr_q.reshape(-1, 1) - arr_x_f.reshape(1, -1)
     arr_total = np.zeros(arr_q.size)
     for int_j in range(arr_x_f.size):
         arr_basis = np.prod(np.delete(arr_diff, int_j, axis=1), axis=1)
-        arr_denominator = np.prod(arr_x_f[int_j] - np.delete(arr_x_f, int_j))
-        arr_total += arr_y_f[int_j] * arr_basis / arr_denominator
+        float_denominator = np.prod(arr_x_f[int_j] - np.delete(arr_x_f, int_j))
+        arr_total += arr_y_f[int_j] * arr_basis / float_denominator
     return arr_total.reshape(arr_q.shape)
 
 
@@ -338,7 +347,7 @@ def newton_interpolation(
     """
     arr_coef = newton_divided_differences(arr_x, arr_y=arr_y)
     arr_x_f = as_float_array(arr_x)
-    arr_q = as_float_array(arr_x_new)
+    arr_q = _as_finite_array(arr_x_new, str_name="arr_x_new")
     arr_value = np.full(arr_q.shape, arr_coef[-1])
     for int_k in range(arr_x_f.size - _MIN_KNOTS, -1, -1):
         arr_value = arr_value * (arr_q - arr_x_f[int_k]) + arr_coef[int_k]
@@ -414,7 +423,7 @@ def _solve_tridiagonal(
 
 
 @type_checker
-def _natural_ends(
+def _apply_natural_rows(
     *,
     arr_h: NDArray[np.float64],
     arr_slope: NDArray[np.float64],
@@ -425,7 +434,7 @@ def _natural_ends(
 
 
 @type_checker
-def _clamped_ends(
+def _apply_clamped_rows(
     *,
     arr_h: NDArray[np.float64],
     arr_slope: NDArray[np.float64],
@@ -440,7 +449,7 @@ def _clamped_ends(
     arr_rhs[-1] = 6.0 * (tuple_end_slopes[1] - arr_slope[-1])
 
 
-_BOUNDARY_ENDS = {"natural": _natural_ends, "clamped": _clamped_ends}
+_BOUNDARY_ENDS = {"natural": _apply_natural_rows, "clamped": _apply_clamped_rows}
 
 
 @type_checker
@@ -565,7 +574,8 @@ def cubic_spline(
         Order of the derivative to evaluate: 0 (value), 1 or 2.
     str_extrapolation : Extrapolation
         ``"raise"`` (default) fails outside the knot range, ``"clamp"`` evaluates at the
-        nearest end knot and ``"extrapolate"`` continues the first or last cubic piece.
+        nearest end knot (values only, rejected with ``int_derivative`` above 0) and
+        ``"extrapolate"`` continues the first or last cubic piece.
 
     Returns
     -------
@@ -575,8 +585,9 @@ def cubic_spline(
     Raises
     ------
     ValueError
-        On malformed knots, an unknown boundary, policy or derivative order, or an
-        out-of-range point under ``"raise"``.
+        On malformed or non-finite knots or queries, an unknown boundary, policy or derivative
+        order, ``"clamp"`` with ``int_derivative`` above 0, or an out-of-range point under
+        ``"raise"``.
 
     References
     ----------
@@ -591,6 +602,10 @@ def cubic_spline(
     _require(
         bool_ok=int_derivative in _SPLINE_DERIVATIVE,
         str_message="int_derivative must be 0, 1 or 2",
+    )
+    _require(
+        bool_ok=not (str_extrapolation == "clamp" and int_derivative > 0),
+        str_message="clamp holds the end value, so its derivative is undefined; use 'extrapolate'",
     )
     arr_q = _apply_extrapolation(arr_x_f, arr_x_new=arr_x_new, str_extrapolation=str_extrapolation)
     arr_m = _spline_second_derivatives(

@@ -1,5 +1,7 @@
 """Interpolation: linear, nearest, Lagrange, Newton and cubic spline, hand-derived values."""
 
+from collections.abc import Callable
+
 import numpy as np
 import pytest
 
@@ -68,8 +70,11 @@ def test_linear_interpolation_unknown_policy_raises() -> None:
     """A misspelled policy is rejected rather than treated as a default."""
     with pytest.raises(ValueError, match="unknown extrapolation policy"):
         linear_interpolation(
-            LIST_X_KINK, arr_y=LIST_Y_KINK, arr_x_new=0.5, str_extrapolation="silent"
-        )  # type: ignore[arg-type]
+            LIST_X_KINK,
+            arr_y=LIST_Y_KINK,
+            arr_x_new=0.5,
+            str_extrapolation="silent",  # type: ignore[arg-type]
+        )
 
 
 def test_linear_interpolation_unsorted_knots_raise() -> None:
@@ -295,22 +300,167 @@ def test_cubic_spline_outside_range_raises_by_default() -> None:
 
 
 def test_cubic_spline_extrapolate_continues_the_last_cubic() -> None:
-    """Beyond x = 2 the last cubic keeps going; for the tent it is ``-3.. `` below zero."""
-    assert (
-        cubic_spline(
-            LIST_X_TENT, arr_y=LIST_Y_TENT, arr_x_new=3.0, str_extrapolation="extrapolate"
-        )
-        < 0.0
-    )
+    """Beyond x = 2 the last cubic keeps going; for the tent S(3) = -1."""
+    assert cubic_spline(
+        LIST_X_TENT, arr_y=LIST_Y_TENT, arr_x_new=3.0, str_extrapolation="extrapolate"
+    ) == pytest.approx(-1.0)
 
 
 def test_cubic_spline_unknown_boundary_raises() -> None:
     """Only ``natural`` and ``clamped`` are defined."""
     with pytest.raises(ValueError, match="unknown boundary"):
-        cubic_spline(LIST_X_TENT, arr_y=LIST_Y_TENT, arr_x_new=0.5, str_boundary="periodic")  # type: ignore[arg-type]
+        cubic_spline(
+            LIST_X_TENT,
+            arr_y=LIST_Y_TENT,
+            arr_x_new=0.5,
+            str_boundary="periodic",  # type: ignore[arg-type]
+        )
 
 
 def test_cubic_spline_bad_derivative_order_raises() -> None:
     """Derivative orders above 2 are rejected."""
     with pytest.raises(ValueError, match="int_derivative"):
         cubic_spline(LIST_X_TENT, arr_y=LIST_Y_TENT, arr_x_new=0.5, int_derivative=3)
+
+
+def test_linear_interpolation_scalar_clamp_returns_end_value() -> None:
+    """A scalar query under ``clamp`` works (np.clip yields a numpy scalar, not an array)."""
+    assert linear_interpolation(
+        LIST_X_KINK, arr_y=LIST_Y_KINK, arr_x_new=5.0, str_extrapolation="clamp"
+    ) == pytest.approx(2.0)
+
+
+@pytest.mark.parametrize(
+    ("float_x", "float_expected"), [(-4.0, 10.0), (9.0, 30.0)], ids=["below", "above"]
+)
+@pytest.mark.parametrize("str_policy", ["clamp", "extrapolate"])
+def test_nearest_interpolation_outside_range_returns_end_ordinate(
+    *, str_policy: str, float_x: float, float_expected: float
+) -> None:
+    """Both non-raising policies return the nearest end ordinate.
+
+    Parameters
+    ----------
+    str_policy : str
+        Extrapolation policy.
+    float_x : float
+        Query outside the knot range.
+    float_expected : float
+        Ordinate of the nearest end knot.
+    """
+    assert nearest_interpolation(
+        LIST_X_KINK,
+        arr_y=[10.0, 20.0, 30.0],
+        arr_x_new=float_x,
+        str_extrapolation=str_policy,  # type: ignore[arg-type]
+    ) == pytest.approx(float_expected)
+
+
+@pytest.mark.parametrize("fn_method", [lagrange_interpolation, newton_interpolation])
+def test_polynomial_forms_length_mismatch_raise(*, fn_method: Callable[..., object]) -> None:
+    """Abscissae and ordinates must have the same length.
+
+    Parameters
+    ----------
+    fn_method : Callable[..., object]
+        A polynomial interpolation function.
+    """
+    with pytest.raises(ValueError, match="same length"):
+        fn_method([0.0, 1.0], arr_y=[0.0, 1.0, 2.0], arr_x_new=0.5)
+
+
+@pytest.mark.parametrize("fn_method", [lagrange_interpolation, newton_interpolation])
+def test_polynomial_forms_single_knot_raise(*, fn_method: Callable[..., object]) -> None:
+    """At least two knots are needed.
+
+    Parameters
+    ----------
+    fn_method : Callable[..., object]
+        A polynomial interpolation function.
+    """
+    with pytest.raises(ValueError, match="at least two knots"):
+        fn_method([0.0], arr_y=[1.0], arr_x_new=0.0)
+
+
+ARR_QUERY_2D = np.array([[0.5, 1.0], [1.5, 2.0]])
+
+
+def test_nearest_interpolation_preserves_query_shape() -> None:
+    """A 2-D query returns a 2-D result."""
+    arr_out = nearest_interpolation(LIST_X_TENT, arr_y=LIST_Y_TENT, arr_x_new=ARR_QUERY_2D)
+    assert arr_out.shape == (2, 2)
+
+
+def test_cubic_spline_preserves_query_shape() -> None:
+    """A 2-D query returns a 2-D result."""
+    arr_out = cubic_spline(LIST_X_TENT, arr_y=LIST_Y_TENT, arr_x_new=ARR_QUERY_2D)
+    assert arr_out.shape == (2, 2)
+
+
+def test_lagrange_interpolation_preserves_query_shape() -> None:
+    """A 2-D query returns a 2-D result."""
+    arr_out = lagrange_interpolation(LIST_X_TENT, arr_y=LIST_Y_TENT, arr_x_new=ARR_QUERY_2D)
+    assert arr_out.shape == (2, 2)
+
+
+def test_newton_interpolation_preserves_query_shape() -> None:
+    """A 2-D query returns a 2-D result."""
+    arr_out = newton_interpolation(LIST_X_TENT, arr_y=LIST_Y_TENT, arr_x_new=ARR_QUERY_2D)
+    assert arr_out.shape == (2, 2)
+
+
+@pytest.mark.parametrize("int_derivative", [1, 2])
+def test_cubic_spline_clamp_with_derivative_raises(*, int_derivative: int) -> None:
+    """``clamp`` holds the end value, so asking for its derivative is rejected.
+
+    Parameters
+    ----------
+    int_derivative : int
+        Derivative order, above 0.
+    """
+    with pytest.raises(ValueError, match="clamp"):
+        cubic_spline(
+            LIST_X_TENT,
+            arr_y=LIST_Y_TENT,
+            arr_x_new=3.0,
+            str_extrapolation="clamp",
+            int_derivative=int_derivative,
+        )
+
+
+def test_cubic_spline_extrapolate_derivative_continues_the_last_cubic() -> None:
+    """For the tent, S'(3) = 0: S'(2) = -1.5 plus the integral of S'' = 1.5 over [2, 3]."""
+    assert cubic_spline(
+        LIST_X_TENT,
+        arr_y=LIST_Y_TENT,
+        arr_x_new=3.0,
+        str_extrapolation="extrapolate",
+        int_derivative=1,
+    ) == pytest.approx(0.0, abs=1e-12)
+
+
+@pytest.mark.parametrize("float_bad", [float("nan"), float("inf")], ids=["nan", "inf"])
+def test_linear_interpolation_non_finite_query_raises(*, float_bad: float) -> None:
+    """A NaN or infinite query is rejected, never returned as NaN.
+
+    Parameters
+    ----------
+    float_bad : float
+        Non-finite query.
+    """
+    with pytest.raises(ValueError, match="finite"):
+        linear_interpolation(
+            LIST_X_KINK, arr_y=LIST_Y_KINK, arr_x_new=float_bad, str_extrapolation="extrapolate"
+        )
+
+
+def test_linear_interpolation_nan_knot_raises() -> None:
+    """A NaN abscissa is rejected instead of passing the ordering check."""
+    with pytest.raises(ValueError, match="finite"):
+        linear_interpolation([0.0, float("nan"), 2.0], arr_y=[0.0, 1.0, 2.0], arr_x_new=0.5)
+
+
+def test_lagrange_interpolation_inf_ordinate_raises() -> None:
+    """An infinite ordinate is rejected."""
+    with pytest.raises(ValueError, match="finite"):
+        lagrange_interpolation([0.0, 1.0], arr_y=[0.0, float("inf")], arr_x_new=0.5)
