@@ -233,21 +233,29 @@ cites it in a numpydoc `References` section, so a formula can be audited against
   was checked, cite the chapter; a page number appears only when that page was opened. Never
   invent a location.
 - A library used only as a test oracle (scipy, statsmodels) is not a source: the test shows it.
-- `bin/check_comment_language.py` skips the `References` section, so a Portuguese title or
-  imprint needs no `lang:pt-ok` marker (the marker would show in the rendered docs).
+- `bin/check_comment_language.py` skips a docstring's `References` section (up to the next
+  section header), so a Portuguese title or imprint needs no `lang:pt-ok` marker, which would
+  show in the rendered docs. A `# References` comment block is not exempt. Accepted cost: any
+  prose under that header goes unchecked, so keep commentary in `Notes`.
+- mkdocstrings (Griffe) renders `References` as an admonition with the `.. [1]` and `[1]_`
+  markers as plain text, not links.
+- A docstring with LaTeX backslashes is raw (`r"""`, ruff D301), so write single backslashes.
 
 ```python
+def binomial_pmf(int_k: int, *, int_n: int, float_p: float) -> float:
+    r"""Return :math:`P(X = k)` for :math:`X \sim B(n, p)`, as derived in [1]_.
+
     Notes
     -----
-    For :math:`X \\sim B(n, p)`, as derived in [1]_:
-
     .. math::
 
-        P(X = k) = \\binom{n}{k} p^k (1 - p)^{n - k}
+        P(X = k) = \binom{n}{k} p^k (1 - p)^{n - k}
 
     References
     ----------
     .. [1] COSTA NETO, P. L. O.; CYMBALISTA, M. *Probabilidades: resumos
        teóricos, exercícios resolvidos, exercícios propostos*. 2nd ed. rev.
-       São Paulo: Blucher, 2006. ISBN 978-85-212-0383-4. Chap. 5.
+       São Paulo: Blucher, 2006. ISBN 978-85-212-0383-4. Chap. 4, Sec. 4.1.3,
+       p. 87, eq. (4.6).
+    """
 ```

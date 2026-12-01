@@ -228,8 +228,8 @@ def redact(str_text: str) -> str:
     Returns
     -------
     str
-        The same text with numpydoc References sections, escaped lines, terms of art, quoted/backticked spans, URLs, dotted
-        tokens and ALL-CAPS acronyms replaced by spaces.
+        The same text with numpydoc References sections, escaped lines, terms of art,
+        quoted/backticked spans, URLs, dotted tokens and ALL-CAPS acronyms replaced by spaces.
     """
     str_text = RE_REFERENCES_SECTION.sub(_blank_keep_lines, str_text)
     list_lines = [
