@@ -223,7 +223,7 @@ def nearest_interpolation(
 def lagrange_interpolation(
     arr_x: ArrayLike, *, arr_y: ArrayLike, arr_x_new: ArrayLike
 ) -> NDArray[np.float64]:
-    """Evaluate the unique polynomial of degree n-1 through n knots, in Lagrange form.
+    """Evaluate the unique polynomial of degree n-1 through n knots, in Lagrange form [1]_.
 
     Cost is O(m n^2) for m query points. Runge phenomenon: on equispaced knots the error of
     a high-degree interpolant can grow without bound near the ends of the interval (the
@@ -249,6 +249,11 @@ def lagrange_interpolation(
     ------
     ValueError
         On malformed knots.
+
+    References
+    ----------
+    .. [1] BURDEN, R. L.; FAIRES, J. D. *Numerical Analysis*. 9th ed. Boston: Brooks/Cole,
+       2011. ISBN 978-0-538-73351-9. Chap. 3, Sec. 3.1 (Lagrange polynomial).
     """
     arr_x_f, arr_y_f = _validate_distinct_knots(arr_x, arr_y=arr_y)
     arr_q = as_float_array(arr_x_new)
@@ -263,7 +268,7 @@ def lagrange_interpolation(
 
 @type_checker
 def newton_divided_differences(arr_x: ArrayLike, *, arr_y: ArrayLike) -> NDArray[np.float64]:
-    """Return the Newton coefficients ``f[x0], f[x0,x1], ..., f[x0,...,xn-1]``.
+    """Return the Newton coefficients ``f[x0], f[x0,x1], ..., f[x0,...,xn-1]`` [1]_.
 
     Cost is O(n^2). The coefficients depend on the order of the knots, not on the query.
 
@@ -283,6 +288,11 @@ def newton_divided_differences(arr_x: ArrayLike, *, arr_y: ArrayLike) -> NDArray
     ------
     ValueError
         On malformed knots.
+
+    References
+    ----------
+    .. [1] BURDEN, R. L.; FAIRES, J. D. *Numerical Analysis*. 9th ed. Boston: Brooks/Cole,
+       2011. ISBN 978-0-538-73351-9. Chap. 3, Sec. 3.3 (divided differences).
     """
     arr_x_f, arr_y_f = _validate_distinct_knots(arr_x, arr_y=arr_y)
     arr_coef = arr_y_f.copy()
@@ -297,7 +307,7 @@ def newton_divided_differences(arr_x: ArrayLike, *, arr_y: ArrayLike) -> NDArray
 def newton_interpolation(
     arr_x: ArrayLike, *, arr_y: ArrayLike, arr_x_new: ArrayLike
 ) -> NDArray[np.float64]:
-    """Evaluate the Newton form of the interpolating polynomial by nested multiplication.
+    """Evaluate the Newton form of the interpolating polynomial by nested multiplication [1]_.
 
     Same polynomial as ``lagrange_interpolation`` (and the same Runge-phenomenon caveat), but
     the O(n^2) coefficient pass is done once and each query then costs O(n).
@@ -320,6 +330,11 @@ def newton_interpolation(
     ------
     ValueError
         On malformed knots.
+
+    References
+    ----------
+    .. [1] BURDEN, R. L.; FAIRES, J. D. *Numerical Analysis*. 9th ed. Boston: Brooks/Cole,
+       2011. ISBN 978-0-538-73351-9. Chap. 3, Sec. 3.3 (divided differences).
     """
     arr_coef = newton_divided_differences(arr_x, arr_y=arr_y)
     arr_x_f = as_float_array(arr_x)
@@ -526,7 +541,7 @@ def cubic_spline(
     int_derivative: int = 0,
     str_extrapolation: Extrapolation = "raise",
 ) -> NDArray[np.float64]:
-    """Evaluate the cubic spline through the knots, or one of its derivatives.
+    """Evaluate the cubic spline through the knots, or one of its derivatives [1]_.
 
     The spline is C2 at the knots. The second derivatives at the knots solve a tridiagonal
     system, handled by the Thomas algorithm: O(n) to build, O(m log n) to evaluate m points.
@@ -562,6 +577,11 @@ def cubic_spline(
     ValueError
         On malformed knots, an unknown boundary, policy or derivative order, or an
         out-of-range point under ``"raise"``.
+
+    References
+    ----------
+    .. [1] BURDEN, R. L.; FAIRES, J. D. *Numerical Analysis*. 9th ed. Boston: Brooks/Cole,
+       2011. ISBN 978-0-538-73351-9. Chap. 3, Sec. 3.5 (cubic spline interpolation).
     """
     arr_x_f, arr_y_f = _validate_sorted_knots(arr_x, arr_y=arr_y)
     _require(
