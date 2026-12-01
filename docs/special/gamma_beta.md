@@ -21,27 +21,32 @@ $$P(a,x) = \frac{1}{\Gamma(a)}\int_0^x t^{a-1}e^{-t}\,dt, \qquad Q(a,x) = 1 - P(
 
 $$I_x(a,b) = \frac{1}{B(a,b)}\int_0^x t^{a-1}(1-t)^{b-1}\,dt, \qquad I_x(a,b) = 1 - I_{1-x}(b,a).$$
 
-Source: Abramowitz & Stegun, ch. 6 and 26; Press et al., *Numerical Recipes*, ch. 6.1 to 6.4.
+Sources: Lanczos (1964) for the gamma approximation; Press et al., *Numerical Recipes*, 3rd ed., Chap. 6, for the series and continued fractions; Abramowitz & Stegun, Chap. 6, for the reflection formula and identities. Full references are in each function's docstring.
 
 ## From formula to code
 
-All five results are approximations, so they are `float64`, not `Decimal`.
+All seven public functions return approximations, so they are `float64`, not `Decimal`.
 
 - **Log-gamma**: the Lanczos approximation with $g=7$ and nine coefficients, valid for
   $x \ge 1/2$. For $x < 1/2$ the reflection formula
-  $\Gamma(x)\Gamma(1-x) = \pi/\sin(\pi x)$ reduces to the valid range. Cost is O(1).
+  $\Gamma(x)\Gamma(1-x) = \pi/\sin(\pi x)$ reduces to the valid range. The reflection uses the distance of $x$ to the nearest integer, so $\sin(\pi x)$ keeps its relative precision near the poles. Cost is O(1).
   Accuracy: about $10^{-14}$ absolute (relative to $\max(1, |\ln\Gamma|)$), measured against
   `math.lgamma` over $(0, 700)$.
 - **Gamma**: $\exp$ of log-gamma, with the sign from the reflection formula for negative $x$.
   The exponential multiplies the log error by $x$, so relative error grows to about
   $3\cdot 10^{-13}$ near $x = 171$ (measured against `math.gamma`); the tests assert $10^{-12}$.
   Above 171.6 it raises `OverflowError`; zero and negative integers raise `ValueError`.
+- **Precision degrades with argument size.** The figures on this page were measured for moderate
+  arguments (gamma up to 171, $a$ and $b$ up to a few tens). `log_beta` and the prefactors of
+  $P$, $Q$ and $I_x$ subtract large $\ln\Gamma$ values, so their absolute error grows with the
+  shape parameters; for shapes near $10^{10}$ expect errors many orders above $10^{-14}$.
+- **Non-finite input**: NaN and infinities raise `ValueError` in every public function.
 - **Beta**: $\exp(\ln\Gamma(a) + \ln\Gamma(b) - \ln\Gamma(a+b))$, which never overflows
   prematurely.
 - **P(a, x)**: the power series $x^a e^{-x}/\Gamma(a)\cdot\sum_n x^n/(a)_{n+1}$ when
   $x < a+1$, where it converges fast. Otherwise the continued fraction for $Q$ is evaluated by
   the modified Lentz method and $P = 1 - Q$. Both need O($\sqrt{a}$) iterations near $x \approx a$,
-  O(1) memory, and stop at a relative step of $10^{-16}$ (cap 10 000, then `RuntimeError`).
+  O(1) memory, and stop at a relative step of the float64 machine epsilon ($2.2\cdot 10^{-16}$) (cap 10 000, then `RuntimeError`).
   $Q$ is computed directly from the fraction in its tail, so $Q(1, 30) = e^{-30}$ keeps its
   relative precision instead of cancelling against 1.
 - **I_x(a, b)**: Lentz continued fraction, used directly when $x < (a+1)/(a+b+2)$ and through

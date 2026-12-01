@@ -9,6 +9,7 @@ sum, which keeps every function at a single decision point.
 
 from collections.abc import Callable
 import math
+import sys
 from typing import Protocol
 
 from puremaths._internal.utils.typing import type_checker
@@ -41,7 +42,7 @@ _LANCZOS_COEFFICIENTS: tuple[float, ...] = (
     1.5056327351493116e-7,
 )
 _MAX_ITERATIONS = 10_000
-_EPSILON = 1e-16
+_EPSILON = sys.float_info.epsilon
 _TINY = 1e-300
 _MAX_GAMMA_ARGUMENT = 171.6
 _REFLECTION_THRESHOLD = 0.5
@@ -72,7 +73,7 @@ def _log_gamma_positive(float_x: float) -> float:
 @type_checker
 def _log_gamma_reflected(float_x: float) -> float:
     """Return ``ln |Γ(x)|`` for ``x < 0.5`` through ``Γ(x)Γ(1-x) = π / sin(πx)``."""
-    float_sine = abs(math.sin(math.pi * float_x))
+    float_sine = abs(math.sin(math.pi * (float_x - round(float_x))))
     return math.log(math.pi / float_sine) - _log_gamma_positive(1.0 - float_x)
 
 
@@ -105,7 +106,7 @@ def _check_no_overflow(float_x: float) -> None:
 
 @type_checker
 def log_gamma(float_x: float) -> float:
-    """Return ``ln |Γ(x)|`` by the Lanczos approximation (g = 7, 9 terms).
+    """Return ``ln |Γ(x)|`` by the Lanczos approximation [1]_ (g = 7, 9 terms).
 
     Parameters
     ----------
@@ -121,6 +122,18 @@ def log_gamma(float_x: float) -> float:
     ------
     ValueError
         If ``float_x`` is zero or a negative integer (a pole of Γ), or is not finite.
+
+    References
+    ----------
+    .. [1] LANCZOS, C. A precise approximation of the gamma function. *Journal of the
+       Society for Industrial and Applied Mathematics, Series B: Numerical Analysis*,
+       v. 1, p. 86-96, 1964.
+    .. [2] PRESS, W. H.; TEUKOLSKY, S. A.; VETTERLING, W. T.; FLANNERY, B. P. *Numerical
+       Recipes: the art of scientific computing*. 3rd ed. Cambridge: Cambridge University
+       Press, 2007. ISBN 978-0-521-88068-8. Chap. 6.
+    .. [3] ABRAMOWITZ, M.; STEGUN, I. A. (ed.). *Handbook of Mathematical Functions with
+       Formulas, Graphs, and Mathematical Tables*. New York: Dover, 1972.
+       ISBN 978-0-486-61272-0. Chap. 6.
     """
     _check_finite(float_x)
     _check_not_pole(float_x)
@@ -129,7 +142,7 @@ def log_gamma(float_x: float) -> float:
 
 @type_checker
 def gamma(float_x: float) -> float:
-    """Return Γ(x) by the Lanczos approximation, with the reflection formula for x < 0.5.
+    """Return Γ(x) by the Lanczos approximation [1]_, reflected for x < 0.5 [3]_.
 
     Parameters
     ----------
@@ -147,7 +160,20 @@ def gamma(float_x: float) -> float:
         If ``float_x`` is zero or a negative integer, or is not finite.
     OverflowError
         If Γ(x) exceeds the ``float64`` range (x above about 171.6).
+
+    References
+    ----------
+    .. [1] LANCZOS, C. A precise approximation of the gamma function. *Journal of the
+       Society for Industrial and Applied Mathematics, Series B: Numerical Analysis*,
+       v. 1, p. 86-96, 1964.
+    .. [2] PRESS, W. H.; TEUKOLSKY, S. A.; VETTERLING, W. T.; FLANNERY, B. P. *Numerical
+       Recipes: the art of scientific computing*. 3rd ed. Cambridge: Cambridge University
+       Press, 2007. ISBN 978-0-521-88068-8. Chap. 6.
+    .. [3] ABRAMOWITZ, M.; STEGUN, I. A. (ed.). *Handbook of Mathematical Functions with
+       Formulas, Graphs, and Mathematical Tables*. New York: Dover, 1972.
+       ISBN 978-0-486-61272-0. Chap. 6.
     """
+    _check_finite(float_x)
     _check_no_overflow(float_x)
     float_negative_odd = (float_x < 0.0) * (math.floor(float_x) % 2)
     return (1.0 - 2.0 * float_negative_odd) * math.exp(log_gamma(float_x))
@@ -164,10 +190,32 @@ def _check_positive(float_a: float, *, float_b: float) -> None:
 def log_beta(float_a: float, *, float_b: float) -> float:
     """Return ``ln B(a, b) = ln Γ(a) + ln Γ(b) - ln Γ(a + b)`` for ``a, b > 0``.
 
+    Parameters
+    ----------
+    float_a : float
+        First shape, positive.
+    float_b : float
+        Second shape, positive.
+
+    Returns
+    -------
+    float
+        ln B(a, b). Absolute error grows with the arguments, since it subtracts large
+        ``ln Γ`` values.
+
     Raises
     ------
     ValueError
         If ``a`` or ``b`` is not positive.
+
+    References
+    ----------
+    .. [1] PRESS, W. H.; TEUKOLSKY, S. A.; VETTERLING, W. T.; FLANNERY, B. P. *Numerical
+       Recipes: the art of scientific computing*. 3rd ed. Cambridge: Cambridge University
+       Press, 2007. ISBN 978-0-521-88068-8. Chap. 6.
+    .. [2] ABRAMOWITZ, M.; STEGUN, I. A. (ed.). *Handbook of Mathematical Functions with
+       Formulas, Graphs, and Mathematical Tables*. New York: Dover, 1972.
+       ISBN 978-0-486-61272-0. Chap. 6.
     """
     _check_positive(float_a, float_b=float_b)
     return log_gamma(float_a) + log_gamma(float_b) - log_gamma(float_a + float_b)
@@ -177,10 +225,28 @@ def log_beta(float_a: float, *, float_b: float) -> float:
 def beta(float_a: float, *, float_b: float) -> float:
     """Return the beta function ``B(a, b) = Γ(a)Γ(b) / Γ(a + b)`` for ``a, b > 0``.
 
+    Parameters
+    ----------
+    float_a : float
+        First shape, positive.
+    float_b : float
+        Second shape, positive.
+
+    Returns
+    -------
+    float
+        B(a, b), through ``exp`` of :func:`log_beta`.
+
     Raises
     ------
     ValueError
         If ``a`` or ``b`` is not positive.
+
+    References
+    ----------
+    .. [1] PRESS, W. H.; TEUKOLSKY, S. A.; VETTERLING, W. T.; FLANNERY, B. P. *Numerical
+       Recipes: the art of scientific computing*. 3rd ed. Cambridge: Cambridge University
+       Press, 2007. ISBN 978-0-521-88068-8. Chap. 6.
     """
     return math.exp(log_beta(float_a, float_b=float_b))
 
@@ -188,6 +254,8 @@ def beta(float_a: float, *, float_b: float) -> float:
 @type_checker
 def _check_gamma_arguments(float_a: float, *, float_x: float) -> None:
     """Raise ``ValueError`` unless ``a > 0`` and ``x >= 0``."""
+    _check_finite(float_a)
+    _check_finite(float_x)
     if float_a <= 0.0 or float_x < 0.0:
         raise ValueError(f"need a > 0 and x >= 0, got a={float_a}, x={float_x}")
 
@@ -299,7 +367,7 @@ def regularized_lower_incomplete_gamma(float_a: float, *, float_x: float) -> flo
     """Return ``P(a, x) = γ(a, x) / Γ(a)``, the regularized lower incomplete gamma.
 
     Uses the power series for ``x < a + 1`` and the continued fraction (modified Lentz) for
-    the complement otherwise.
+    the complement otherwise, as in [1]_.
 
     Parameters
     ----------
@@ -319,6 +387,12 @@ def regularized_lower_incomplete_gamma(float_a: float, *, float_x: float) -> flo
         If ``a <= 0`` or ``x < 0``.
     RuntimeError
         If the iteration does not converge within 10 000 terms (huge ``a``).
+
+    References
+    ----------
+    .. [1] PRESS, W. H.; TEUKOLSKY, S. A.; VETTERLING, W. T.; FLANNERY, B. P. *Numerical
+       Recipes: the art of scientific computing*. 3rd ed. Cambridge: Cambridge University
+       Press, 2007. ISBN 978-0-521-88068-8. Chap. 6.
     """
     _check_gamma_arguments(float_a, float_x=float_x)
     return _LOWER_BY_REGION[_gamma_region(float_a, float_x=float_x)](float_a, float_x=float_x)
@@ -331,12 +405,30 @@ def regularized_upper_incomplete_gamma(float_a: float, *, float_x: float) -> flo
     Computed directly from the continued fraction for ``x >= a + 1``, so the upper tail
     keeps its relative precision instead of cancelling against 1.
 
+    Parameters
+    ----------
+    float_a : float
+        Shape, positive.
+    float_x : float
+        Lower limit of integration, non-negative.
+
+    Returns
+    -------
+    float
+        Q(a, x) in [0, 1].
+
     Raises
     ------
     ValueError
         If ``a <= 0`` or ``x < 0``.
     RuntimeError
         If the iteration does not converge within 10 000 terms.
+
+    References
+    ----------
+    .. [1] PRESS, W. H.; TEUKOLSKY, S. A.; VETTERLING, W. T.; FLANNERY, B. P. *Numerical
+       Recipes: the art of scientific computing*. 3rd ed. Cambridge: Cambridge University
+       Press, 2007. ISBN 978-0-521-88068-8. Chap. 6.
     """
     _check_gamma_arguments(float_a, float_x=float_x)
     return _UPPER_BY_REGION[_gamma_region(float_a, float_x=float_x)](float_a, float_x=float_x)
@@ -397,6 +489,8 @@ def _beta_continued_fraction(float_a: float, *, float_b: float, float_x: float) 
 @type_checker
 def _check_beta_arguments(float_a: float, *, float_b: float, float_x: float) -> None:
     """Raise ``ValueError`` unless ``a, b > 0`` and ``0 <= x <= 1``."""
+    _check_finite(float_a)
+    _check_finite(float_b)
     if float_a <= 0.0 or float_b <= 0.0 or not 0.0 <= float_x <= 1.0:
         raise ValueError(
             f"need a, b > 0 and 0 <= x <= 1, got a={float_a}, b={float_b}, x={float_x}"
@@ -451,7 +545,7 @@ def regularized_incomplete_beta(float_a: float, *, float_b: float, float_x: floa
     """Return ``I_x(a, b) = B(x; a, b) / B(a, b)``, the regularized incomplete beta.
 
     The continued fraction converges fast for ``x < (a + 1) / (a + b + 2)``; otherwise the
-    symmetry ``I_x(a, b) = 1 - I_(1-x)(b, a)`` swaps the arguments.
+    symmetry ``I_x(a, b) = 1 - I_(1-x)(b, a)`` swaps the arguments, as in [1]_.
 
     Parameters
     ----------
@@ -473,6 +567,12 @@ def regularized_incomplete_beta(float_a: float, *, float_b: float, float_x: floa
         If ``a <= 0``, ``b <= 0`` or ``x`` is outside [0, 1].
     RuntimeError
         If the continued fraction does not converge within 10 000 terms.
+
+    References
+    ----------
+    .. [1] PRESS, W. H.; TEUKOLSKY, S. A.; VETTERLING, W. T.; FLANNERY, B. P. *Numerical
+       Recipes: the art of scientific computing*. 3rd ed. Cambridge: Cambridge University
+       Press, 2007. ISBN 978-0-521-88068-8. Chap. 6.
     """
     _check_beta_arguments(float_a, float_b=float_b, float_x=float_x)
     int_region = (float_x > 0.0) + (float_x < 1.0)

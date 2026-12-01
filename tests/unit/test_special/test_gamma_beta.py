@@ -197,3 +197,54 @@ def test_incomplete_beta_domain_error_raises_value_error(
     """Shapes a, b must be positive and x in [0, 1]."""
     with pytest.raises(ValueError, match="0 <= x <= 1"):
         regularized_incomplete_beta(float_a, float_b=float_b, float_x=float_x)
+
+
+@pytest.mark.parametrize("float_x", [math.nan, math.inf, -math.inf])
+def test_gamma_non_finite_raises_value_error(float_x: float) -> None:
+    """Γ rejects NaN and infinities with the documented ValueError."""
+    with pytest.raises(ValueError, match="finite"):
+        gamma(float_x)
+
+
+@pytest.mark.parametrize("float_x", [math.nan, math.inf])
+def test_incomplete_gamma_non_finite_x_raises_value_error(float_x: float) -> None:
+    """P rejects a NaN or infinite upper limit instead of returning a wrong value."""
+    with pytest.raises(ValueError, match="finite"):
+        regularized_lower_incomplete_gamma(2.0, float_x=float_x)
+
+
+@pytest.mark.parametrize("float_x", [math.nan, math.inf])
+def test_upper_incomplete_gamma_non_finite_a_raises_value_error(float_x: float) -> None:
+    """Q rejects a NaN or infinite shape."""
+    with pytest.raises(ValueError, match="finite"):
+        regularized_upper_incomplete_gamma(float_x, float_x=1.0)
+
+
+@pytest.mark.parametrize("float_a", [math.nan, math.inf])
+def test_incomplete_beta_non_finite_shape_raises_value_error(float_a: float) -> None:
+    """I_x rejects a NaN or infinite shape."""
+    with pytest.raises(ValueError, match="finite"):
+        regularized_incomplete_beta(float_a, float_b=1.0, float_x=0.5)
+
+
+def test_gamma_near_negative_integer_keeps_relative_precision() -> None:
+    """Γ(-3 + δ) ≈ -1 / (6δ), the pole residue (-1)^3 / 3!, with δ the exact float offset."""
+    float_x = -3.0 + 1e-10
+    float_delta = float_x + 3.0
+    assert gamma(float_x) == pytest.approx(-1.0 / (6.0 * float_delta), rel=1e-9)
+
+
+def test_incomplete_gamma_large_shape_matches_normal_limit() -> None:
+    """P(a, a) tends to 1/2 with an O(1/√a) correction of 1/(3√(2πa))."""
+    float_a = 1e4
+    float_p = regularized_lower_incomplete_gamma(float_a, float_x=float_a)
+    assert float_p == pytest.approx(
+        0.5 + 1.0 / (3.0 * math.sqrt(2.0 * math.pi * float_a)), abs=1e-5
+    )
+
+
+def test_upper_incomplete_gamma_tail_with_larger_shape() -> None:
+    """Q(2, 40) = e^-40 (1 + 40) in closed form."""
+    assert regularized_upper_incomplete_gamma(2.0, float_x=40.0) == pytest.approx(
+        41.0 * math.exp(-40.0), rel=1e-10
+    )
