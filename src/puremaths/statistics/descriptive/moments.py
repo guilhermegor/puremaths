@@ -45,10 +45,8 @@ def _check_estimator(str_estimator: str) -> None:
 
 
 @type_checker
-def _check_moment_inputs(
-    array_sample: NDArray[np.float64], *, int_min_size: int, str_estimator: str
-) -> float:
-    """Return the second central moment, raising on a bad estimator, a small or constant sample."""
+def _check_moment_inputs(array_sample: NDArray[np.float64], *, int_min_size: int) -> float:
+    """Return the second central moment, raising on a small or constant sample."""
     float_m2 = _central_moment(array_sample, int_order=2)
     if array_sample.size < int_min_size or float_m2 == 0.0:
         raise ValueError(f"need at least {int_min_size} observations that are not all equal")
@@ -94,7 +92,6 @@ def skewness(array_input: ArrayLike, *, str_estimator: str = "g") -> float:
     float_m2 = _check_moment_inputs(
         array_sample,
         int_min_size=DICT_MIN_SIZE_SKEWNESS.get(str_estimator, 1),
-        str_estimator=str_estimator,
     )
     float_g1 = _central_moment(array_sample, int_order=3) / float_m2**1.5
     return float_g1 * DICT_SKEWNESS_FACTOR[str_estimator](array_sample.size)
@@ -144,7 +141,6 @@ def kurtosis(
     float_m2 = _check_moment_inputs(
         array_sample,
         int_min_size=DICT_MIN_SIZE_KURTOSIS.get(str_estimator, 1),
-        str_estimator=str_estimator,
     )
     float_ratio = _central_moment(array_sample, int_order=4) / float_m2**2
     float_excess = DICT_KURTOSIS_EXCESS[str_estimator](array_sample.size, float_ratio)
