@@ -67,14 +67,14 @@ class Distribution(metaclass=ABCTypeCheckerMeta):
     def sf(self, x: float) -> float:
         """Return the survival function ``1 - cdf(x)``.
 
-        This is the reliability :math:`R(t)` of [1]_.
+        This is the reliability function :math:`R(t_0) = P(T > t_0) = 1 - F(t_0)` of [1]_.
 
         References
         ----------
         .. [1] COSTA NETO, P. L. O.; CYMBALISTA, M. *Probabilidades: resumos
            teóricos, exercícios resolvidos, exercícios propostos*. 2nd ed. rev.
            São Paulo: Blucher, 2006. ISBN 978-85-212-0383-4. lang:pt-ok
-           Appendix II (Confiabilidade), Sec. 5, p. 161.
+           Appendix II (Confiabilidade), Sec. 1, p. 160.
         """
         return 1.0 - self.cdf(x)
 

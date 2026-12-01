@@ -35,8 +35,8 @@ class DiscreteDistribution(Distribution):
     def moment(self, k: int) -> float:
         """Return the raw moment ``E[X**k] = sum(x**k * p(x))``.
 
-        Location, dispersion, skewness and flatness parameters are treated in
-        [1]_.
+        The book gives the mean (eq. 2.7) and ``E(X**2)`` (eq. 2.18), the cases
+        ``k = 1, 2``, and does not treat higher moments [1]_.
 
         Parameters
         ----------
@@ -48,7 +48,7 @@ class DiscreteDistribution(Distribution):
         .. [1] COSTA NETO, P. L. O.; CYMBALISTA, M. *Probabilidades: resumos
            teóricos, exercícios resolvidos, exercícios propostos*. 2nd ed. rev.
            São Paulo: Blucher, 2006. ISBN 978-85-212-0383-4. lang:pt-ok
-           Chap. 2, Secs. 2.1.5 to 2.1.7.
+           Chap. 2, Sec. 2.1.5, p. 43, and Sec. 2.1.6, p. 45.
         """
         return sum(x**k * self.pmf(x) for x in self.support())
 
