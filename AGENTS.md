@@ -233,6 +233,8 @@ cites it in a numpydoc `References` section, so a formula can be audited against
   was checked, cite the chapter; a page number appears only when that page was opened. Never
   invent a location.
 - A library used only as a test oracle (scipy, statsmodels) is not a source: the test shows it.
+- `bin/check_comment_language.py` skips the `References` section, so a Portuguese title or
+  imprint needs no `lang:pt-ok` marker (the marker would show in the rendered docs).
 
 ```python
     Notes

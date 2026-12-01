@@ -554,3 +554,31 @@ def test_named_file_resolves_against_root_not_cwd(
     int_status = gate.main(["--root", str(path_root), "ok.py"])
 
     assert int_status == 0, capsys.readouterr().out
+
+
+_STR_REFERENCES_DOCSTRING = (
+    "Return the binomial pmf, as derived in [1]_.\n"
+    "\n"
+    "References\n"
+    "----------\n"
+    ".. [1] COSTA NETO, P. L. O.; CYMBALISTA, M. *Probabilidades: resumos\n"
+    "   teóricos, exercícios resolvidos, exercícios propostos*. 2nd ed. rev.\n"
+    "   São Paulo: Blucher, 2006. Chap. 5.\n"
+)
+
+
+def test_a_portuguese_bibliographic_reference_is_not_flagged() -> None:
+    """A numpydoc ``References`` entry keeps the cited work's own title and imprint (puremaths#62).
+
+    "São Paulo" read as the verb "são" was the first finding; the title's "para"/"de"
+    would follow on the next book. Bibliographic data is quoted from the source, not prose.
+    """
+    assert gate.portuguese_words(_STR_REFERENCES_DOCSTRING) == []
+
+
+def test_prose_after_the_references_section_is_still_checked() -> None:
+    """The exemption ends at the next numpydoc section header, so it cannot hide prose."""
+    str_docstring = (
+        _STR_REFERENCES_DOCSTRING + "\nExamples\n--------\nEste exemplo mostra o uso quando n=4\n"
+    )
+    assert gate.portuguese_words(str_docstring) != []

@@ -174,6 +174,12 @@ TUPLE_REDACTIONS = (
 
 RE_WORD = re.compile(r"[0-9A-Za-zÀ-ÿ_]+")
 
+RE_REFERENCES_SECTION = re.compile(
+    r"^[ \t]*References[ \t]*\n[ \t]*-{3,}[ \t]*\n"
+    r"(?:(?![ \t]*\S[^\n]*\n[ \t]*-{3,}[ \t]*(?:\n|$))[^\n]*(?:\n|$))*",
+    re.MULTILINE,
+)
+
 
 def _blank(cls_match: re.Match) -> str:
     """Return as many spaces as the match consumed.
@@ -191,6 +197,22 @@ def _blank(cls_match: re.Match) -> str:
     return " " * len(cls_match.group(0))
 
 
+def _blank_keep_lines(cls_match: re.Match) -> str:
+    """Return the match with every character but newlines replaced by a space.
+
+    Parameters
+    ----------
+    cls_match : re.Match
+        A multi-line span being redacted.
+
+    Returns
+    -------
+    str
+        Same length and same line breaks as the match, so later line offsets survive.
+    """
+    return re.sub(r"[^\n]", " ", cls_match.group(0))
+
+
 def redact(str_text: str) -> str:
     """Blank out every span whose language is not the comment's own, preserving text geometry.
 
@@ -206,9 +228,10 @@ def redact(str_text: str) -> str:
     Returns
     -------
     str
-        The same text with escaped lines, terms of art, quoted/backticked spans, URLs, dotted
+        The same text with numpydoc References sections, escaped lines, terms of art, quoted/backticked spans, URLs, dotted
         tokens and ALL-CAPS acronyms replaced by spaces.
     """
+    str_text = RE_REFERENCES_SECTION.sub(_blank_keep_lines, str_text)
     list_lines = [
         " " * len(str_line) if STR_ESCAPE in str_line else str_line
         for str_line in str_text.splitlines()
