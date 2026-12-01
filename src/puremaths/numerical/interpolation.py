@@ -12,6 +12,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from puremaths._internal.utils.arrays import as_float_array
+from puremaths._internal.utils.typing import type_checker
 
 
 Extrapolation = Literal["raise", "clamp", "extrapolate"]
@@ -19,19 +20,23 @@ Boundary = Literal["natural", "clamped"]
 
 _MIN_KNOTS = 2
 
-_EXTRAPOLATION_POLICY: dict[str, Callable[[NDArray[np.float64], NDArray[np.float64]], NDArray]] = {
+_EXTRAPOLATION_POLICY: dict[
+    str, Callable[[NDArray[np.float64], NDArray[np.float64]], NDArray[np.float64]]
+] = {
     "raise": lambda arr_x, arr_q: arr_q,
     "extrapolate": lambda arr_x, arr_q: arr_q,
     "clamp": lambda arr_x, arr_q: np.clip(arr_q, arr_x[0], arr_x[-1]),
 }
 
 
+@type_checker
 def _require(*, bool_ok: bool, str_message: str) -> None:
     """Raise ``ValueError`` with ``str_message`` unless ``bool_ok`` holds."""
     if not bool_ok:
         raise ValueError(str_message)
 
 
+@type_checker
 def _validate_knots(
     arr_x: ArrayLike, *, arr_y: ArrayLike
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
@@ -64,6 +69,7 @@ def _validate_knots(
     return arr_x_f, arr_y_f
 
 
+@type_checker
 def _validate_sorted_knots(
     arr_x: ArrayLike, *, arr_y: ArrayLike
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
@@ -76,6 +82,7 @@ def _validate_sorted_knots(
     return arr_x_f, arr_y_f
 
 
+@type_checker
 def _validate_distinct_knots(
     arr_x: ArrayLike, *, arr_y: ArrayLike
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
@@ -88,6 +95,7 @@ def _validate_distinct_knots(
     return arr_x_f, arr_y_f
 
 
+@type_checker
 def _apply_extrapolation(
     arr_x: NDArray[np.float64], *, arr_x_new: ArrayLike, str_extrapolation: str
 ) -> NDArray[np.float64]:
@@ -125,11 +133,13 @@ def _apply_extrapolation(
     return _EXTRAPOLATION_POLICY[str_extrapolation](arr_x, arr_q)
 
 
+@type_checker
 def _segment_index(arr_x: NDArray[np.float64], *, arr_q: NDArray[np.float64]) -> NDArray[np.intp]:
     """Return, for each query point, the index of the knot interval that contains it."""
     return np.clip(np.searchsorted(arr_x, arr_q, side="right") - 1, 0, arr_x.size - _MIN_KNOTS)
 
 
+@type_checker
 def linear_interpolation(
     arr_x: ArrayLike,
     *,
@@ -170,6 +180,7 @@ def linear_interpolation(
     return arr_y_f[arr_i] + arr_t * (arr_y_f[arr_i + 1] - arr_y_f[arr_i])
 
 
+@type_checker
 def nearest_interpolation(
     arr_x: ArrayLike,
     *,
@@ -208,6 +219,7 @@ def nearest_interpolation(
     return arr_y_f[arr_i + arr_upper.astype(int)]
 
 
+@type_checker
 def lagrange_interpolation(
     arr_x: ArrayLike, *, arr_y: ArrayLike, arr_x_new: ArrayLike
 ) -> NDArray[np.float64]:
@@ -249,6 +261,7 @@ def lagrange_interpolation(
     return arr_total.reshape(arr_q.shape)
 
 
+@type_checker
 def newton_divided_differences(arr_x: ArrayLike, *, arr_y: ArrayLike) -> NDArray[np.float64]:
     """Return the Newton coefficients ``f[x0], f[x0,x1], ..., f[x0,...,xn-1]``.
 
@@ -280,6 +293,7 @@ def newton_divided_differences(arr_x: ArrayLike, *, arr_y: ArrayLike) -> NDArray
     return arr_coef
 
 
+@type_checker
 def newton_interpolation(
     arr_x: ArrayLike, *, arr_y: ArrayLike, arr_x_new: ArrayLike
 ) -> NDArray[np.float64]:
@@ -316,6 +330,7 @@ def newton_interpolation(
     return arr_value
 
 
+@type_checker
 def _forward_sweep(
     *,
     arr_lower: NDArray[np.float64],
@@ -335,6 +350,7 @@ def _forward_sweep(
     return arr_c, arr_d
 
 
+@type_checker
 def _back_substitute(
     *, arr_c: NDArray[np.float64], arr_d: NDArray[np.float64]
 ) -> NDArray[np.float64]:
@@ -345,6 +361,7 @@ def _back_substitute(
     return arr_sol
 
 
+@type_checker
 def _solve_tridiagonal(
     *,
     arr_lower: NDArray[np.float64],
@@ -381,6 +398,7 @@ def _solve_tridiagonal(
     return _back_substitute(arr_c=arr_c, arr_d=arr_d)
 
 
+@type_checker
 def _natural_ends(
     *,
     arr_h: NDArray[np.float64],
@@ -391,6 +409,7 @@ def _natural_ends(
     """Natural condition: ``M = 0`` at both ends, which the identity end rows already encode."""
 
 
+@type_checker
 def _clamped_ends(
     *,
     arr_h: NDArray[np.float64],
@@ -409,6 +428,7 @@ def _clamped_ends(
 _BOUNDARY_ENDS = {"natural": _natural_ends, "clamped": _clamped_ends}
 
 
+@type_checker
 def _spline_second_derivatives(
     arr_x: NDArray[np.float64],
     *,
@@ -439,6 +459,7 @@ def _spline_second_derivatives(
     )
 
 
+@type_checker
 def _spline_terms(
     arr_x: NDArray[np.float64], *, arr_q: NDArray[np.float64]
 ) -> tuple[NDArray[np.intp], NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
@@ -448,6 +469,7 @@ def _spline_terms(
     return arr_i, arr_h, (arr_x[arr_i + 1] - arr_q) / arr_h, (arr_q - arr_x[arr_i]) / arr_h
 
 
+@type_checker
 def _spline_value(
     arr_x: NDArray[np.float64],
     *,
@@ -461,6 +483,7 @@ def _spline_value(
     return arr_a * arr_y[arr_i] + arr_b * arr_y[arr_i + 1] + arr_cubic * arr_h**2 / 6.0
 
 
+@type_checker
 def _spline_slope(
     arr_x: NDArray[np.float64],
     *,
@@ -475,6 +498,7 @@ def _spline_slope(
     return arr_chord + arr_bend * arr_h / 6.0
 
 
+@type_checker
 def _spline_curvature(
     arr_x: NDArray[np.float64],
     *,
@@ -490,6 +514,7 @@ def _spline_curvature(
 _SPLINE_DERIVATIVE = {0: _spline_value, 1: _spline_slope, 2: _spline_curvature}
 
 
+@type_checker
 def cubic_spline(
     arr_x: ArrayLike,
     *,
