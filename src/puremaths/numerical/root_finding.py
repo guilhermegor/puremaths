@@ -14,6 +14,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from puremaths._internal.utils.arrays import as_float_array
+from puremaths._internal.utils.typing import TypeChecker, type_checker
 
 
 State = TypeVar("State")
@@ -25,7 +26,7 @@ FLOAT_QUARTER = 0.25
 
 
 @dataclass(frozen=True)
-class RootResult:
+class RootResult(metaclass=TypeChecker):
     """Outcome of a scalar root search.
 
     Attributes
@@ -44,7 +45,7 @@ class RootResult:
 
 
 @dataclass(frozen=True)
-class VectorRootResult:
+class VectorRootResult(metaclass=TypeChecker):
     """Outcome of a multivariate root search.
 
     Attributes
@@ -62,18 +63,21 @@ class VectorRootResult:
     converged: bool
 
 
+@type_checker
 def _check_options(*, tol: float, max_iter: int) -> None:
     """Reject a non-positive tolerance or iteration budget."""
     if tol <= 0 or max_iter < 1:
         raise ValueError(f"tol must be positive and max_iter at least 1, got {tol}, {max_iter}")
 
 
+@type_checker
 def _check_bracket(*, f_low: float, f_high: float) -> None:
     """Raise when the end values share a strict sign, so no root is guaranteed inside."""
     if f_low != 0 and f_high != 0 and (f_low > 0) == (f_high > 0):
         raise ValueError(f"no sign change on the bracket: f(low)={f_low}, f(high)={f_high}")
 
 
+@type_checker
 def _drive(
     step: Callable[[State], State],
     *,
@@ -96,6 +100,7 @@ class _Bracket(NamedTuple):
     f_high: float
 
 
+@type_checker
 def _bisect_step(func: Callable[[float], float], *, bracket: _Bracket) -> _Bracket:
     """Halve the bracket, keeping the half that holds the sign change."""
     float_mid = 0.5 * (bracket.low + bracket.high)
@@ -105,11 +110,13 @@ def _bisect_step(func: Callable[[float], float], *, bracket: _Bracket) -> _Brack
     return _Bracket(bracket.low, float_mid, bracket.f_low, float_f_mid)
 
 
+@type_checker
 def _bisect_done(bracket: _Bracket, *, tol: float) -> bool:
     """Stop at a half-width within ``tol`` or an exact root at an end."""
     return 0.5 * (bracket.high - bracket.low) <= tol or 0.0 in {bracket.f_low, bracket.f_high}
 
 
+@type_checker
 def _bisect_root(bracket: _Bracket) -> float:
     """Return an exact end root when there is one, otherwise the midpoint."""
     float_mid = 0.5 * (bracket.low + bracket.high)
@@ -118,6 +125,7 @@ def _bisect_root(bracket: _Bracket) -> float:
     )
 
 
+@type_checker
 def bisection(
     func: Callable[[float], float],
     *,
@@ -173,6 +181,7 @@ class _Point(NamedTuple):
     step: float
 
 
+@type_checker
 def _central_slope(func: Callable[[float], float]) -> Callable[[float], float]:
     """Return a central finite-difference derivative of ``func``."""
 
@@ -183,6 +192,7 @@ def _central_slope(func: Callable[[float], float]) -> Callable[[float], float]:
     return slope
 
 
+@type_checker
 def _newton_step(
     func: Callable[[float], float], *, slope: Callable[[float], float], point: _Point
 ) -> _Point:
@@ -194,6 +204,7 @@ def _newton_step(
     return _Point(float_x, func(float_x), abs(float_x - point.x))
 
 
+@type_checker
 def newton_raphson(
     func: Callable[[float], float],
     *,
@@ -249,6 +260,7 @@ class _Chord(NamedTuple):
     fx: float
 
 
+@type_checker
 def _secant_step(func: Callable[[float], float], *, chord: _Chord) -> _Chord:
     """Move to the zero of the line through the last two iterates."""
     float_run = chord.fx - chord.f_prev
@@ -258,6 +270,7 @@ def _secant_step(func: Callable[[float], float], *, chord: _Chord) -> _Chord:
     return _Chord(chord.x, chord.fx, float_x, func(float_x))
 
 
+@type_checker
 def secant(
     func: Callable[[float], float],
     *,
@@ -317,6 +330,7 @@ class _Brent(NamedTuple):
     last_bisected: bool
 
 
+@type_checker
 def _brent_order(state: _Brent) -> _Brent:
     """Swap the ends so that ``b`` is the better estimate."""
     if abs(state.fa) < abs(state.fb):
@@ -324,6 +338,7 @@ def _brent_order(state: _Brent) -> _Brent:
     return state
 
 
+@type_checker
 def _brent_candidate(state: _Brent) -> float:
     """Inverse quadratic interpolation, or the secant point when two values coincide."""
     if state.fc not in {state.fa, state.fb}:
@@ -335,6 +350,7 @@ def _brent_candidate(state: _Brent) -> float:
     return state.b - state.fb * (state.b - state.a) / (state.fb - state.fa)
 
 
+@type_checker
 def _brent_must_bisect(state: _Brent, *, candidate: float, tol: float) -> bool:
     """Reject an interpolated point that is outside the safe zone or shrinks too slowly."""
     float_edge = (3 * state.a + state.b) * FLOAT_QUARTER
@@ -346,6 +362,7 @@ def _brent_must_bisect(state: _Brent, *, candidate: float, tol: float) -> bool:
     )
 
 
+@type_checker
 def _brent_step(func: Callable[[float], float], *, state: _Brent, tol: float) -> _Brent:
     """One Brent iteration: interpolate or bisect, then keep the sign-changing side."""
     float_cand = _brent_candidate(state)
@@ -361,6 +378,7 @@ def _brent_step(func: Callable[[float], float], *, state: _Brent, tol: float) ->
     )
 
 
+@type_checker
 def brent(
     func: Callable[[float], float],
     *,
@@ -421,6 +439,7 @@ class _Vector(NamedTuple):
     step: float
 
 
+@type_checker
 def _swap_pivot_row(augmented: NDArray[np.float64], *, col: int) -> None:
     """Swap the row with the largest entry in column ``col`` (at or below it) into place."""
     int_pivot = col + int(np.argmax(np.abs(augmented[col:, col])))
@@ -429,6 +448,7 @@ def _swap_pivot_row(augmented: NDArray[np.float64], *, col: int) -> None:
     augmented[[col, int_pivot]] = augmented[[int_pivot, col]]
 
 
+@type_checker
 def _eliminate_below(augmented: NDArray[np.float64], *, col: int) -> None:
     """Zero the entries under the pivot of column ``col``."""
     _swap_pivot_row(augmented, col=col)
@@ -436,6 +456,7 @@ def _eliminate_below(augmented: NDArray[np.float64], *, col: int) -> None:
     augmented[col + 1 :] -= np.outer(arr_factor, augmented[col])
 
 
+@type_checker
 def _back_substitute(augmented: NDArray[np.float64]) -> NDArray[np.float64]:
     """Solve the upper-triangular system held in the augmented matrix."""
     int_n = augmented.shape[0]
@@ -447,6 +468,7 @@ def _back_substitute(augmented: NDArray[np.float64]) -> NDArray[np.float64]:
     return arr_x
 
 
+@type_checker
 def _solve_linear(matrix: NDArray[np.float64], *, rhs: NDArray[np.float64]) -> NDArray[np.float64]:
     """Solve ``matrix @ x = rhs`` by Gaussian elimination with partial pivoting, O(n^3).
 
@@ -458,6 +480,7 @@ def _solve_linear(matrix: NDArray[np.float64], *, rhs: NDArray[np.float64]) -> N
     return _back_substitute(augmented)
 
 
+@type_checker
 def _forward_jacobian(
     func: Callable[[NDArray[np.float64]], NDArray[np.float64]], *, x: NDArray[np.float64]
 ) -> NDArray[np.float64]:
@@ -470,6 +493,7 @@ def _forward_jacobian(
     return np.column_stack(list_cols)
 
 
+@type_checker
 def _make_jacobian(
     func: Callable[[NDArray[np.float64]], NDArray[np.float64]],
     *,
@@ -481,6 +505,7 @@ def _make_jacobian(
     return lambda x: as_float_array(jac(x))
 
 
+@type_checker
 def _vector_step(
     func: Callable[[NDArray[np.float64]], NDArray[np.float64]],
     *,
@@ -493,6 +518,7 @@ def _vector_step(
     return _Vector(arr_x, func(arr_x), float(np.max(np.abs(arr_dx))))
 
 
+@type_checker
 def newton_system(
     func: Callable[[NDArray[np.float64]], ArrayLike],
     *,
