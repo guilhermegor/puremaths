@@ -30,9 +30,9 @@ DICT_MIN_SIZE_KURTOSIS: dict[str, int] = {"g": 1, "G": 4, "b": 1}
 
 DICT_KURTOSIS_EXCESS: dict[str, Callable[[int, float], float]] = {
     "g": lambda int_n, float_ratio: float_ratio - 3.0,
-    "G": lambda int_n, float_ratio: (int_n - 1)
-    / ((int_n - 2) * (int_n - 3))
-    * ((int_n + 1) * (float_ratio - 3.0) + 6.0),
+    "G": lambda int_n, float_ratio: (
+        (int_n - 1) / ((int_n - 2) * (int_n - 3)) * ((int_n + 1) * (float_ratio - 3.0) + 6.0)
+    ),
     "b": lambda int_n, float_ratio: float_ratio * ((int_n - 1) / int_n) ** 2 - 3.0,
 }
 
