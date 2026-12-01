@@ -161,6 +161,16 @@ def bisection(
     ------
     ValueError
         If ``func(low)`` and ``func(high)`` share a strict sign, or the options are invalid.
+
+    Notes
+    -----
+    The interval-halving scheme is described in [1]_.
+
+    References
+    ----------
+    .. [1] PRESS, W. H.; TEUKOLSKY, S. A.; VETTERLING, W. T.; FLANNERY, B. P.
+       *Numerical Recipes: The Art of Scientific Computing*. 3rd ed. Cambridge:
+       Cambridge University Press, 2007. ISBN 978-0-521-88068-8. Chap. 9.
     """
     _check_options(tol=tol, max_iter=max_iter)
     float_low, float_high = sorted((float(low), float(high)))
@@ -241,6 +251,16 @@ def newton_raphson(
     ------
     ValueError
         If the derivative is zero at an iterate, or the options are invalid.
+
+    Notes
+    -----
+    The tangent-line iteration is described in [1]_.
+
+    References
+    ----------
+    .. [1] PRESS, W. H.; TEUKOLSKY, S. A.; VETTERLING, W. T.; FLANNERY, B. P.
+       *Numerical Recipes: The Art of Scientific Computing*. 3rd ed. Cambridge:
+       Cambridge University Press, 2007. ISBN 978-0-521-88068-8. Chap. 9.
     """
     _check_options(tol=tol, max_iter=max_iter)
     slope = deriv if deriv is not None else _central_slope(func)
@@ -306,6 +326,16 @@ def secant(
     ------
     ValueError
         If the starts are not distinct, a chord is flat, or the options are invalid.
+
+    Notes
+    -----
+    The chord iteration is described in [1]_.
+
+    References
+    ----------
+    .. [1] PRESS, W. H.; TEUKOLSKY, S. A.; VETTERLING, W. T.; FLANNERY, B. P.
+       *Numerical Recipes: The Art of Scientific Computing*. 3rd ed. Cambridge:
+       Cambridge University Press, 2007. ISBN 978-0-521-88068-8. Chap. 9.
     """
     _check_options(tol=tol, max_iter=max_iter)
     if x0 == x1:
@@ -415,6 +445,15 @@ def brent(
     ------
     ValueError
         If ``func(low)`` and ``func(high)`` share a strict sign, or the options are invalid.
+
+    Notes
+    -----
+    The algorithm follows Brent's zero finder [1]_.
+
+    References
+    ----------
+    .. [1] BRENT, R. P. *Algorithms for Minimization without Derivatives*.
+       Englewood Cliffs: Prentice-Hall, 1973. ISBN 0-13-022335-2. Chap. 4.
     """
     _check_options(tol=tol, max_iter=max_iter)
     float_low, float_high = sorted((float(low), float(high)))
@@ -554,6 +593,16 @@ def newton_system(
     ------
     ValueError
         If the Jacobian is singular, or the options are invalid.
+
+    Notes
+    -----
+    Each step solves the linear system by Gaussian elimination with partial pivoting [1]_.
+
+    References
+    ----------
+    .. [1] GOLUB, G. H.; VAN LOAN, C. F. *Matrix Computations*. 4th ed.
+       Baltimore: Johns Hopkins University Press, 2013. ISBN 978-1-4214-0794-4.
+       Chap. 3.
     """
     _check_options(tol=tol, max_iter=max_iter)
 
