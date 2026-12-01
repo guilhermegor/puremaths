@@ -105,6 +105,15 @@ def median(array_input: ArrayLike) -> float:
     ------
     ValueError
         If the sample is empty, not one-dimensional or not finite.
+
+    Notes
+    -----
+    Selection follows Hoare's Find [1]_.
+
+    References
+    ----------
+    .. [1] HOARE, C. A. R. Algorithm 65: Find. *Communications of the ACM*,
+       v. 4, n. 7, p. 321-322, 1961.
     """
     array_sample = as_sample(array_input)
     int_upper = array_sample.size // 2

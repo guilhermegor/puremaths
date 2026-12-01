@@ -46,6 +46,16 @@ def skewness(array_input: ArrayLike, *, bool_bias: bool = True) -> float:
     ------
     ValueError
         If the sample is invalid, all values are equal, or ``n`` is too small.
+
+    Notes
+    -----
+    The biased and unbiased forms are those of [1]_.
+
+    References
+    ----------
+    .. [1] JOANES, D. N.; GILL, C. A. Comparing measures of sample skewness
+       and kurtosis. *Journal of the Royal Statistical Society: Series D
+       (The Statistician)*, v. 47, n. 1, p. 183-189, 1998.
     """
     array_sample = as_sample(array_input)
     int_n = array_sample.size
@@ -80,6 +90,16 @@ def kurtosis(array_input: ArrayLike, *, bool_fisher: bool = True, bool_bias: boo
     ------
     ValueError
         If the sample is invalid, all values are equal, or ``n`` is too small.
+
+    Notes
+    -----
+    The biased and unbiased forms are those of [1]_.
+
+    References
+    ----------
+    .. [1] JOANES, D. N.; GILL, C. A. Comparing measures of sample skewness
+       and kurtosis. *Journal of the Royal Statistical Society: Series D
+       (The Statistician)*, v. 47, n. 1, p. 183-189, 1998.
     """
     array_sample = as_sample(array_input)
     int_n = array_sample.size

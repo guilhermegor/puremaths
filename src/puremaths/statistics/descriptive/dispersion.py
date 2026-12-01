@@ -41,6 +41,15 @@ def variance(array_input: ArrayLike, *, int_ddof: int = 1) -> float:
     ------
     ValueError
         If the sample is invalid, ``int_ddof`` is negative, or ``n <= int_ddof``.
+
+    Notes
+    -----
+    The one-pass update is Welford's [1]_.
+
+    References
+    ----------
+    .. [1] WELFORD, B. P. Note on a method for calculating corrected sums of
+       squares and products. *Technometrics*, v. 4, n. 3, p. 419-420, 1962.
     """
     array_sample = as_sample(array_input)
     if int_ddof < 0 or array_sample.size <= int_ddof:
@@ -102,6 +111,15 @@ def ewma_variance(array_returns: ArrayLike, *, float_decay: float = 0.94) -> NDA
     ------
     ValueError
         If the series is invalid or ``float_decay`` is outside ``(0, 1)``.
+
+    Notes
+    -----
+    The recursion is the RiskMetrics one [1]_.
+
+    References
+    ----------
+    .. [1] J.P. MORGAN; REUTERS. *RiskMetrics: technical document*. 4th ed.
+       New York: Morgan Guaranty Trust Company, 1996.
     """
     array_sample = as_sample(array_returns)
     _check_decay(float_decay)

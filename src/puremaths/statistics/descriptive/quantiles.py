@@ -90,6 +90,16 @@ def quantile(array_input: ArrayLike, *, float_q: float, int_type: int = 7) -> fl
     ------
     ValueError
         If the sample is invalid, ``float_q`` is outside ``[0, 1]`` or ``int_type`` is unknown.
+
+    Notes
+    -----
+    Type definitions follow [1]_.
+
+    References
+    ----------
+    .. [1] HYNDMAN, R. J.; FAN, Y. Sample quantiles in statistical packages.
+       *The American Statistician*, v. 50, n. 4, p. 361-365, 1996.
+       DOI 10.1080/00031305.1996.10473566.
     """
     _check_probability(float_q)
     _check_type(int_type)
