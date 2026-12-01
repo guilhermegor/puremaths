@@ -277,6 +277,16 @@ def matrix_power(
     ------
     ValueError
         If the matrix is not square, or is singular with a negative exponent.
+
+    Notes
+    -----
+    Repeated squaring, as in [1]_.
+
+    References
+    ----------
+    .. [1] KNUTH, D. E. *The Art of Computer Programming*, v. 2:
+       Seminumerical Algorithms. 3rd ed. Reading: Addison-Wesley, 1997.
+       ISBN 978-0-201-89684-8. Sec. 4.6.3.
     """
     arr_base = _square(arr_matrix)
     if int_exponent < 0:
@@ -311,6 +321,15 @@ def determinant(arr_matrix: ArrayLike) -> float:
     ------
     ValueError
         If the matrix is not square.
+
+    Notes
+    -----
+    Product of the LU pivots, as in [1]_.
+
+    References
+    ----------
+    .. [1] GOLUB, G. H.; VAN LOAN, C. F. *Matrix Computations*. 4th ed.
+       Baltimore: Johns Hopkins University Press, 2013. ISBN 978-1-4214-0794-4. Chap. 3.
     """
     arr_lu, _, int_sign = _lu_decompose(_square(arr_matrix))
     return int_sign * float(np.prod(np.diag(arr_lu)))
@@ -341,6 +360,15 @@ def solve(  # complexity-ok: two input guards and the singularity guard
     ValueError
         If ``A`` is not square, ``b`` does not match, or ``A`` is singular within
         ``max(n) * eps * max|A|``.
+
+    Notes
+    -----
+    LU with partial pivoting, as in [1]_.
+
+    References
+    ----------
+    .. [1] GOLUB, G. H.; VAN LOAN, C. F. *Matrix Computations*. 4th ed.
+       Baltimore: Johns Hopkins University Press, 2013. ISBN 978-1-4214-0794-4. Chap. 3.
     """
     arr_a = _square(arr_coefficients)
     arr_b = as_float_array(arr_constants)
@@ -372,6 +400,15 @@ def inverse(arr_matrix: ArrayLike) -> NDArray[np.float64]:
     ------
     ValueError
         If the matrix is not square or is singular.
+
+    Notes
+    -----
+    Solves against the identity with the LU of [1]_.
+
+    References
+    ----------
+    .. [1] GOLUB, G. H.; VAN LOAN, C. F. *Matrix Computations*. 4th ed.
+       Baltimore: Johns Hopkins University Press, 2013. ISBN 978-1-4214-0794-4. Chap. 3.
     """
     arr_a = _square(arr_matrix)
     return solve(arr_a, arr_constants=identity(arr_a.shape[0]))
@@ -400,6 +437,15 @@ def matrix_rank(
     ------
     ValueError
         If the input is not 2-D.
+
+    Notes
+    -----
+    Gaussian elimination with pivoting, as in [1]_.
+
+    References
+    ----------
+    .. [1] GOLUB, G. H.; VAN LOAN, C. F. *Matrix Computations*. 4th ed.
+       Baltimore: Johns Hopkins University Press, 2013. ISBN 978-1-4214-0794-4.
     """
     arr_work = _matrix(arr_matrix).copy()
     float_tol = _tolerance(arr_work) if float_tolerance is None else float_tolerance
