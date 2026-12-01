@@ -1,23 +1,41 @@
 # Quantiles
 
-_This page is written with #20._
+Sample quantiles under the nine Hyndman-Fan definitions, with the definition chosen by a parameter.
 
 ## Theory
 
-_Written with #20._
+Sort the sample as $x_{(1)}\le\dots\le x_{(n)}$. For a probability $p$, Hyndman and Fan (1996) define the quantile through a position $np+m$, with $j=\lfloor np+m\rfloor$ and fraction $g=np+m-j$:
+
+$$Q(p)=(1-\gamma)\,x_{(j)}+\gamma\,x_{(j+1)}.$$
+
+Types 1-3 are discontinuous (inverse empirical CDF): $m=0,0,-\tfrac12$ and $\gamma$ is 0 or 1 (type 1), 0, 1/2 or 1 (type 2), or 0 or 1 by parity of $j$ (type 3). Types 4-9 interpolate with $\gamma=g$ and $m=0,\tfrac12,p,1-p,\tfrac{p+1}{3},\tfrac p4+\tfrac38$.
 
 ## From formula to code
 
-_Written with #20._
+- Only two order statistics are needed, so each is found by quickselect (O(n) on average) instead of sorting. Indices are clamped to $[1,n]$.
+- A fuzz of $4\varepsilon$ guards the floor and the fraction, as in R, so $np+m$ that is an integer up to rounding does not land on the wrong side.
+- The two tables (offset $m$ and weight $\gamma$ by type) are dictionaries, so the valid types are exactly their keys.
+- Type 7 (default) is the one used by R and NumPy; type 6 is used by Minitab and SPSS.
 
 ## Usage
 
-_Written with #20._
+```python
+--8<-- "docs/examples/statistics/descriptive/quantiles.py"
+```
 
 ## Use cases
 
-_Written with #20._
+Quartiles and interquartile range, value-at-risk as an empirical quantile of returns, percentile ranks, matching another package's output by choosing its definition.
+
+### When to use which
+
+| Situation | Use | Why |
+|---|---|---|
+| General purpose | type 7 | Linear interpolation, the common default |
+| Match Minitab or SPSS | type 6 | $p(n+1)$ position |
+| Value must be an observed value | types 1-3 | No interpolation |
+| Approximately median-unbiased | type 8 | Recommended by Hyndman and Fan |
 
 ## API reference
 
-_Written with #20._
+::: puremaths.statistics.descriptive.quantiles

@@ -3,17 +3,20 @@
 import math
 
 import numpy as np
-from numpy.typing import ArrayLike
+from numpy.typing import ArrayLike, NDArray
 
+from puremaths._internal.utils.typing import type_checker
 from puremaths.statistics.descriptive._vector import as_sample, select_kth
 
 
-def _require_positive(array_sample: np.ndarray, *, str_name: str) -> None:
+@type_checker
+def _require_positive(array_sample: NDArray[np.float64], *, str_name: str) -> None:
     """Raise ``ValueError`` unless every value is strictly positive."""
     if (array_sample <= 0).any():
         raise ValueError(f"the {str_name} mean needs strictly positive values")
 
 
+@type_checker
 def arithmetic_mean(array_input: ArrayLike) -> float:
     """Return the arithmetic mean, summed with compensated (exact-partials) addition.
 
@@ -36,6 +39,7 @@ def arithmetic_mean(array_input: ArrayLike) -> float:
     return math.fsum(array_sample) / array_sample.size
 
 
+@type_checker
 def geometric_mean(array_input: ArrayLike) -> float:
     """Return the geometric mean, computed as ``exp(mean(log(x)))`` to avoid overflow.
 
@@ -59,6 +63,7 @@ def geometric_mean(array_input: ArrayLike) -> float:
     return math.exp(math.fsum(np.log(array_sample)) / array_sample.size)
 
 
+@type_checker
 def harmonic_mean(array_input: ArrayLike) -> float:
     """Return the harmonic mean, ``n / sum(1 / x)``.
 
@@ -82,6 +87,7 @@ def harmonic_mean(array_input: ArrayLike) -> float:
     return array_sample.size / math.fsum(1.0 / array_sample)
 
 
+@type_checker
 def median(array_input: ArrayLike) -> float:
     """Return the median by quickselect, O(n) on average and O(n) extra space.
 
@@ -107,6 +113,7 @@ def median(array_input: ArrayLike) -> float:
     return (float_lower + float_upper) / 2.0
 
 
+@type_checker
 def mode(array_input: ArrayLike) -> float:
     """Return the most frequent value; ties resolve to the smallest value.
 

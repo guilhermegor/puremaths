@@ -5,9 +5,11 @@ import math
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
+from puremaths._internal.utils.typing import type_checker
 from puremaths.statistics.descriptive._vector import as_sample
 
 
+@type_checker
 def _welford_sum_of_squares(array_sample: NDArray[np.float64]) -> float:
     """Return ``sum((x - mean)**2)`` from a single pass with Welford's update."""
     float_mean = 0.0
@@ -19,6 +21,7 @@ def _welford_sum_of_squares(array_sample: NDArray[np.float64]) -> float:
     return float_sum_squares
 
 
+@type_checker
 def variance(array_input: ArrayLike, *, int_ddof: int = 1) -> float:
     """Return the variance with Welford's one-pass update, stable under a large offset.
 
@@ -45,6 +48,7 @@ def variance(array_input: ArrayLike, *, int_ddof: int = 1) -> float:
     return _welford_sum_of_squares(array_sample) / (array_sample.size - int_ddof)
 
 
+@type_checker
 def standard_deviation(array_input: ArrayLike, *, int_ddof: int = 1) -> float:
     """Return the standard deviation, the square root of :func:`variance`.
 
@@ -68,6 +72,14 @@ def standard_deviation(array_input: ArrayLike, *, int_ddof: int = 1) -> float:
     return math.sqrt(variance(array_input, int_ddof=int_ddof))
 
 
+@type_checker
+def _check_decay(float_decay: float) -> None:
+    """Raise ``ValueError`` unless ``float_decay`` lies strictly inside ``(0, 1)``."""
+    if not 0.0 < float_decay < 1.0:
+        raise ValueError("float_decay must lie strictly between 0 and 1")
+
+
+@type_checker
 def ewma_variance(array_returns: ArrayLike, *, float_decay: float = 0.94) -> NDArray[np.float64]:
     """Return the exponentially weighted variance series (RiskMetrics recursion).
 
@@ -92,8 +104,7 @@ def ewma_variance(array_returns: ArrayLike, *, float_decay: float = 0.94) -> NDA
         If the series is invalid or ``float_decay`` is outside ``(0, 1)``.
     """
     array_sample = as_sample(array_returns)
-    if not 0.0 < float_decay < 1.0:
-        raise ValueError("float_decay must lie strictly between 0 and 1")
+    _check_decay(float_decay)
     array_squares = array_sample**2
     array_variance = np.empty_like(array_squares)
     array_variance[0] = array_squares[0]

@@ -4,12 +4,14 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from puremaths._internal.utils.arrays import as_float_array
+from puremaths._internal.utils.typing import type_checker
 
 
 INT_MATRIX_NDIM = 2
 INT_MIN_OBSERVATIONS = 2
 
 
+@type_checker
 def _as_observations(array_input: ArrayLike) -> NDArray[np.float64]:
     """Return a finite two-dimensional array with at least two rows (observations)."""
     array_data = as_float_array(array_input)
@@ -24,6 +26,7 @@ def _as_observations(array_input: ArrayLike) -> NDArray[np.float64]:
     return array_data
 
 
+@type_checker
 def _stack_pair(array_x: ArrayLike, *, array_y: ArrayLike) -> NDArray[np.float64]:
     """Return two equal-length series as the two columns of one matrix."""
     array_first = as_float_array(array_x)
@@ -33,6 +36,7 @@ def _stack_pair(array_x: ArrayLike, *, array_y: ArrayLike) -> NDArray[np.float64
     return np.column_stack((array_first, array_second))
 
 
+@type_checker
 def covariance_matrix(array_data: ArrayLike, *, int_ddof: int = 1) -> NDArray[np.float64]:
     """Return the covariance matrix of the columns of ``array_data``.
 
@@ -62,6 +66,7 @@ def covariance_matrix(array_data: ArrayLike, *, int_ddof: int = 1) -> NDArray[np
     return array_centred.T @ array_centred / (int_n - int_ddof)
 
 
+@type_checker
 def correlation_matrix(array_data: ArrayLike) -> NDArray[np.float64]:
     """Return the Pearson correlation matrix of the columns of ``array_data``.
 
@@ -89,6 +94,7 @@ def correlation_matrix(array_data: ArrayLike) -> NDArray[np.float64]:
     return array_corr
 
 
+@type_checker
 def covariance(array_x: ArrayLike, *, array_y: ArrayLike, int_ddof: int = 1) -> float:
     """Return the covariance of two series of equal length.
 
@@ -115,6 +121,7 @@ def covariance(array_x: ArrayLike, *, array_y: ArrayLike, int_ddof: int = 1) -> 
     return float(covariance_matrix(array_pair, int_ddof=int_ddof)[0, 1])
 
 
+@type_checker
 def correlation(array_x: ArrayLike, *, array_y: ArrayLike) -> float:
     """Return the Pearson correlation coefficient of two series of equal length.
 

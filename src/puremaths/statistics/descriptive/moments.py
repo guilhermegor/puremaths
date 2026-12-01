@@ -3,18 +3,21 @@
 import math
 
 import numpy as np
-from numpy.typing import ArrayLike
+from numpy.typing import ArrayLike, NDArray
 
+from puremaths._internal.utils.typing import type_checker
 from puremaths.statistics.descriptive._vector import as_sample
 
 
-def _central_moment(array_sample: np.ndarray, *, int_order: int) -> float:
+@type_checker
+def _central_moment(array_sample: NDArray[np.float64], *, int_order: int) -> float:
     """Return ``mean((x - mean(x))**order)`` with exactly summed terms."""
     float_mean = math.fsum(array_sample) / array_sample.size
     return math.fsum((array_sample - float_mean) ** int_order) / array_sample.size
 
 
-def _check_moment_inputs(array_sample: np.ndarray, *, int_min_size: int) -> float:
+@type_checker
+def _check_moment_inputs(array_sample: NDArray[np.float64], *, int_min_size: int) -> float:
     """Return the second central moment, raising if it is zero or the sample is too small."""
     float_m2 = _central_moment(array_sample, int_order=2)
     if array_sample.size < int_min_size or float_m2 == 0.0:
@@ -22,6 +25,7 @@ def _check_moment_inputs(array_sample: np.ndarray, *, int_min_size: int) -> floa
     return float_m2
 
 
+@type_checker
 def skewness(array_input: ArrayLike, *, bool_bias: bool = True) -> float:
     """Return the sample skewness: biased ``g1 = m3 / m2**1.5`` or its unbiased form ``G1``.
 
@@ -52,6 +56,7 @@ def skewness(array_input: ArrayLike, *, bool_bias: bool = True) -> float:
     return float_g1 * math.sqrt(int_n * (int_n - 1)) / (int_n - 2)
 
 
+@type_checker
 def kurtosis(array_input: ArrayLike, *, bool_fisher: bool = True, bool_bias: bool = True) -> float:
     """Return the sample kurtosis ``m4 / m2**2``, by default as excess over a normal's 3.
 

@@ -4,8 +4,10 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from puremaths._internal.utils.arrays import as_float_array
+from puremaths._internal.utils.typing import type_checker
 
 
+@type_checker
 def as_sample(array_input: ArrayLike) -> NDArray[np.float64]:
     """Return ``array_input`` as a non-empty, one-dimensional, finite ``float64`` sample.
 
@@ -30,6 +32,7 @@ def as_sample(array_input: ArrayLike) -> NDArray[np.float64]:
     return array_sample
 
 
+@type_checker
 def select_kth(array_sample: NDArray[np.float64], *, int_k: int) -> float:
     """Return the ``int_k``-th smallest value (0-based) by three-way quickselect.
 
@@ -52,6 +55,7 @@ def select_kth(array_sample: NDArray[np.float64], *, int_k: int) -> float:
     return _select_from_upper(array_sample, int_k=int_k, float_pivot=float_pivot)
 
 
+@type_checker
 def _select_from_upper(
     array_sample: NDArray[np.float64], *, int_k: int, float_pivot: float
 ) -> float:

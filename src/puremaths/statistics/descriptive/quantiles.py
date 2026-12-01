@@ -6,6 +6,7 @@ import math
 import numpy as np
 from numpy.typing import ArrayLike
 
+from puremaths._internal.utils.typing import type_checker
 from puremaths.statistics.descriptive._vector import as_sample, select_kth
 
 
@@ -38,14 +39,21 @@ DICT_WEIGHT: dict[int, Callable[[float, int], float]] = {
 TUPLE_TYPES = tuple(DICT_OFFSET)
 
 
-def _check_arguments(*, float_q: float, int_type: int) -> None:
-    """Raise ``ValueError`` for a probability outside ``[0, 1]`` or an unknown type."""
+@type_checker
+def _check_probability(float_q: float) -> None:
+    """Raise ``ValueError`` for a probability outside ``[0, 1]``."""
     if not 0.0 <= float_q <= 1.0:
         raise ValueError("float_q must lie in [0, 1]")
+
+
+@type_checker
+def _check_type(int_type: int) -> None:
+    """Raise ``ValueError`` for an unknown Hyndman-Fan type."""
     if int_type not in TUPLE_TYPES:
         raise ValueError(f"int_type must be one of {TUPLE_TYPES}")
 
 
+@type_checker
 def _locate(int_size: int, *, float_q: float, int_type: int) -> tuple[int, float]:
     """Return the 1-based index ``j`` below the quantile and the weight on ``x[j + 1]``."""
     float_position = int_size * float_q + DICT_OFFSET[int_type](float_q)
@@ -55,6 +63,7 @@ def _locate(int_size: int, *, float_q: float, int_type: int) -> tuple[int, float
     return int_j, DICT_WEIGHT[int_type](float_g, int_j)
 
 
+@type_checker
 def quantile(array_input: ArrayLike, *, float_q: float, int_type: int = 7) -> float:
     """Return the ``float_q`` quantile under Hyndman-Fan definition ``int_type``.
 
@@ -82,7 +91,8 @@ def quantile(array_input: ArrayLike, *, float_q: float, int_type: int = 7) -> fl
     ValueError
         If the sample is invalid, ``float_q`` is outside ``[0, 1]`` or ``int_type`` is unknown.
     """
-    _check_arguments(float_q=float_q, int_type=int_type)
+    _check_probability(float_q)
+    _check_type(int_type)
     array_sample = as_sample(array_input)
     int_j, float_weight = _locate(array_sample.size, float_q=float_q, int_type=int_type)
     int_last = array_sample.size - 1
