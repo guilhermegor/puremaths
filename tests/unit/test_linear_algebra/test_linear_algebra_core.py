@@ -151,13 +151,13 @@ def test_determinant_known_values(*, list_matrix: list, float_expected: float) -
 
 
 def test_determinant_of_product_is_product_of_determinants() -> None:
-    """det(AB) = det(A) det(B), with det(B) = 13."""
+    """det(AB) = det(A) det(B), with det(B) = 25."""
     float_product = determinant(matrix_multiply(ARR_A, arr_right=ARR_B))
     assert float_product == pytest.approx(determinant(ARR_A) * determinant(ARR_B))
 
 
-def test_determinant_matches_numpy_oracle() -> None:
-    """Agrees with the oracle the hand-computed value 25."""
+def test_determinant_of_b_is_25() -> None:
+    """The determinant of B is 25, computed by hand."""
     assert determinant(ARR_B) == pytest.approx(25.0)
 
 
@@ -190,8 +190,8 @@ def test_solve_residual_is_small() -> None:
     assert float(np.max(np.abs(arr_residual))) < 1e-12
 
 
-def test_solve_matches_numpy_oracle() -> None:
-    """Agrees with the oracle the hand-computed solution (3, 9, -14)."""
+def test_solve_known_three_by_three_solution() -> None:
+    """A x = (1, 2, 3) gives (3, 9, -14), computed by hand."""
     np.testing.assert_allclose(solve(ARR_A, arr_constants=[1, 2, 3]), [3.0, 9.0, -14.0])
 
 

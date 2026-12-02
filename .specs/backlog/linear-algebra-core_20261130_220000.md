@@ -20,5 +20,8 @@ Branch `feat/17-linear-algebra-core`.
   `numpy.dot` ban would hit other subpackages, so `ruff.toml` is unchanged.
 - Keyword-only second operands (ruff `max-positional-args = 1`).
 - Singular means smallest LU pivot at most `max(n) * eps * max|a|`; `determinant` has no guard.
-- Several functions carry `# complexity-ok:` because elimination and squaring need a loop plus
-  branches.
+- Inputs must be finite and non-empty: NaN, inf and 0x0 are rejected with `ValueError`.
+- Function names are nouns (`determinant`, `inverse`, `shape`, ...): an accepted exception to
+  PRINCIPLES.md rule 3, because they are the standard mathematical names.
+- `angle_between` and `distance` scale by the largest magnitude, so neither overflows nor
+  underflows; `distance` accepts `float_order=inf` (Chebyshev).
