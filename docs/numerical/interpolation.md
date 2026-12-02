@@ -1,23 +1,67 @@
 # Interpolation
 
-_This page is written with #12._
+Given abscissae $x_0 < \dots < x_{n-1}$ and ordinates $y_i$, build a function that passes through every point and evaluate it between them. It sits in `numerical`. The one tridiagonal solve it needs is written inside the module (Thomas algorithm) rather than waiting for `linear_algebra`; the two can be reconciled once that layer has a solver.
 
 ## Theory
 
-_Written with #12._
+**Linear.** On $[x_i, x_{i+1}]$ the value is the chord:
+
+$$p(x) = y_i + \frac{x - x_i}{x_{i+1} - x_i}\,(y_{i+1} - y_i).$$
+
+**Nearest.** The ordinate of the closest knot (a tie goes to the lower one).
+
+**Lagrange.** The unique polynomial of degree at most $n-1$ through $n$ points:
+
+$$p(x) = \sum_{j} y_j \prod_{m \ne j} \frac{x - x_m}{x_j - x_m}.$$
+
+**Newton.** The same polynomial in the basis $\prod_{m<k}(x - x_m)$:
+
+$$p(x) = \sum_{k} f[x_0, \dots, x_k] \prod_{m<k} (x - x_m), \qquad
+f[x_i, \dots, x_{i+k}] = \frac{f[x_{i+1}, \dots, x_{i+k}] - f[x_i, \dots, x_{i+k-1}]}{x_{i+k} - x_i}.$$
+
+**Cubic spline.** A cubic on each interval, joined so that value, slope and curvature are continuous at the knots ($C^2$). With $M_i = S''(x_i)$ and $h_i = x_{i+1} - x_i$, the interior conditions are
+
+$$h_{i-1} M_{i-1} + 2(h_{i-1} + h_i) M_i + h_i M_{i+1}
+= 6\left(\frac{y_{i+1} - y_i}{h_i} - \frac{y_i - y_{i-1}}{h_{i-1}}\right),$$
+
+closed by $M_0 = M_{n-1} = 0$ (natural) or by prescribed end slopes (clamped). On an interval, with $a = (x_{i+1}-x)/h_i$ and $b = (x - x_i)/h_i$:
+
+$$S(x) = a y_i + b y_{i+1} + \frac{h_i^2}{6}\left[(a^3 - a) M_i + (b^3 - b) M_{i+1}\right].$$
+
+Source: Burden & Faires, *Numerical Analysis*, sections 3.1 to 3.5.
 
 ## From formula to code
 
-_Written with #12._
+- **Runge phenomenon.** A high-degree polynomial through equispaced knots can oscillate wildly near the ends ($1/(1+25x^2)$ on $[-1, 1]$ is the classic case); the error grows with $n$. Keep the degree low, use Chebyshev knots, or use the spline.
+- **Complexity.** Linear and nearest: $O(n)$ to validate the knots, then $O(m \log n)$ for $m$ queries (binary search for the interval), so $O(n + m \log n)$ in total. Lagrange: $O(mn^2)$. Newton: $O(n^2)$ once for the coefficients, then $O(n)$ per query by nested multiplication, all within one call: nothing is cached between calls, so batch the queries. Spline: $O(n)$ to build (the Thomas algorithm, no pivoting, stable because the system is strictly diagonally dominant) and $O(m \log n)$ to evaluate.
+- **Extrapolation is explicit.** `linear_interpolation`, `nearest_interpolation` and `cubic_spline` take `str_extrapolation`: `"raise"` (default), `"clamp"` or `"extrapolate"` (continue the end segment or end cubic); `"clamp"` is values only and the spline rejects it with a derivative. Nothing is extended silently. The polynomial forms accept any query, but extrapolating a polynomial is unreliable.
+- **Signatures.** Only the abscissae are positional; everything else is keyword-only (`arr_y=`, `arr_x_new=`), per the repo's `max-positional-args = 1`.
+- **Validation.** Knots and queries must be finite. Spline, linear and nearest need strictly increasing abscissae; Lagrange and Newton need distinct ones in any order.
+- **Floats.** Binary64 on purpose: the results are approximations.
 
 ## Usage
 
-_Written with #12._
+```python
+--8<-- "docs/examples/numerical/interpolation.py"
+```
 
 ## Use cases
 
-_Written with #12._
+- Filling a gap in a tabulated series (rates, prices, sensor readings) between observed points.
+- Resampling a curve on a finer grid with a smooth $C^2$ spline.
+- Evaluating a function known only at a few nodes, with a low-degree polynomial.
+
+### When to use which
+
+| Situation | Use | Why |
+|---|---|---|
+| Need no overshoot between knots | `linear_interpolation` | Each value stays within the range of its two neighbouring ordinates; the whole curve is monotone only when the ordinates already are |
+| Numeric step data | `nearest_interpolation` | Returns an observed ordinate; ordinates must be numeric, so encode labels first and decode the result |
+| Few nodes, low degree, exact polynomial wanted | `lagrange_interpolation` | Closed form, no setup |
+| Many queries in one call | `newton_interpolation` | One $O(n^2)$ coefficient pass per call, then $O(n)$ per query, against $O(n^2)$ per query for Lagrange |
+| Many nodes, smooth curve | `cubic_spline` | $C^2$, no Runge oscillation, $O(n)$ build |
+| Known end slopes | `cubic_spline` with `"clamped"` | Prescribes the derivative at the ends |
 
 ## API reference
 
-_Written with #12._
+::: puremaths.numerical.interpolation
