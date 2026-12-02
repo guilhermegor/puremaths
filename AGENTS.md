@@ -235,11 +235,14 @@ cites it in a numpydoc `References` section, so a formula can be audited against
 - A library used only as a test oracle (scipy, statsmodels) is not a source: the test shows it.
 - `bin/check_comment_language.py` skips a docstring's `References` section (up to the next
   section header), so a Portuguese title or imprint needs no `lang:pt-ok` marker, which would
-  show in the rendered docs. A `# References` comment block is not exempt. Accepted cost: any
+  show in the rendered docs. Only docstrings get this exemption: a `# References` comment block
+  is still checked, and a test pins it. Accepted cost: any
   prose under that header goes unchecked, so keep commentary in `Notes`.
 - mkdocstrings (Griffe) renders `References` as an admonition with the `.. [1]` and `[1]_`
   markers as plain text, not links.
 - A docstring with LaTeX backslashes is raw (`r"""`, ruff D301), so write single backslashes.
+
+An excerpt: a real function also needs its `Parameters` and `Returns` sections.
 
 ```python
 def binomial_pmf(int_k: int, *, int_n: int, float_p: float) -> float:

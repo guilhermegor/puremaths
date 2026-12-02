@@ -213,6 +213,25 @@ def _blank_keep_lines(cls_match: re.Match) -> str:
     return re.sub(r"[^\n]", " ", cls_match.group(0))
 
 
+def blank_references(str_docstring: str) -> str:
+    """Blank a docstring's numpydoc ``References`` sections, keeping every line break.
+
+    Applied to docstrings only: a ``#`` comment loses its markers before redaction, so
+    ``# References`` would otherwise read as the section header and exempt the prose below it.
+
+    Parameters
+    ----------
+    str_docstring : str
+        One docstring's raw text.
+
+    Returns
+    -------
+    str
+        The docstring with each References section replaced by spaces, line for line.
+    """
+    return RE_REFERENCES_SECTION.sub(_blank_keep_lines, str_docstring)
+
+
 def redact(str_text: str) -> str:
     """Blank out every span whose language is not the comment's own, preserving text geometry.
 
@@ -228,10 +247,9 @@ def redact(str_text: str) -> str:
     Returns
     -------
     str
-        The same text with numpydoc References sections, escaped lines, terms of art,
-        quoted/backticked spans, URLs, dotted tokens and ALL-CAPS acronyms replaced by spaces.
+        The same text with escaped lines, terms of art, quoted/backticked spans, URLs, dotted
+        tokens and ALL-CAPS acronyms replaced by spaces.
     """
-    str_text = RE_REFERENCES_SECTION.sub(_blank_keep_lines, str_text)
     list_lines = [
         " " * len(str_line) if STR_ESCAPE in str_line else str_line
         for str_line in str_text.splitlines()
@@ -392,7 +410,7 @@ def _docstring_blocks(str_source: str) -> list:
         return []
     tuple_holders = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
     return [
-        (cls_node.body[0].lineno, ast.get_docstring(cls_node, clean=False))
+        (cls_node.body[0].lineno, blank_references(ast.get_docstring(cls_node, clean=False) or ""))
         for cls_node in ast.walk(cls_tree)
         if isinstance(cls_node, tuple_holders) and ast.get_docstring(cls_node, clean=False)
     ]
