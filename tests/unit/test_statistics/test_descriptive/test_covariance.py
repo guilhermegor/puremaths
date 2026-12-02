@@ -103,3 +103,25 @@ def test_covariance_rejects_two_dimensional_series() -> None:
     """Two ``(n, 2)`` inputs are not series, so they are refused rather than mis-stacked."""
     with pytest.raises(ValueError, match="one-dimensional"):
         covariance([[1.0, 2.0], [3.0, 5.0]], array_y=[[2.0, 1.0], [4.0, 3.0]])
+
+
+@pytest.mark.parametrize(
+    "list_x",
+    [[1e-200, 2e-200, 3e-200], [1e200, 2e200, 3e200]],
+    ids=["underflowing-squares", "overflowing-squares"],
+)
+def test_correlation_is_scale_invariant_at_extreme_magnitudes(*, list_x: list[float]) -> None:
+    """Rescaled ``[1, 2, 3]`` against ``[1, 2, 4]`` keeps ``r = 9 / sqrt(84)``.
+
+    Parameters
+    ----------
+    list_x : list
+        ``[1, 2, 3]`` scaled near the ends of the float range.
+    """
+    assert correlation(list_x, array_y=[1, 2, 4]) == pytest.approx(9 / 84**0.5, rel=1e-12)
+
+
+def test_covariance_names_the_missing_second_observation() -> None:
+    """One paired observation is refused with a message about the count, not the shape."""
+    with pytest.raises(ValueError, match="at least two observations"):
+        covariance([1.0], array_y=[2.0])

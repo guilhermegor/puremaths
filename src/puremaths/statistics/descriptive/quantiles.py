@@ -36,7 +36,7 @@ DICT_WEIGHT: dict[int, Callable[[float, int], float]] = {
     9: lambda float_g, int_j: float_g,
 }
 
-TUPLE_TYPES = tuple(DICT_OFFSET)
+TUPLE_TYPES = tuple(sorted(DICT_OFFSET.keys() & DICT_WEIGHT.keys()))
 
 
 @type_checker
@@ -61,6 +61,21 @@ def _locate(int_size: int, *, float_q: float, int_type: int) -> tuple[int, float
     float_g = float_position - int_j
     float_g *= abs(float_g) >= FLOAT_FUZZ
     return int_j, DICT_WEIGHT[int_type](float_g, int_j)
+
+
+@type_checker
+def _interpolate(float_lower: float, *, float_upper: float, float_weight: float) -> float:
+    """Return ``(1 - w) * lower + w * upper``, exactly ``lower`` when the two are equal.
+
+    The equality guard matters: ``(1 - w) * a + w * a`` can miss ``a`` by one ulp, and the Q1
+    and Q3 weights of types 4-9 are not complementary, so quartiles inside one run of ties
+    could differ by one ulp and make Bowley skewness divide by it.
+    """
+    return (
+        float_lower
+        if float_lower == float_upper
+        else (1.0 - float_weight) * float_lower + float_weight * float_upper
+    )
 
 
 @type_checker
@@ -107,5 +122,7 @@ def quantile(array_input: ArrayLike, *, float_q: float, int_type: int = 7) -> fl
     int_j, float_weight = _locate(array_sample.size, float_q=float_q, int_type=int_type)
     int_last = array_sample.size - 1
     float_lower = select_kth(array_sample, int_k=min(max(int_j, 1), array_sample.size) - 1)
+    if float_weight == 0.0:
+        return float_lower
     float_upper = select_kth(array_sample, int_k=min(max(int_j + 1, 1), int_last + 1) - 1)
-    return (1.0 - float_weight) * float_lower + float_weight * float_upper
+    return _interpolate(float_lower, float_upper=float_upper, float_weight=float_weight)

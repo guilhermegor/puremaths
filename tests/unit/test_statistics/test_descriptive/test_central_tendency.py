@@ -127,3 +127,8 @@ def test_mode_matches_reference(*, list_sample: list[float], float_expected: flo
 def test_arithmetic_mean_survives_an_overflowing_sum() -> None:
     """Two values near the float maximum average to themselves instead of overflowing."""
     assert arithmetic_mean([1.7e308, 1.7e308]) == 1.7e308
+
+
+def test_harmonic_mean_of_subnormal_values_is_not_zero() -> None:
+    """``1 / 5e-324`` overflows, so the reciprocals are taken relative to the minimum."""
+    assert harmonic_mean([5e-324, 5e-324]) == 5e-324

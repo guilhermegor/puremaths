@@ -11,10 +11,11 @@ Branch `feat/20-descriptive-statistics`.
 - [x] `covariance`: pair and matrix covariance and correlation.
 - [x] Study pages, runnable examples and unit tests pinned to literal reference values.
 
-## Open
+## Review rounds
 
 - [x] scipy is a dev dependency; `test_moments.py` uses it as an oracle for the skewness and kurtosis estimators.
 - [x] Review round: constant samples detected on the values, 1-D check on paired series, iterative quickselect, overflow-safe arithmetic mean.
+- [x] Second review round: quantile returns the order statistic itself when the weight is 0 or both are equal; skewness, kurtosis and correlation rescale by a power of two before taking moments; harmonic mean takes reciprocals relative to the minimum.
 
 ## Decisions
 

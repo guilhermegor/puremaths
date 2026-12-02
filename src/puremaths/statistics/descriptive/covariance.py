@@ -22,7 +22,8 @@ def _as_observations(array_input: ArrayLike) -> NDArray[np.float64]:
         or not np.isfinite(array_data).all()
     ):
         raise ValueError(
-            "expected a finite 2-D array with observations in rows and variables in columns"
+            "expected a finite 2-D array with at least two observations in rows and "
+            "variables in columns"
         )
     return array_data
 
@@ -89,7 +90,8 @@ def correlation_matrix(array_data: ArrayLike) -> NDArray[np.float64]:
     array_observations = _as_observations(array_data)
     if (array_observations == array_observations[0]).all(axis=0).any():
         raise ValueError("correlation is undefined for a constant column")
-    array_cov = covariance_matrix(array_observations)
+    array_exponents = np.frexp(np.abs(array_observations).max(axis=0))[1]
+    array_cov = covariance_matrix(np.ldexp(array_observations, -array_exponents))
     array_std = np.sqrt(np.diag(array_cov))
     array_corr = np.clip(array_cov / np.outer(array_std, array_std), -1.0, 1.0)
     np.fill_diagonal(array_corr, 1.0)

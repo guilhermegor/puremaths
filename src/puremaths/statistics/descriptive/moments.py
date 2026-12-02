@@ -38,19 +38,36 @@ DICT_KURTOSIS_EXCESS: dict[str, Callable[[int, float], float]] = {
 
 
 @type_checker
-def _check_estimator(str_estimator: str) -> None:
-    """Raise ``ValueError`` for an estimator other than ``g``, ``G`` or ``b``."""
-    if str_estimator not in DICT_MIN_SIZE_SKEWNESS:
-        raise ValueError("str_estimator must be one of 'g', 'G' or 'b'")
+def _check_estimator(str_estimator: str, *, dict_min_size: dict[str, int]) -> None:
+    """Raise ``ValueError`` for an estimator the statistic's own table does not hold."""
+    if str_estimator not in dict_min_size:
+        raise ValueError(f"str_estimator must be one of {tuple(dict_min_size)}")
 
 
 @type_checker
-def _check_moment_inputs(array_sample: NDArray[np.float64], *, int_min_size: int) -> float:
-    """Return the second central moment, raising on a small or constant sample."""
+def _require_min_size(array_sample: NDArray[np.float64], *, int_min_size: int) -> None:
+    """Raise ``ValueError`` for a sample shorter than ``int_min_size``."""
     if array_sample.size < int_min_size:
         raise ValueError(f"need at least {int_min_size} observations")
+
+
+@type_checker
+def _scale_varying_sample(
+    array_input: ArrayLike, *, dict_min_size: dict[str, int], str_estimator: str
+) -> NDArray[np.float64]:
+    """Return the checked sample divided by the power of two just above its largest value.
+
+    Skewness and kurtosis are scale-invariant, and a power of two divides exactly, so the
+    division changes neither, down to the last bit. It keeps ``m2`` of ``[1e-200, 2e-200]``
+    from underflowing to zero and the fourth powers of ``1e200`` from overflowing. After it,
+    the largest magnitude lies in ``[0.5, 1)`` and another value differs from it by at least
+    one ulp of 0.5, so ``m2 > 0`` for every sample that is not constant.
+    """
+    _check_estimator(str_estimator, dict_min_size=dict_min_size)
+    array_sample = as_sample(array_input)
+    _require_min_size(array_sample, int_min_size=dict_min_size[str_estimator])
     _require_varying(array_sample)
-    return _central_moment(array_sample, int_order=2)
+    return np.ldexp(array_sample, -np.frexp(np.abs(array_sample).max())[1])
 
 
 @type_checker
@@ -98,12 +115,10 @@ def skewness(array_input: ArrayLike, *, str_estimator: str = "g") -> float:
        and kurtosis. *Journal of the Royal Statistical Society: Series D
        (The Statistician)*, v. 47, n. 1, p. 183-189, 1998.
     """
-    _check_estimator(str_estimator)
-    array_sample = as_sample(array_input)
-    float_m2 = _check_moment_inputs(
-        array_sample,
-        int_min_size=DICT_MIN_SIZE_SKEWNESS[str_estimator],
+    array_sample = _scale_varying_sample(
+        array_input, dict_min_size=DICT_MIN_SIZE_SKEWNESS, str_estimator=str_estimator
     )
+    float_m2 = _central_moment(array_sample, int_order=2)
     float_g1 = _central_moment(array_sample, int_order=3) / float_m2**1.5
     return float_g1 * DICT_SKEWNESS_FACTOR[str_estimator](array_sample.size)
 
@@ -147,12 +162,10 @@ def kurtosis(
        and kurtosis. *Journal of the Royal Statistical Society: Series D
        (The Statistician)*, v. 47, n. 1, p. 183-189, 1998.
     """
-    _check_estimator(str_estimator)
-    array_sample = as_sample(array_input)
-    float_m2 = _check_moment_inputs(
-        array_sample,
-        int_min_size=DICT_MIN_SIZE_KURTOSIS[str_estimator],
+    array_sample = _scale_varying_sample(
+        array_input, dict_min_size=DICT_MIN_SIZE_KURTOSIS, str_estimator=str_estimator
     )
+    float_m2 = _central_moment(array_sample, int_order=2)
     float_ratio = _central_moment(array_sample, int_order=4) / float_m2**2
     float_excess = DICT_KURTOSIS_EXCESS[str_estimator](array_sample.size, float_ratio)
     return float_excess + 3.0 * (not bool_fisher)

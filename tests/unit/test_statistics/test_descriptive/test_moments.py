@@ -169,3 +169,42 @@ def test_moment_rejects_constant_sample_with_inexact_mean(
     """
     with pytest.raises(ValueError, match="all equal"):
         fn_moment([0.1, 0.1, 0.1])
+
+
+@pytest.mark.parametrize(
+    ("fn_moment", "fn_oracle"),
+    [(skewness, stats.skew), (kurtosis, stats.kurtosis)],
+    ids=["skewness", "kurtosis"],
+)
+@pytest.mark.parametrize(
+    "list_sample",
+    [[1e-200, 2e-200, 4e-200, 8e-200], [1e200, 2e200, 4e200, 8e200]],
+    ids=["underflowing-squares", "overflowing-powers"],
+)
+def test_moment_is_scale_invariant_at_extreme_magnitudes(
+    *,
+    fn_moment: Callable[..., float],
+    fn_oracle: Callable[..., float],
+    list_sample: list[float],
+) -> None:
+    """Rescaled ``[1, 2, 4, 8]`` gives its shape, not a division by an underflowed ``m2``.
+
+    Parameters
+    ----------
+    fn_moment : Callable
+        The statistic under test.
+    fn_oracle : Callable
+        The scipy.stats estimator with the same definition.
+    list_sample : list
+        ``[1, 2, 4, 8]`` scaled near the ends of the float range.
+    """
+    assert fn_moment(list_sample) == pytest.approx(fn_oracle([1, 2, 4, 8]), rel=1e-12)
+
+
+def test_bowley_skewness_rejects_quartiles_inside_one_run_of_ties() -> None:
+    """Type 8 puts both quartiles in the run of ``123.456``, with weights that do not add to 1.
+
+    Interpolating there used to leave ``Q1`` one ulp below ``Q3``, so the ratio was garbage.
+    """
+    with pytest.raises(ValueError, match="quartiles coincide"):
+        bowley_skewness([-1.0, *[123.456] * 8, 1e9], int_type=8)

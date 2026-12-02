@@ -92,7 +92,8 @@ def harmonic_mean(array_input: ArrayLike) -> float:
     """
     array_sample = as_sample(array_input)
     _require_positive(array_sample, str_name="harmonic")
-    return array_sample.size / math.fsum(1.0 / array_sample)
+    float_min = array_sample.min()
+    return float(float_min * (array_sample.size / math.fsum(float_min / array_sample)))
 
 
 @type_checker
@@ -125,10 +126,11 @@ def median(array_input: ArrayLike) -> float:
     """
     array_sample = as_sample(array_input)
     float_upper = select_kth(array_sample, int_k=array_sample.size // 2)
-    if array_sample.size % 2:
-        return float_upper
-    float_lower = select_kth(array_sample, int_k=array_sample.size // 2 - 1)
-    return (float_lower + float_upper) / 2.0
+    return (
+        float_upper
+        if array_sample.size % 2
+        else (select_kth(array_sample, int_k=array_sample.size // 2 - 1) + float_upper) / 2.0
+    )
 
 
 @type_checker
