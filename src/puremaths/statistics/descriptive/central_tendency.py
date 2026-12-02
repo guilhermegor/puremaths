@@ -34,9 +34,17 @@ def arithmetic_mean(array_input: ArrayLike) -> float:
     ------
     ValueError
         If the sample is empty, not one-dimensional or not finite.
+
+    Notes
+    -----
+    When the exact sum overflows, each term is divided by ``n`` first: the mean of finite
+    values is always finite, at the cost of one rounding per term.
     """
     array_sample = as_sample(array_input)
-    return math.fsum(array_sample) / array_sample.size
+    try:
+        return math.fsum(array_sample) / array_sample.size
+    except OverflowError:
+        return math.fsum(array_sample / array_sample.size)
 
 
 @type_checker
@@ -116,9 +124,10 @@ def median(array_input: ArrayLike) -> float:
        v. 4, n. 7, p. 321-322, 1961.
     """
     array_sample = as_sample(array_input)
-    int_upper = array_sample.size // 2
-    float_upper = select_kth(array_sample, int_k=int_upper)
-    float_lower = select_kth(array_sample, int_k=(array_sample.size - 1) // 2)
+    float_upper = select_kth(array_sample, int_k=array_sample.size // 2)
+    if array_sample.size % 2:
+        return float_upper
+    float_lower = select_kth(array_sample, int_k=array_sample.size // 2 - 1)
     return (float_lower + float_upper) / 2.0
 
 

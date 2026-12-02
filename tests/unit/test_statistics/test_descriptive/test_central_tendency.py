@@ -122,3 +122,8 @@ def test_mode_matches_reference(*, list_sample: list[float], float_expected: flo
         The reference mode.
     """
     assert mode(list_sample) == float_expected
+
+
+def test_arithmetic_mean_survives_an_overflowing_sum() -> None:
+    """Two values near the float maximum average to themselves instead of overflowing."""
+    assert arithmetic_mean([1.7e308, 1.7e308]) == 1.7e308

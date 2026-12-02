@@ -21,7 +21,7 @@ $$B=\frac{Q_3+Q_1-2Q_2}{Q_3-Q_1}\in[-1,1].$$
 - Central moments are computed in two passes with exactly summed terms (`math.fsum`), O(n) time.
 - `str_estimator` selects `"g"` (default), `"G"` (needs $n\ge3$ for skewness, $n\ge4$ for kurtosis) or `"b"`; the factors live in dictionaries, so the valid names are their keys. `bool_fisher=False` adds 3 to the kurtosis.
 - A constant sample has $m_2=0$ and an undefined shape; it raises `ValueError` rather than returning NaN, as does too small a sample or an unknown estimator.
-- `bowley_skewness` takes the three quartiles from `quantile` (Hyndman-Fan type 7 by default, `int_type` to change it) and raises when $Q_3=Q_1$. Bowley's coefficient is left uncited in the docstring: no source was checked.
+- `bowley_skewness` takes the three quartiles from `quantile` (Hyndman-Fan type 7 by default, `int_type` to change it) and raises when $Q_3=Q_1$.
 
 ## Usage
 

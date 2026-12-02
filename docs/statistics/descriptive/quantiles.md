@@ -13,7 +13,7 @@ Types 1-3 are discontinuous (inverse empirical CDF): $m=0,0,-\tfrac12$ and $\gam
 ## From formula to code
 
 - Only two order statistics are needed, so each is found by quickselect (O(n) on average) instead of sorting. Indices are clamped to $[1,n]$.
-- A fuzz of $4\varepsilon$ guards the floor and the fraction, as in R, so $np+m$ that is an integer up to rounding does not land on the wrong side.
+- A fuzz of $4\varepsilon$ guards the floor and the fraction, as in R, so $np+m$ that is an integer up to rounding does not land on the wrong side. The fuzz is absolute, as in R: it covers small positions, not large $n$, where one ulp of $np+m$ exceeds $4\varepsilon$.
 - The two tables (offset $m$ and weight $\gamma$ by type) are dictionaries, so the valid types are exactly their keys.
 - Type 7 (default) is the one used by R and NumPy; type 6 is used by Minitab and SPSS.
 

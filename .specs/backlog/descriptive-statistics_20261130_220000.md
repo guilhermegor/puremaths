@@ -13,7 +13,8 @@ Branch `feat/20-descriptive-statistics`.
 
 ## Open
 
-- [ ] Reference values were generated with NumPy (scipy is not installed); a scipy oracle can be added when the dev group declares it.
+- [x] scipy is a dev dependency; `test_moments.py` uses it as an oracle for the skewness and kurtosis estimators.
+- [x] Review round: constant samples detected on the values, 1-D check on paired series, iterative quickselect, overflow-safe arithmetic mean.
 
 ## Decisions
 

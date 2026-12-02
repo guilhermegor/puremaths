@@ -47,20 +47,31 @@ def select_kth(array_sample: NDArray[np.float64], *, int_k: int) -> float:
     -------
     float
         The value that would sit at index ``int_k`` after sorting.
+
+    Notes
+    -----
+    The loop is iterative, so an adversarial input costs O(n^2) time but never a
+    ``RecursionError``.
     """
-    float_pivot = array_sample[array_sample.size // 2]
-    array_less = array_sample[array_sample < float_pivot]
-    if int_k < array_less.size:
-        return select_kth(array_less, int_k=int_k)
-    return _select_from_upper(array_sample, int_k=int_k, float_pivot=float_pivot)
+    array_part, int_rank, float_pivot, bool_found = _partition(array_sample, int_k=int_k)
+    while not bool_found:
+        array_part, int_rank, float_pivot, bool_found = _partition(array_part, int_k=int_rank)
+    return float_pivot
 
 
 @type_checker
-def _select_from_upper(
-    array_sample: NDArray[np.float64], *, int_k: int, float_pivot: float
-) -> float:
-    """Resolve a rank that is not below the pivot: the pivot itself or the upper part."""
-    int_not_above = array_sample.size - int(np.count_nonzero(array_sample > float_pivot))
-    if int_k < int_not_above:
-        return float(float_pivot)
-    return select_kth(array_sample[array_sample > float_pivot], int_k=int_k - int_not_above)
+def _partition(
+    array_sample: NDArray[np.float64], *, int_k: int
+) -> tuple[NDArray[np.float64], int, float, bool]:
+    """Split around the middle element and return the part holding rank ``int_k``.
+
+    Returns the narrowed part, the rank within it, the pivot, and whether the pivot itself
+    is the answer.
+    """
+    float_pivot = float(array_sample[array_sample.size // 2])
+    array_less = array_sample[array_sample < float_pivot]
+    if int_k < array_less.size:
+        return array_less, int_k, float_pivot, False
+    array_greater = array_sample[array_sample > float_pivot]
+    int_not_above = array_sample.size - array_greater.size
+    return array_greater, int_k - int_not_above, float_pivot, int_k < int_not_above

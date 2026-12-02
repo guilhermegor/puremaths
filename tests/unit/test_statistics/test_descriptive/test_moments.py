@@ -154,3 +154,18 @@ def test_moment_rejects_unknown_estimator(*, fn_moment: Callable[..., float]) ->
     """
     with pytest.raises(ValueError, match="str_estimator"):
         fn_moment([1.0, 2.0, 4.0, 8.0], str_estimator="x")
+
+
+@pytest.mark.parametrize("fn_moment", [skewness, kurtosis], ids=["skewness", "kurtosis"])
+def test_moment_rejects_constant_sample_with_inexact_mean(
+    *, fn_moment: Callable[..., float]
+) -> None:
+    """A constant sample is refused even when ``fsum(x) / n`` is not exactly the value.
+
+    Parameters
+    ----------
+    fn_moment : Callable
+        The statistic under test.
+    """
+    with pytest.raises(ValueError, match="all equal"):
+        fn_moment([0.1, 0.1, 0.1])

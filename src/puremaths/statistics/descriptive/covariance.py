@@ -5,6 +5,7 @@ from numpy.typing import ArrayLike, NDArray
 
 from puremaths._internal.utils.arrays import as_float_array
 from puremaths._internal.utils.typing import type_checker
+from puremaths.statistics.descriptive._vector import as_sample
 
 
 INT_MATRIX_NDIM = 2
@@ -29,8 +30,8 @@ def _as_observations(array_input: ArrayLike) -> NDArray[np.float64]:
 @type_checker
 def _stack_pair(array_x: ArrayLike, *, array_y: ArrayLike) -> NDArray[np.float64]:
     """Return two equal-length series as the two columns of one matrix."""
-    array_first = as_float_array(array_x)
-    array_second = as_float_array(array_y)
+    array_first = as_sample(array_x)
+    array_second = as_sample(array_y)
     if array_first.shape != array_second.shape:
         raise ValueError("the two series must have the same length")
     return np.column_stack((array_first, array_second))
@@ -85,10 +86,11 @@ def correlation_matrix(array_data: ArrayLike) -> NDArray[np.float64]:
     ValueError
         If the data is not a finite 2-D array of at least two rows, or a column is constant.
     """
-    array_cov = covariance_matrix(array_data)
-    array_std = np.sqrt(np.diag(array_cov))
-    if (array_std == 0.0).any():
+    array_observations = _as_observations(array_data)
+    if (array_observations == array_observations[0]).all(axis=0).any():
         raise ValueError("correlation is undefined for a constant column")
+    array_cov = covariance_matrix(array_observations)
+    array_std = np.sqrt(np.diag(array_cov))
     array_corr = np.clip(array_cov / np.outer(array_std, array_std), -1.0, 1.0)
     np.fill_diagonal(array_corr, 1.0)
     return array_corr

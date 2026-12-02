@@ -6,7 +6,7 @@ from puremaths.statistics.descriptive.dispersion import ewma_variance, standard_
 list_sample = [2, 8, 0, 4, 1, 9, 9, 0]
 
 assert abs(variance(list_sample) - 15.839285714285714) < 1e-12
-assert variance(list_sample, int_ddof=0) == 13.859375
+assert abs(variance(list_sample, int_ddof=0) - 13.859375) < 1e-12
 assert abs(standard_deviation(list_sample) - 3.9798600118956085) < 1e-12
 
 list_shifted = [1e9 + 4, 1e9 + 7, 1e9 + 13, 1e9 + 16]

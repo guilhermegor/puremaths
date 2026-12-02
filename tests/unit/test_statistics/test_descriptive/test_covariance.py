@@ -91,3 +91,15 @@ def test_covariance_rejects_unequal_lengths() -> None:
     """Series of different length cannot be paired."""
     with pytest.raises(ValueError, match="same length"):
         covariance([1, 2, 3], array_y=[1, 2])
+
+
+def test_correlation_rejects_constant_series_with_inexact_mean() -> None:
+    """A constant series is refused even when its computed mean is off by one ulp."""
+    with pytest.raises(ValueError, match="constant"):
+        correlation([1, 2, 3], array_y=[0.1] * 3)
+
+
+def test_covariance_rejects_two_dimensional_series() -> None:
+    """Two ``(n, 2)`` inputs are not series, so they are refused rather than mis-stacked."""
+    with pytest.raises(ValueError, match="one-dimensional"):
+        covariance([[1.0, 2.0], [3.0, 5.0]], array_y=[[2.0, 1.0], [4.0, 3.0]])
