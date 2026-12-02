@@ -1,23 +1,60 @@
 # Core operations
 
-_This page is written with #17._
+The bottom layer of the package: matrix and vector operations written by hand over NumPy arrays,
+replacing `numpy.linalg`. It imports no other subpackage, so solvers here serve `numerical` and
+`statistics`.
 
 ## Theory
 
-_Written with #17._
+**LU decomposition with partial pivoting** factors a square matrix as $PA = LU$, with $P$ a row
+permutation, $L$ unit lower triangular and $U$ upper triangular. Then:
+
+- $Ax = b$ becomes $Ly = Pb$ (forward substitution) and $Ux = y$ (back substitution);
+- $\det A = (-1)^s \prod_i u_{ii}$, with $s$ the number of row swaps;
+- $A^{-1}$ solves $AX = I$.
+
+The **rank** is the number of pivots Gaussian elimination finds above a tolerance. The **matrix
+power** $A^k$ uses $A^{2m} = (A^m)^2$ and $A^{2m+1} = A \cdot A^{2m}$, and $A^{-k} = (A^{-1})^k$.
+
+The **Minkowski distance** is $d_p(a,b) = \left(\sum_i |a_i - b_i|^p\right)^{1/p}$ ($p = 2$ is
+Euclidean). The **angle** between vectors is $\theta = \arccos\frac{a\cdot b}{\|a\|\,\|b\|}$.
 
 ## From formula to code
 
-_Written with #17._
+- **Complexity.** The factorisation is $O(n^3)$; each extra right-hand side costs $O(n^2)$.
+  Matrix power needs $O(\log k)$ multiplications.
+- **The `@` question.** The product is the algorithm here, so `matrix_multiply` builds it from
+  rank-one outer products (one loop over the inner dimension, elementwise arithmetic only) and
+  nothing in the module calls `@`, `numpy.dot` or `numpy.matmul`.
+- **Stability.** Partial pivoting picks the largest entry in the column. A matrix whose smallest
+  pivot is at most $\max(n)\cdot\varepsilon\cdot\max|a|$ is reported as singular by `solve` and
+  `inverse`; `matrix_rank` uses the same default tolerance, overridable.
+- **Guards.** Non-square input, shape mismatches, zero vectors in `angle_between` and a
+  Minkowski order below 1 raise `ValueError`. The cosine is clipped to $[-1, 1]$ against
+  rounding.
 
 ## Usage
 
-_Written with #17._
+```python
+--8<-- "docs/examples/linear_algebra/core.py"
+```
 
 ## Use cases
 
-_Written with #17._
+- Solving normal equations or the Newton step of a multivariate root finder.
+- Checking whether a covariance matrix is invertible (`matrix_rank`, `determinant`).
+- Similarity between feature vectors (`angle_between`, `euclidean_distance`).
+- Iterating a transition matrix (`matrix_power`).
+
+### When to use which
+
+| Situation | Use | Why |
+|---|---|---|
+| Solve for one or more right-hand sides | `solve` | One factorisation, no explicit inverse |
+| Need the full inverse | `inverse` | Solves against the identity |
+| Test for singularity | `matrix_rank` | Tolerance-aware, works for non-square |
+| Volume scaling or sign | `determinant` | Falls out of the LU pivots |
 
 ## API reference
 
-_Written with #17._
+::: puremaths.linear_algebra.core
