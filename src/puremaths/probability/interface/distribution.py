@@ -47,8 +47,8 @@ class Distribution(metaclass=ABCTypeCheckerMeta):
         """
 
     @abstractmethod
-    def ppf(self, q: float) -> float:
-        """Return the quantile function, the inverse of ``cdf``.
+    def _ppf(self, q: float) -> float:
+        """Return the quantile function for a ``q`` the public ``ppf`` already validated.
 
         Parameters
         ----------
@@ -59,6 +59,25 @@ class Distribution(metaclass=ABCTypeCheckerMeta):
     @abstractmethod
     def support(self) -> tuple[float, ...]:
         """Return the support: the points of a discrete law, the two bounds of a continuous one."""
+
+    def ppf(self, q: float) -> float:
+        """Return the quantile function, the inverse of ``cdf``.
+
+        Template Method: this validates ``q`` once for every distribution, then calls the
+        subclass's ``_ppf``.
+
+        Parameters
+        ----------
+        q : float
+            A probability in ``[0, 1]``.
+
+        Raises
+        ------
+        ValueError
+            If ``q`` is outside ``[0, 1]``.
+        """
+        check_probability(q, str_name="q")
+        return self._ppf(q)
 
     def std(self) -> float:
         """Return the standard deviation, ``sqrt(var)``."""
@@ -79,7 +98,19 @@ class Distribution(metaclass=ABCTypeCheckerMeta):
         return 1.0 - self.cdf(x)
 
     def isf(self, q: float) -> float:
-        """Return the inverse survival function ``ppf(1 - q)``."""
+        """Return the inverse survival function ``ppf(1 - q)``.
+
+        Parameters
+        ----------
+        q : float
+            A probability in ``[0, 1]``, validated as the caller gave it.
+
+        Raises
+        ------
+        ValueError
+            If ``q`` is outside ``[0, 1]``.
+        """
+        check_probability(q, str_name="q")
         return self.ppf(1.0 - q)
 
     def median(self) -> float:
@@ -104,7 +135,7 @@ class Distribution(metaclass=ABCTypeCheckerMeta):
         ValueError
             If ``confidence`` is not in ``(0, 1)``.
         """
-        check_probability(confidence, name="confidence", open_bounds=True)
+        check_probability(confidence, str_name="confidence", bool_open_bounds=True)
         return self.ppf((1.0 - confidence) / 2.0), self.ppf((1.0 + confidence) / 2.0)
 
     def logcdf(self, x: float) -> float:

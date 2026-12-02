@@ -12,7 +12,7 @@ The hazard rate $h$ is the instantaneous failure rate of reliability theory, and
 
 ## From formula to code
 
-`hazard` is one `pdf` and one `sf` call, $O(1)$, and it divides by zero where $S(x) = 0$ (beyond the upper bound). `logpdf` returns `-inf` where the density is zero; a subclass overrides it when a closed form avoids the underflow of taking the log of a tiny density. `support` returns the `(lower, upper)` bounds, which a numerical `ppf` will later need to bracket its root; that numerical `ppf`, quadrature moments and sampling are out of scope here.
+`hazard` is one `pdf` and one `sf` call, $O(1)$, and it returns `inf` where $S(x) = 0$ (beyond the upper bound), as SciPy does. A cdf written as $1 - e^{-x}$ rounds $S$ to zero far out in the tail, so a subclass with a closed-form survival function overrides `sf` and keeps the rate finite, as the example does with `-expm1(-x)` for the cdf and `exp(-x)` for `sf`. `logpdf` returns `-inf` where the density is zero; a subclass overrides it when a closed form avoids the underflow of taking the log of a tiny density. `support` returns the `(lower, upper)` bounds, which a numerical `ppf` will later need to bracket its root; that numerical `ppf`, quadrature moments and sampling are out of scope here.
 
 ## Usage
 

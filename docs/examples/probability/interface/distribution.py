@@ -18,8 +18,8 @@ class Uniform(ContinuousDistribution):
         """Return ``P(X <= x)``."""
         return min(max(x / 2.0, 0.0), 1.0)
 
-    def ppf(self, q: float) -> float:
-        """Return the quantile."""
+    def _ppf(self, q: float) -> float:
+        """Return the quantile; the public ``ppf`` has already checked ``q``."""
         return 2.0 * q
 
     def mean(self) -> float:
@@ -35,12 +35,12 @@ class Uniform(ContinuousDistribution):
         return (0.0, 2.0)
 
 
-dist = Uniform()
+cls_uniform = Uniform()
 
-assert dist.sf(0.5) == 0.75
-assert dist.isf(0.25) == 1.5
-assert dist.median() == 1.0
-assert dist.interval(0.5) == (0.5, 1.5)
-assert math.isclose(dist.std(), math.sqrt(1.0 / 3.0))
-assert math.isclose(dist.logcdf(1.0), math.log(0.5))
-assert math.isclose(dist.cumhazard(1.0), math.log(2.0))
+assert cls_uniform.sf(0.5) == 0.75
+assert cls_uniform.isf(0.25) == 1.5
+assert cls_uniform.median() == 1.0
+assert cls_uniform.interval(0.5) == (0.5, 1.5)
+assert math.isclose(cls_uniform.std(), math.sqrt(1.0 / 3.0))
+assert math.isclose(cls_uniform.logcdf(1.0), math.log(0.5))
+assert math.isclose(cls_uniform.cumhazard(1.0), math.log(2.0))

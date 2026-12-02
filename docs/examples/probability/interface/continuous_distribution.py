@@ -1,4 +1,4 @@
-"""Give a pdf, a cdf and a ppf; the log-density and the hazard rate follow."""
+"""Give a pdf, a cdf and a quantile; override sf with its closed form to keep the tail exact."""
 
 # ruff: noqa: PLR6301
 
@@ -15,12 +15,16 @@ class Exponential(ContinuousDistribution):
         return math.exp(-x) if x >= 0.0 else 0.0
 
     def cdf(self, x: float) -> float:
-        """Return ``P(X <= x)``."""
-        return 1.0 - math.exp(-x) if x >= 0.0 else 0.0
+        """Return ``P(X <= x)``; ``expm1`` keeps precision near zero."""
+        return -math.expm1(-x) if x >= 0.0 else 0.0
 
-    def ppf(self, q: float) -> float:
-        """Return the quantile."""
-        return -math.log(1.0 - q)
+    def sf(self, x: float) -> float:
+        """Return ``exp(-x)``: ``1 - cdf`` would round to zero beyond x = 37."""
+        return math.exp(-x) if x >= 0.0 else 1.0
+
+    def _ppf(self, q: float) -> float:
+        """Return the quantile; the public ``ppf`` has already checked ``q``."""
+        return -math.log1p(-q)
 
     def mean(self) -> float:
         """Return the mean."""
@@ -35,9 +39,10 @@ class Exponential(ContinuousDistribution):
         return (0.0, math.inf)
 
 
-dist = Exponential()
+cls_exponential = Exponential()
 
-assert math.isclose(dist.hazard(2.0), 1.0)
-assert math.isclose(dist.logpdf(2.0), -2.0)
-assert math.isclose(dist.median(), math.log(2.0))
-assert math.isclose(dist.cumhazard(3.0), 3.0)
+assert math.isclose(cls_exponential.hazard(2.0), 1.0)
+assert math.isclose(cls_exponential.hazard(40.0), 1.0)
+assert math.isclose(cls_exponential.logpdf(2.0), -2.0)
+assert math.isclose(cls_exponential.median(), math.log(2.0))
+assert math.isclose(cls_exponential.cumhazard(3.0), 3.0)

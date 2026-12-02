@@ -16,8 +16,8 @@ def test_distribution_instantiated_directly_raises_type_error() -> None:
 
 
 def test_distribution_abstract_surface_is_the_issue_surface() -> None:
-    """The abstract methods are exactly mean, var, cdf, ppf and support."""
-    assert Distribution.__abstractmethods__ == {"mean", "var", "cdf", "ppf", "support"}
+    """The abstract methods are mean, var, cdf, support and ``_ppf`` behind the public ``ppf``."""
+    assert Distribution.__abstractmethods__ == {"mean", "var", "cdf", "_ppf", "support"}
 
 
 def test_discrete_interface_extends_distribution() -> None:

@@ -23,6 +23,53 @@ class ToyDiscrete(DiscreteDistribution):
         return tuple(DICT_MASS)
 
 
+class PointMass(DiscreteDistribution):
+    """A discrete law built from a ``{point: mass}`` dict, in the dict's own order."""
+
+    def __init__(self, dict_mass: dict[float, float]) -> None:
+        """Store the masses.
+
+        Parameters
+        ----------
+        dict_mass : dict[float, float]
+            Mass at each support point.
+        """
+        self._dict_mass = dict_mass
+
+    def pmf(self, x: float) -> float:
+        """Return the mass at ``x``, zero off the support."""
+        return self._dict_mass.get(x, 0.0)
+
+    def support(self) -> tuple[float, ...]:
+        """Return the points in insertion order."""
+        return tuple(self._dict_mass)
+
+
+class Repeated(DiscreteDistribution):
+    """The same point listed ``int_count`` times, each with mass ``1 / int_count``."""
+
+    def __init__(self, *, float_point: float, int_count: int) -> None:
+        """Store the point and its multiplicity.
+
+        Parameters
+        ----------
+        float_point : float
+            The repeated support point.
+        int_count : int
+            How many times it is listed.
+        """
+        self._float_point = float_point
+        self._int_count = int_count
+
+    def pmf(self, x: float) -> float:
+        """Return ``1 / int_count``, whatever ``x`` is."""
+        return 1.0 / self._int_count
+
+    def support(self) -> tuple[float, ...]:
+        """Return the point ``int_count`` times."""
+        return (self._float_point,) * self._int_count
+
+
 class ToyUniform(ContinuousDistribution):
     """The uniform law on ``[0, 2]`` with closed forms for the abstract surface only."""
 
@@ -34,7 +81,7 @@ class ToyUniform(ContinuousDistribution):
         """Return ``x / 2`` clipped to ``[0, 1]``."""
         return min(max(x / 2.0, 0.0), 1.0)
 
-    def ppf(self, q: float) -> float:
+    def _ppf(self, q: float) -> float:
         """Return ``2 q``."""
         return 2.0 * q
 
@@ -61,3 +108,56 @@ def toy_discrete() -> ToyDiscrete:
 def toy_uniform() -> ToyUniform:
     """Return the uniform law on ``[0, 2]``."""
     return ToyUniform()
+
+
+@pytest.fixture
+def unsorted_discrete() -> PointMass:
+    """Return a four-point law whose support is listed out of order."""
+    return PointMass({0.3: 0.3, 0.1: 0.1, 0.4: 0.4, 0.2: 0.2})
+
+
+@pytest.fixture
+def degenerate_discrete() -> PointMass:
+    """Return a one-point law, whose variance is zero."""
+    return PointMass({3.0: 1.0})
+
+
+@pytest.fixture
+def empty_discrete() -> PointMass:
+    """Return a law with no support at all."""
+    return PointMass({})
+
+
+@pytest.fixture
+def infinite_discrete() -> PointMass:
+    """Return a law whose support lists an infinite bound."""
+    return PointMass({0.0: 0.5, float("inf"): 0.5})
+
+
+@pytest.fixture
+def near_degenerate_discrete() -> Repeated:
+    """Return a three-fold repeated point whose ``E[X**2] - mu**2`` is slightly negative."""
+    return Repeated(float_point=134.3729004699601, int_count=3)
+
+
+@pytest.fixture
+def zero_mass_discrete() -> PointMass:
+    """Return a law with one certain point and one zero-mass point."""
+    return PointMass({1.0: 1.0, 2.0: 0.0})
+
+
+@pytest.fixture
+def ulp_discrete() -> PointMass:
+    """Return an unsorted law where summing in listed order misses the sorted running sum."""
+    return PointMass(
+        {
+            4.34: 0.05280579682322924,
+            2.616: 0.2243656521409731,
+            3.706: 0.1059725062394166,
+            3.357: 0.18849414199968584,
+            0.32: 0.1073448025916549,
+            3.791: 0.14401213665935114,
+            2.955: 0.033940970709553944,
+            1.506: 0.14306399283613513,
+        }
+    )

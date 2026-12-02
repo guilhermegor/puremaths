@@ -12,11 +12,13 @@ $$F(x) = \sum_{x_i \le x} p_i, \qquad F^{-1}(q) = \min\{x_i : F(x_i) \ge q\}$$
 
 $$\gamma_1 = \frac{E[(X-\mu)^3]}{\sigma^3}, \qquad \gamma_2 = \frac{E[(X-\mu)^4]}{\sigma^4} - 3, \qquad H = -\sum_i p_i \ln p_i$$
 
-Source: Costa Neto & Cymbalista, *Probabilidades*, chapter 4. The kurtosis is the excess kurtosis (zero for a normal law), as in SciPy, and the entropy is in nats.
+Source: Costa Neto & Cymbalista, *Probabilidades*, chapter 2 (mean, variance and cdf; the book does not develop skewness, kurtosis or entropy). The kurtosis is the excess kurtosis (zero for a normal law), as in SciPy, and the entropy is in nats.
 
 ## From formula to code
 
-Each summary is one pass over the support, so $O(n)$ time and $O(1)$ extra space; `ppf` sorts the support and accumulates, $O(n \log n)$. The variance uses $E[X^2] - \mu^2$ as written above, which loses digits by cancellation when the mean is large against the spread. The running sum of `ppf` can end a hair under 1, so $q = 1$ returns the last support point. Terms with $p = 0$ are skipped in the entropy ($0 \ln 0 = 0$).
+Each summary is one pass over the support, so $O(n)$ time and $O(1)$ extra space; `cdf` and `ppf` sort the support and share one running sum, $O(n \log n)$, so `ppf(cdf(x))` returns $x$ exactly. Sums use `math.fsum`. The variance is computed in its central form $\sum (x_i - \mu)^2 p_i$, never negative, instead of $E[X^2] - \mu^2$, which cancels when the mean is large against the spread and could make `std` raise. `skewness` and `kurtosis` raise `ValueError` for a zero variance. `ppf(0)` is the first support point (SciPy returns `lower - 1`, a sentinel with no meaning on a general support), and the running sum can end a hair under 1, so $q = 1$ returns the last one.
+
+The summation defaults refuse an empty support, or one with a non-finite point, with a `ValueError` naming the method to override; a Poisson or geometric law supplies its closed forms instead. Terms with $p = 0$ are skipped in the entropy ($0 \ln 0 = 0$).
 
 A law with infinite support (Poisson, geometric) cannot be summed over a finite tuple and overrides these with its closed form; a closed form that exists for a finite law, such as the equally spaced discrete uniform with $(x_1 + x_n)/2$ and $h^2(n^2-1)/12$, is checked against these defaults.
 

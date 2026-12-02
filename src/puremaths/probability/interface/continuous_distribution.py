@@ -1,6 +1,7 @@
 """The abstract continuous distribution: a density on an interval."""
 
 from abc import abstractmethod
+import math
 
 from puremaths._internal.utils.probability_checks import log_or_neg_inf
 from puremaths.probability.interface.distribution import Distribution
@@ -37,7 +38,11 @@ class ContinuousDistribution(Distribution):
     def hazard(self, x: float) -> float:
         """Return the hazard rate ``pdf(x) / sf(x)``, the failure rate of reliability.
 
-        The book calls it the failure rate, :math:`Z(t_0) = f(t_0) / R(t_0)` [1]_.
+        The book calls it the failure rate, :math:`Z(t_0) = f(t_0) / R(t_0)` [1]_. Where the
+        survival function is zero (at and beyond the upper bound) the result is ``inf``, as in
+        SciPy, instead of a ``ZeroDivisionError``. A cdf written as ``1 - exp(-x)`` rounds
+        ``sf`` to zero far out in the tail; a subclass overrides ``sf`` with its closed form to
+        keep the rate finite there.
 
         References
         ----------
@@ -46,4 +51,5 @@ class ContinuousDistribution(Distribution):
            São Paulo: Blucher, 2006. ISBN 978-85-212-0383-4. lang:pt-ok
            Appendix II (Confiabilidade), Sec. 2, p. 160.
         """
-        return self.pdf(x) / self.sf(x)
+        float_sf = self.sf(x)
+        return math.inf if float_sf == 0.0 else self.pdf(x) / float_sf

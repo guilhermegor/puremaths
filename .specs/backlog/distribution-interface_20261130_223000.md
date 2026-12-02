@@ -17,4 +17,6 @@ Branch `feat/41-distribution-interface`.
 - `std` is a concrete default `sqrt(var)`, not abstract, so a subclass writes only `var`.
 - `support()` returns a tuple (points, or the two bounds), `kurtosis` is the excess kurtosis.
 - Log methods return `-inf` at zero instead of raising.
-- Private `_helpers.py` holds the shared log and probability-range checks.
+- `_internal/utils/probability_checks.py` holds the shared log, probability-range and support checks.
+- Public `ppf` validates `q` and calls the abstract `_ppf` (Template Method); `hazard` is `inf` where `sf == 0`.
+- Summation defaults refuse an empty or non-finite support; `ppf(0)` is the first support point, unlike SciPy's `lower - 1`.
