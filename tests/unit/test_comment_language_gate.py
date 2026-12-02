@@ -554,3 +554,85 @@ def test_named_file_resolves_against_root_not_cwd(
     int_status = gate.main(["--root", str(path_root), "ok.py"])
 
     assert int_status == 0, capsys.readouterr().out
+
+
+_STR_REFERENCES_SECTION = (
+    "References\n"
+    "----------\n"
+    ".. [1] COSTA NETO, P. L. O.; CYMBALISTA, M. *Probabilidades: resumos\n"
+    "   teóricos, exercícios resolvidos, exercícios propostos*. 2nd ed. rev.\n"
+    "   São Paulo: Blucher, 2006. ISBN 978-85-212-0383-4. Chap. 4.\n"
+)
+
+_STR_REFERENCES_MODULE = (
+    "def f() -> None:\n"
+    '    """Return a value, as derived in [1]_.\n'
+    "\n" + "".join(f"    {str_line}\n" for str_line in _STR_REFERENCES_SECTION.splitlines()) + "\n"
+    "    Examples\n"
+    "    --------\n"
+    "    Este exemplo mostra o uso quando o fundo fecha.\n"
+    '    """\n'
+)
+
+_STR_COMMENT_REFERENCES_MODULE = (
+    "X = 1\n\n\n# References\n# ----------\n# este valor muda quando o fundo fecha\n"
+)
+
+
+@pytest.mark.parametrize("str_indent", ["", "    ", "        "], ids=["flush", "method", "nested"])
+def test_a_portuguese_bibliographic_reference_is_not_flagged(str_indent: str) -> None:
+    """A numpydoc ``References`` entry keeps the cited work's own title and imprint (puremaths#62).
+
+    "São Paulo" read as the verb "são" was the first finding. Bibliographic data is quoted
+    from the source, not prose, at whatever indentation the docstring sits.
+
+    Parameters
+    ----------
+    str_indent : str
+        Leading whitespace of every docstring line.
+    """
+    str_docstring = "".join(
+        f"{str_indent}{str_line}\n" for str_line in _STR_REFERENCES_SECTION.splitlines()
+    )
+    assert gate.portuguese_words(gate.blank_references(str_docstring)) == []
+
+
+def test_prose_after_the_references_section_is_still_checked() -> None:
+    """The exemption ends at the next section header: only the Examples prose is reported.
+
+    The References text alone carries "são", so asserting the exact list (not just non-empty)
+    is what proves the section was blanked and the Examples section was not.
+    """
+    str_docstring = (
+        _STR_REFERENCES_SECTION + "\nExamples\n--------\nEste exemplo mostra o uso quando n=4\n"
+    )
+    assert gate.portuguese_words(gate.blank_references(str_docstring)) == ["este", "quando"]
+
+
+def test_a_finding_after_a_references_section_keeps_its_line(tmp_path: Path) -> None:
+    """Blanking keeps every line break, so a finding in the same docstring names line 12.
+
+    The Examples prose sits below the References section inside one docstring, so a blanking
+    that dropped the section's line breaks would shift it to an earlier line.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Pytest's per-test temporary directory.
+    """
+    path_module = tmp_path / "module.py"
+    path_module.write_text(_STR_REFERENCES_MODULE, encoding="utf-8")
+    assert ":12: reads as Portuguese" in _sole(gate.file_problems(path_module))
+
+
+def test_a_references_comment_block_is_still_checked(tmp_path: Path) -> None:
+    """Only a docstring section is exempt: ``# References`` over Portuguese prose is flagged.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Pytest's per-test temporary directory.
+    """
+    path_module = tmp_path / "module.py"
+    path_module.write_text(_STR_COMMENT_REFERENCES_MODULE, encoding="utf-8")
+    assert ":6: reads as Portuguese" in _sole(gate.file_problems(path_module))
