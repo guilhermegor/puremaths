@@ -8,6 +8,7 @@ change. ``newton_system`` replaces ``scipy.optimize.fsolve`` for square systems.
 from collections.abc import Callable
 from dataclasses import dataclass
 import math
+import sys
 from typing import NamedTuple, TypeVar
 
 import numpy as np
@@ -23,6 +24,7 @@ FLOAT_DEFAULT_TOL = 1e-12
 INT_DEFAULT_MAX_ITER = 200
 FLOAT_DIFFERENCE_STEP = 6e-6
 FLOAT_QUARTER = 0.25
+INT_ULP_FACTOR = 4
 
 
 @dataclass(frozen=True)
@@ -66,8 +68,14 @@ class VectorRootResult(metaclass=TypeChecker):
 @type_checker
 def _check_options(*, tol: float, max_iter: int) -> None:
     """Reject a non-positive tolerance or iteration budget."""
-    if tol <= 0 or max_iter < 1:
+    if not tol > 0 or max_iter < 1:
         raise ValueError(f"tol must be positive and max_iter at least 1, got {tol}, {max_iter}")
+
+
+@type_checker
+def _slack(tol: float, *, x: float) -> float:
+    """Return ``tol`` widened by a few ulps of ``x``, so a large root can still converge."""
+    return tol + INT_ULP_FACTOR * sys.float_info.epsilon * abs(x)
 
 
 @type_checker
@@ -113,7 +121,10 @@ def _bisect_step(func: Callable[[float], float], *, bracket: _Bracket) -> _Brack
 @type_checker
 def _bisect_done(bracket: _Bracket, *, tol: float) -> bool:
     """Stop at a half-width within ``tol`` or an exact root at an end."""
-    return 0.5 * (bracket.high - bracket.low) <= tol or 0.0 in {bracket.f_low, bracket.f_high}
+    return 0.5 * (bracket.high - bracket.low) <= _slack(tol, x=bracket.high) or 0.0 in {
+        bracket.f_low,
+        bracket.f_high,
+    }
 
 
 @type_checker
@@ -266,7 +277,7 @@ def newton_raphson(
     slope = deriv if deriv is not None else _central_slope(func)
     point, int_iter, bool_ok = _drive(
         lambda p: _newton_step(func, slope=slope, point=p),
-        converged=lambda p: p.step <= tol or p.fx == 0,
+        converged=lambda p: p.step <= _slack(tol, x=p.x) or p.fx == 0,
         state=_Point(float(x0), func(float(x0)), math.inf),
         max_iter=max_iter,
     )
@@ -342,7 +353,7 @@ def secant(
         raise ValueError("the two starting points must be distinct")
     chord, int_iter, bool_ok = _drive(
         lambda c: _secant_step(func, chord=c),
-        converged=lambda c: abs(c.x - c.x_prev) <= tol or c.fx == 0,
+        converged=lambda c: abs(c.x - c.x_prev) <= _slack(tol, x=c.x) or c.fx == 0,
         state=_Chord(float(x0), func(float(x0)), float(x1), func(float(x1))),
         max_iter=max_iter,
     )
@@ -465,7 +476,7 @@ def brent(
     start = start._replace(c=start.a, d=start.a, fc=start.fa)
     state, int_iter, bool_ok = _drive(
         lambda s: _brent_step(func, state=s, tol=tol),
-        converged=lambda s: abs(s.b - s.a) <= tol or s.fb == 0,
+        converged=lambda s: abs(s.b - s.a) <= _slack(tol, x=s.b) or s.fb == 0,
         state=start,
         max_iter=max_iter,
     )
@@ -479,20 +490,20 @@ class _Vector(NamedTuple):
 
 
 @type_checker
-def _swap_pivot_row(augmented: NDArray[np.float64], *, col: int) -> None:
+def _swap_pivot_row(augmented: NDArray[np.float64], *, col: int, floor: float) -> None:
     """Swap the row with the largest entry in column ``col`` (at or below it) into place."""
     int_pivot = col + int(np.argmax(np.abs(augmented[col:, col])))
-    if augmented[int_pivot, col] == 0:
+    if abs(augmented[int_pivot, col]) <= floor:
         raise ValueError("singular Jacobian: no usable pivot")
     augmented[[col, int_pivot]] = augmented[[int_pivot, col]]
 
 
 @type_checker
-def _eliminate_below(augmented: NDArray[np.float64], *, col: int) -> None:
+def _eliminate_below(augmented: NDArray[np.float64], *, col: int, floor: float) -> None:
     """Zero the entries under the pivot of column ``col``."""
-    _swap_pivot_row(augmented, col=col)
+    _swap_pivot_row(augmented, col=col, floor=floor)
     arr_factor = augmented[col + 1 :, col] / augmented[col, col]
-    augmented[col + 1 :] -= np.outer(arr_factor, augmented[col])
+    augmented[col + 1 :] -= arr_factor[:, np.newaxis] * augmented[col]
 
 
 @type_checker
@@ -502,7 +513,8 @@ def _back_substitute(augmented: NDArray[np.float64]) -> NDArray[np.float64]:
     arr_x = np.zeros(int_n)
     for int_row in range(int_n - 1, -1, -1):
         arr_x[int_row] = (
-            augmented[int_row, -1] - augmented[int_row, int_row + 1 : int_n] @ arr_x[int_row + 1 :]
+            augmented[int_row, -1]
+            - np.sum(augmented[int_row, int_row + 1 : int_n] * arr_x[int_row + 1 :])
         ) / augmented[int_row, int_row]
     return arr_x
 
@@ -511,16 +523,34 @@ def _back_substitute(augmented: NDArray[np.float64]) -> NDArray[np.float64]:
 def _solve_linear(matrix: NDArray[np.float64], *, rhs: NDArray[np.float64]) -> NDArray[np.float64]:
     """Solve ``matrix @ x = rhs`` by Gaussian elimination with partial pivoting, O(n^3).
 
-    ponytail: replace with ``puremaths.linear_algebra`` once #17 lands.
+    Switch to ``puremaths.linear_algebra`` once #17 lands.
     """
     augmented = np.column_stack((matrix, rhs)).astype(np.float64)
+    float_floor = augmented.shape[0] * sys.float_info.epsilon * float(np.max(np.abs(matrix)))
     for int_col in range(augmented.shape[0]):
-        _eliminate_below(augmented, col=int_col)
+        _eliminate_below(augmented, col=int_col, floor=float_floor)
     return _back_substitute(augmented)
 
 
 @type_checker
-def _forward_jacobian(
+def _require_shape(array: NDArray[np.float64], *, shape: tuple[int, ...], name: str) -> None:
+    """Raise ``ValueError`` when ``array`` does not have the expected shape."""
+    if array.shape != shape:
+        raise ValueError(f"{name} must have shape {shape}, got {array.shape}")
+
+
+@type_checker
+def _checked_jacobian(
+    jac: Callable[[NDArray[np.float64]], ArrayLike], *, x: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    """Evaluate an analytic Jacobian and check it is ``n x n``."""
+    arr_jac = as_float_array(jac(x))
+    _require_shape(arr_jac, shape=(x.size, x.size), name="jac(x)")
+    return arr_jac
+
+
+@type_checker
+def _central_jacobian(
     func: Callable[[NDArray[np.float64]], NDArray[np.float64]], *, x: NDArray[np.float64]
 ) -> NDArray[np.float64]:
     """Central finite-difference Jacobian, one column per variable."""
@@ -540,8 +570,8 @@ def _make_jacobian(
 ) -> Callable[[NDArray[np.float64]], NDArray[np.float64]]:
     """Wrap the analytic Jacobian, or build a finite-difference one when none is given."""
     if jac is None:
-        return lambda x: _forward_jacobian(func, x=x)
-    return lambda x: as_float_array(jac(x))
+        return lambda x: _central_jacobian(func, x=x)
+    return lambda x: _checked_jacobian(jac, x=x)
 
 
 @type_checker
@@ -592,7 +622,8 @@ def newton_system(
     Raises
     ------
     ValueError
-        If the Jacobian is singular, or the options are invalid.
+        If the Jacobian is singular, ``x0``, ``func(x)`` or ``jac(x)`` has the wrong shape,
+        or the options are invalid.
 
     Notes
     -----
@@ -607,13 +638,18 @@ def newton_system(
     _check_options(tol=tol, max_iter=max_iter)
 
     def vector_func(x: NDArray[np.float64]) -> NDArray[np.float64]:
-        return as_float_array(func(x))
+        arr_f = as_float_array(func(x))
+        _require_shape(arr_f, shape=x.shape, name="func(x)")
+        return arr_f
 
     jacobian = _make_jacobian(vector_func, jac=jac)
     arr_x0 = as_float_array(x0)
+    _require_shape(arr_x0, shape=(arr_x0.size,), name="x0")
     state, int_iter, bool_ok = _drive(
         lambda s: _vector_step(vector_func, jacobian=jacobian, state=s),
-        converged=lambda s: s.step <= tol or not np.any(s.fx),
+        converged=lambda s: (
+            s.step <= _slack(tol, x=float(np.max(np.abs(s.x)))) or not np.any(s.fx)
+        ),
         state=_Vector(arr_x0, vector_func(arr_x0), math.inf),
         max_iter=max_iter,
     )

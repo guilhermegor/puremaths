@@ -125,7 +125,7 @@ def test_bisection_root_stays_inside_bracket() -> None:
 
 
 def test_bisection_halves_the_bracket() -> None:
-    """Ten halvings of a unit bracket leave a half-width below 1/1024."""
+    """Nine halvings of a unit bracket leave a half-width of exactly 1/1024."""
     assert bisection(_square_gap, low=1.0, high=2.0, tol=1.0 / 1024).iterations == 9
 
 
@@ -223,3 +223,76 @@ def test_newton_system_singular_jacobian_raises() -> None:
     """Parallel rows make the Jacobian singular."""
     with pytest.raises(ValueError, match="singular"):
         newton_system(_flat_system, x0=[0.0, 0.0])
+
+
+def _large_root_gap(x: float) -> float:
+    """``x**2 - 2e12``, whose positive root is about 1414213.56."""
+    return x * x - 2e12
+
+
+def _near_singular_pair(v: np.ndarray) -> np.ndarray:
+    return np.array([0.7 * v[0] + 0.1 * v[1] - 1.0, 2.1 * v[0] + 0.3 * v[1] - 2.0])
+
+
+def _near_singular_jacobian(v: np.ndarray) -> np.ndarray:
+    return np.array([[0.7, 0.1], [2.1, 0.3]])
+
+
+def _wrong_length_map(v: np.ndarray) -> np.ndarray:
+    return np.array([v[0], v[1], 1.0])
+
+
+def _wrong_shape_jacobian(v: np.ndarray) -> np.ndarray:
+    return np.array([[1.0, 0.0, 0.0]])
+
+
+def _exp_gap(x: float) -> float:
+    return np.exp(x) - 2
+
+
+@pytest.mark.parametrize("solver", LIST_SOLVERS)
+def test_scalar_solvers_converge_on_large_root(solver: Callable) -> None:
+    """A root near 1.4e6 converges: the tolerance has a relative term past one ulp."""
+    assert solver(_large_root_gap, low=1e6, high=2e6).converged is True
+
+
+@pytest.mark.parametrize("solver", LIST_SOLVERS)
+def test_scalar_solvers_accept_numpy_valued_function(solver: Callable) -> None:
+    """A function returning ``np.float64`` works, giving ln 2."""
+    assert solver(_exp_gap, low=0.0, high=1.0).root == pytest.approx(0.6931471805599453, abs=1e-9)
+
+
+@pytest.mark.parametrize("solver", [bisection, brent])
+def test_bracketing_solvers_accept_integer_bounds(solver: Callable) -> None:
+    """Integer bounds are widened to float."""
+    assert solver(_square_gap, low=0, high=2).root == pytest.approx(2**0.5, abs=1e-9)
+
+
+def test_newton_system_near_singular_jacobian_raises() -> None:
+    """Rows in the ratio 3 (not a power of two) leave a rounding residue, still singular."""
+    with pytest.raises(ValueError, match="singular"):
+        newton_system(_near_singular_pair, x0=[0.0, 0.0], jac=_near_singular_jacobian)
+
+
+def test_newton_system_wrong_function_length_raises() -> None:
+    """A map from 2 unknowns to 3 values is not square."""
+    with pytest.raises(ValueError, match="shape"):
+        newton_system(_wrong_length_map, x0=[0.0, 0.0])
+
+
+def test_newton_system_wrong_jacobian_shape_raises() -> None:
+    """A 1 x 3 Jacobian for 2 unknowns is rejected up front."""
+    with pytest.raises(ValueError, match="shape"):
+        newton_system(_swapped_linear, x0=[0.0, 0.0], jac=_wrong_shape_jacobian)
+
+
+def test_newton_system_scalar_start_raises() -> None:
+    """A scalar start is not a vector."""
+    with pytest.raises(ValueError, match="shape"):
+        newton_system(_swapped_linear, x0=1.0)
+
+
+def test_nan_tolerance_raises() -> None:
+    """NaN is not a positive tolerance."""
+    with pytest.raises(ValueError, match="tol"):
+        bisection(_square_gap, low=1.0, high=2.0, tol=float("nan"))

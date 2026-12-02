@@ -1,4 +1,4 @@
-"""Yield to maturity of a 7% four-year bond priced at 950, solved four ways."""
+"""Yield of a 7% four-year bond priced at 950 (four solvers), and a 2-D system."""
 
 from puremaths.numerical.root_finding import (
     bisection,

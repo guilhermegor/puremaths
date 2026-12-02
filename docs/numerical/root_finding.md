@@ -20,7 +20,7 @@ theorem).
 - **Multivariate Newton** solves $J(\mathbf{x}_n)\,\Delta\mathbf{x} = -\mathbf{F}(\mathbf{x}_n)$ and
   sets $\mathbf{x}_{n+1} = \mathbf{x}_n + \Delta\mathbf{x}$.
 
-The reference case is the Costa-Neto style bond equation
+The reference case is the GFP bond equation
 $950 = \frac{70}{1+r} + \frac{70}{(1+r)^2} + \frac{70}{(1+r)^3} + \frac{1070}{(1+r)^4}$,
 whose root is $r \approx 8.5274\%$.
 
