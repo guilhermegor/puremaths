@@ -1,23 +1,65 @@
 # Root finding
 
-_This page is written with #13._
+Solvers for $f(x) = 0$ and for square systems $\mathbf{F}(\mathbf{x}) = \mathbf{0}$, written by
+hand to replace `scipy.optimize.newton`, `brentq` and `fsolve`. They sit in the `numerical`
+layer and feed implied volatility and yield-to-maturity routines.
 
 ## Theory
 
-_Written with #13._
+A root of a continuous $f$ is bracketed by $[a, b]$ when $f(a)\,f(b) < 0$ (intermediate value
+theorem).
+
+- **Bisection** halves the bracket: $m = (a+b)/2$, keeping the half with the sign change. The
+  error halves each step (linear convergence).
+- **Newton-Raphson** follows the tangent: $x_{n+1} = x_n - f(x_n)/f'(x_n)$. Near a simple root
+  the error is squared each step (quadratic convergence).
+- **Secant** replaces $f'$ by the chord slope through the last two iterates, with order
+  $(1+\sqrt5)/2 \approx 1.618$.
+- **Brent** (Brent, 1973) mixes inverse quadratic interpolation, the secant step and a bisection
+  fallback: it keeps the bracket guarantee and is usually superlinear.
+- **Multivariate Newton** solves $J(\mathbf{x}_n)\,\Delta\mathbf{x} = -\mathbf{F}(\mathbf{x}_n)$ and
+  sets $\mathbf{x}_{n+1} = \mathbf{x}_n + \Delta\mathbf{x}$.
+
+The reference case is the GFP bond equation
+$950 = \frac{70}{1+r} + \frac{70}{(1+r)^2} + \frac{70}{(1+r)^3} + \frac{1070}{(1+r)^4}$,
+whose root is $r \approx 8.5274\%$.
 
 ## From formula to code
 
-_Written with #13._
+- Each solver is a step function driven by one loop (`_drive`), so stopping and the iteration
+  count are identical across methods. Cost per iteration is one evaluation of $f$ (Newton adds
+  one of $f'$, or two more of $f$ for the finite difference), O(1) memory.
+- Bisection stops when the half-width is at most `tol`; Newton and secant when the step is; Brent
+  when the bracket width is. An exact zero stops any of them at once.
+- Bracketing solvers raise `ValueError` when $f(a)$ and $f(b)$ share a strict sign. An end that is
+  exactly a root is accepted. Newton raises on a zero derivative; secant on a flat chord.
+- Running out of `max_iter` does not raise: `converged` is `False` and the last iterate is returned.
+- The finite-difference derivative is central with step $6\cdot10^{-6}\max(1,|x|)$, close to the
+  optimal $\varepsilon^{1/3}$ for double precision.
+- `newton_system` solves the linear system by Gaussian elimination with partial pivoting
+  (O(n^3)), written inside this module until `linear_algebra` offers a solver.
 
 ## Usage
 
-_Written with #13._
+```python
+--8<-- "docs/examples/numerical/root_finding.py"
+```
 
 ## Use cases
 
-_Written with #13._
+Implied volatility, yield to maturity and internal rate of return are all roots of a pricing
+function that has no closed-form inverse.
+
+### When to use which
+
+| Situation | Use | Why |
+|---|---|---|
+| A sign-changing bracket is known, default choice | `brent` | Guaranteed and fast |
+| Need a hard guarantee and simple behaviour | `bisection` | Never leaves the bracket |
+| Cheap analytic derivative, good start | `newton_raphson` | Quadratic convergence |
+| No derivative, no bracket | `secant` | Superlinear, one evaluation per step |
+| Several unknowns | `newton_system` | Replaces `fsolve` |
 
 ## API reference
 
-_Written with #13._
+::: puremaths.numerical.root_finding
