@@ -300,10 +300,10 @@ def test_cubic_spline_outside_range_raises_by_default() -> None:
 
 
 def test_cubic_spline_extrapolate_continues_the_last_cubic() -> None:
-    """Beyond x = 2 the last cubic keeps going; for the tent S(3) = -1."""
+    """At x = 2.5 the end cubic gives -0.6875, where the last chord would give -0.5."""
     assert cubic_spline(
-        LIST_X_TENT, arr_y=LIST_Y_TENT, arr_x_new=3.0, str_extrapolation="extrapolate"
-    ) == pytest.approx(-1.0)
+        LIST_X_TENT, arr_y=LIST_Y_TENT, arr_x_new=2.5, str_extrapolation="extrapolate"
+    ) == pytest.approx(-0.6875)
 
 
 def test_cubic_spline_unknown_boundary_raises() -> None:
@@ -464,3 +464,118 @@ def test_lagrange_interpolation_inf_ordinate_raises() -> None:
     """An infinite ordinate is rejected."""
     with pytest.raises(ValueError, match="finite"):
         lagrange_interpolation([0.0, 1.0], arr_y=[0.0, float("inf")], arr_x_new=0.5)
+
+
+def test_linear_interpolation_complex_query_raises() -> None:
+    """A complex query is rejected instead of silently losing its imaginary part."""
+    with pytest.raises(ValueError, match="complex"):
+        linear_interpolation(
+            LIST_X_KINK, arr_y=LIST_Y_KINK, arr_x_new=np.array([complex(0.5, float("inf"))])
+        )
+
+
+def test_linear_interpolation_huge_interval_weight_does_not_overflow() -> None:
+    """The midpoint of [-1e308, 1e308] is 0.5 even though the width overflows."""
+    arr_out = linear_interpolation([-1e308, 1e308], arr_y=[0.0, 1.0], arr_x_new=0.0)
+    assert arr_out == pytest.approx(0.5)
+
+
+def test_linear_interpolation_final_knot_returns_stored_ordinate() -> None:
+    """At the last knot the stored ordinate comes back exactly, not a rounded chord."""
+    assert linear_interpolation([0.0, 1.0], arr_y=[1.0, 1e-17], arr_x_new=1.0) == 1e-17
+
+
+def test_nearest_interpolation_picks_upper_knot_when_distances_round_equal() -> None:
+    """Query 1 is closer to 1e16 than to -1e16 although both distances round to 1e16."""
+    assert nearest_interpolation([-1e16, 1e16], arr_y=[0.0, 1.0], arr_x_new=1.0) == 1.0
+
+
+def test_nearest_interpolation_tie_goes_to_lower_knot_on_opposite_sign_interval() -> None:
+    """Query 0 is the exact midpoint of [-1e16, 1e16], so the lower knot wins."""
+    assert nearest_interpolation([-1e16, 1e16], arr_y=[0.0, 1.0], arr_x_new=0.0) == 0.0
+
+
+@pytest.mark.parametrize(
+    "fn_method",
+    [linear_interpolation, nearest_interpolation, lagrange_interpolation, newton_interpolation],
+)
+def test_scalar_query_returns_a_zero_dimensional_array(
+    *, fn_method: Callable[..., object]
+) -> None:
+    """A scalar query yields a 0-D ndarray, as the signature promises.
+
+    Parameters
+    ----------
+    fn_method : Callable[..., object]
+        An interpolation function.
+    """
+    assert isinstance(fn_method([0.0, 1.0, 2.0], arr_y=[0.0, 1.0, 0.0], arr_x_new=0.5), np.ndarray)
+
+
+def test_cubic_spline_scalar_query_returns_a_zero_dimensional_array() -> None:
+    """A scalar query yields a 0-D ndarray."""
+    assert isinstance(cubic_spline(LIST_X_TENT, arr_y=LIST_Y_TENT, arr_x_new=0.5), np.ndarray)
+
+
+def test_lagrange_interpolation_tiny_knots_do_not_underflow() -> None:
+    """The middle basis at a knot is 1 even when the products would underflow."""
+    arr_out = lagrange_interpolation([-1e-200, 0.0, 1e-200], arr_y=[0.0, 1.0, 0.0], arr_x_new=0.0)
+    assert arr_out == pytest.approx(1.0)
+
+
+def test_newton_interpolation_huge_ordinates_do_not_overflow() -> None:
+    """The slope 1e308 is representable, so the midpoint value is 0, not infinity."""
+    arr_out = newton_interpolation([0.0, 2.0], arr_y=[-1e308, 1e308], arr_x_new=1.0)
+    assert arr_out == pytest.approx(0.0)
+
+
+class _ShiftingKnots:
+    """Array-like whose conversion returns a different grid on every call."""
+
+    int_calls = 0
+
+    def __array__(  # noqa: PLR0917, PLW3201
+        self, dtype: object = None, copy: object = None
+    ) -> np.ndarray:
+        type(self).int_calls += 1
+        return np.array([0.0, 1.0]) + (type(self).int_calls - 1)
+
+
+def test_newton_interpolation_converts_knots_once() -> None:
+    """Coefficients and evaluator share one knot grid, so linear data stays exact."""
+    _ShiftingKnots.int_calls = 0
+    arr_out = newton_interpolation(_ShiftingKnots(), arr_y=[0.0, 1.0], arr_x_new=0.5)
+    assert arr_out == pytest.approx(0.5)
+
+
+def test_cubic_spline_huge_interval_zero_moments_do_not_give_nan() -> None:
+    """Two natural knots 1e155 apart give the chord 0.5, not NaN from width squared."""
+    arr_out = cubic_spline([0.0, 1e155], arr_y=[0.0, 1.0], arr_x_new=5e154)
+    assert arr_out == pytest.approx(0.5)
+
+
+@pytest.mark.parametrize("str_side", ["float_slope_start", "float_slope_end"])
+def test_cubic_spline_clamped_non_finite_slope_raises(*, str_side: str) -> None:
+    """A NaN end slope is rejected for the clamped boundary.
+
+    Parameters
+    ----------
+    str_side : str
+        Name of the slope argument set to NaN.
+    """
+    with pytest.raises(ValueError, match="finite"):
+        cubic_spline(
+            [0.0, 1.0],
+            arr_y=[0.0, 1.0],
+            arr_x_new=0.5,
+            str_boundary="clamped",
+            **{str_side: float("nan")},
+        )
+
+
+def test_cubic_spline_natural_ignores_slope_arguments() -> None:
+    """The slope arguments are unused for the natural boundary, even when NaN."""
+    arr_out = cubic_spline(
+        [0.0, 1.0], arr_y=[0.0, 1.0], arr_x_new=0.5, float_slope_start=float("nan")
+    )
+    assert arr_out == pytest.approx(0.5)

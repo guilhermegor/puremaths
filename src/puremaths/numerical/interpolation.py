@@ -39,6 +39,10 @@ def _require(*, bool_ok: bool, str_message: str) -> None:
 @type_checker
 def _as_finite_array(arr_input: ArrayLike, *, str_name: str) -> NDArray[np.float64]:
     """Return ``arr_input`` as floats, failing on NaN or infinity (no silent propagation)."""
+    _require(
+        bool_ok=not np.iscomplexobj(arr_input),
+        str_message=f"{str_name} must be real, not complex",
+    )
     arr_f = as_float_array(arr_input)
     _require(bool_ok=bool(np.all(np.isfinite(arr_f))), str_message=f"{str_name} must be finite")
     return arr_f
@@ -84,7 +88,7 @@ def _validate_sorted_knots(
     """Validate the knots and require strictly increasing abscissae."""
     arr_x_f, arr_y_f = _validate_knots(arr_x, arr_y=arr_y)
     _require(
-        bool_ok=not np.any(np.diff(arr_x_f) <= 0.0),
+        bool_ok=not np.any(arr_x_f[1:] <= arr_x_f[:-1]),
         str_message="arr_x must be strictly increasing",
     )
     return arr_x_f, arr_y_f
@@ -158,7 +162,7 @@ def linear_interpolation(
 ) -> NDArray[np.float64]:
     """Interpolate piecewise linearly between consecutive knots.
 
-    Cost is O(m log n) for m query points over n knots.
+    Cost is O(n) to validate the knots plus O(m log n) to look up m query points over n knots.
 
     Parameters
     ----------
@@ -185,8 +189,10 @@ def linear_interpolation(
     arr_x_f, arr_y_f = _validate_sorted_knots(arr_x, arr_y=arr_y)
     arr_q = _apply_extrapolation(arr_x_f, arr_x_new=arr_x_new, str_extrapolation=str_extrapolation)
     arr_i = _segment_index(arr_x_f, arr_q=arr_q)
-    arr_t = (arr_q - arr_x_f[arr_i]) / (arr_x_f[arr_i + 1] - arr_x_f[arr_i])
-    return arr_y_f[arr_i] + arr_t * (arr_y_f[arr_i + 1] - arr_y_f[arr_i])
+    arr_t = (arr_q * 0.5 - arr_x_f[arr_i] * 0.5) / (
+        arr_x_f[arr_i + 1] * 0.5 - arr_x_f[arr_i] * 0.5
+    )
+    return np.asarray(arr_y_f[arr_i] * (1.0 - arr_t) + arr_y_f[arr_i + 1] * arr_t)
 
 
 @type_checker
@@ -224,8 +230,8 @@ def nearest_interpolation(
     arr_x_f, arr_y_f = _validate_sorted_knots(arr_x, arr_y=arr_y)
     arr_q = _apply_extrapolation(arr_x_f, arr_x_new=arr_x_new, str_extrapolation=str_extrapolation)
     arr_i = _segment_index(arr_x_f, arr_q=arr_q)
-    arr_upper = (arr_q - arr_x_f[arr_i]) > (arr_x_f[arr_i + 1] - arr_q)
-    return arr_y_f[arr_i + arr_upper.astype(int)]
+    arr_upper = arr_q > arr_x_f[arr_i] * 0.5 + arr_x_f[arr_i + 1] * 0.5
+    return np.asarray(arr_y_f[arr_i + arr_upper.astype(int)])
 
 
 @type_checker
@@ -269,9 +275,10 @@ def lagrange_interpolation(
     arr_diff = arr_q.reshape(-1, 1) - arr_x_f.reshape(1, -1)
     arr_total = np.zeros(arr_q.size)
     for int_j in range(arr_x_f.size):
-        arr_basis = np.prod(np.delete(arr_diff, int_j, axis=1), axis=1)
-        float_denominator = np.prod(arr_x_f[int_j] - np.delete(arr_x_f, int_j))
-        arr_total += arr_y_f[int_j] * arr_basis / float_denominator
+        arr_ratio = np.delete(arr_diff, int_j, axis=1) / (
+            arr_x_f[int_j] - np.delete(arr_x_f, int_j)
+        )
+        arr_total += arr_y_f[int_j] * np.prod(arr_ratio, axis=1)
     return arr_total.reshape(arr_q.shape)
 
 
@@ -306,8 +313,8 @@ def newton_divided_differences(arr_x: ArrayLike, *, arr_y: ArrayLike) -> NDArray
     arr_x_f, arr_y_f = _validate_distinct_knots(arr_x, arr_y=arr_y)
     arr_coef = arr_y_f.copy()
     for int_j in range(1, arr_x_f.size):
-        arr_coef[int_j:] = (arr_coef[int_j:] - arr_coef[int_j - 1 : -1]) / (
-            arr_x_f[int_j:] - arr_x_f[:-int_j]
+        arr_coef[int_j:] = (arr_coef[int_j:] * 0.5 - arr_coef[int_j - 1 : -1] * 0.5) / (
+            arr_x_f[int_j:] * 0.5 - arr_x_f[:-int_j] * 0.5
         )
     return arr_coef
 
@@ -345,13 +352,13 @@ def newton_interpolation(
     .. [1] BURDEN, R. L.; FAIRES, J. D. *Numerical Analysis*. 9th ed. Boston: Brooks/Cole,
        2011. ISBN 978-0-538-73351-9. Chap. 3, Sec. 3.3 (divided differences).
     """
-    arr_coef = newton_divided_differences(arr_x, arr_y=arr_y)
     arr_x_f = as_float_array(arr_x)
+    arr_coef = newton_divided_differences(arr_x_f, arr_y=arr_y)
     arr_q = _as_finite_array(arr_x_new, str_name="arr_x_new")
     arr_value = np.full(arr_q.shape, arr_coef[-1])
     for int_k in range(arr_x_f.size - _MIN_KNOTS, -1, -1):
         arr_value = arr_value * (arr_q - arr_x_f[int_k]) + arr_coef[int_k]
-    return arr_value
+    return np.asarray(arr_value)
 
 
 @type_checker
@@ -504,7 +511,7 @@ def _spline_value(
     """Evaluate S(x) on each query's interval."""
     arr_i, arr_h, arr_a, arr_b = _spline_terms(arr_x, arr_q=arr_q)
     arr_cubic = (arr_a**3 - arr_a) * arr_m[arr_i] + (arr_b**3 - arr_b) * arr_m[arr_i + 1]
-    return arr_a * arr_y[arr_i] + arr_b * arr_y[arr_i + 1] + arr_cubic * arr_h**2 / 6.0
+    return arr_a * arr_y[arr_i] + arr_b * arr_y[arr_i + 1] + arr_cubic * arr_h * arr_h / 6.0
 
 
 @type_checker
@@ -608,10 +615,16 @@ def cubic_spline(
         str_message="clamp holds the end value, so its derivative is undefined; use 'extrapolate'",
     )
     arr_q = _apply_extrapolation(arr_x_f, arr_x_new=arr_x_new, str_extrapolation=str_extrapolation)
+    _require(
+        bool_ok=str_boundary != "clamped"
+        or bool(np.isfinite([float_slope_start, float_slope_end]).all()),
+        str_message="clamped end slopes must be finite",
+    )
     arr_m = _spline_second_derivatives(
         arr_x_f,
         arr_y=arr_y_f,
         str_boundary=str_boundary,
         tuple_end_slopes=(float_slope_start, float_slope_end),
     )
-    return _SPLINE_DERIVATIVE[int_derivative](arr_x_f, arr_y=arr_y_f, arr_m=arr_m, arr_q=arr_q)
+    fn_evaluate = _SPLINE_DERIVATIVE[int_derivative]
+    return np.asarray(fn_evaluate(arr_x_f, arr_y=arr_y_f, arr_m=arr_m, arr_q=arr_q))

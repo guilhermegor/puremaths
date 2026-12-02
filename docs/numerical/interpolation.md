@@ -33,7 +33,7 @@ Source: Burden & Faires, *Numerical Analysis*, sections 3.1 to 3.5.
 ## From formula to code
 
 - **Runge phenomenon.** A high-degree polynomial through equispaced knots can oscillate wildly near the ends ($1/(1+25x^2)$ on $[-1, 1]$ is the classic case); the error grows with $n$. Keep the degree low, use Chebyshev knots, or use the spline.
-- **Complexity.** Linear and nearest: $O(m \log n)$ for $m$ queries (binary search for the interval). Lagrange: $O(mn^2)$. Newton: $O(n^2)$ once for the coefficients, then $O(n)$ per query by nested multiplication, all within one call: nothing is cached between calls, so batch the queries. Spline: $O(n)$ to build (the Thomas algorithm, no pivoting, stable because the system is strictly diagonally dominant) and $O(m \log n)$ to evaluate.
+- **Complexity.** Linear and nearest: $O(n)$ to validate the knots, then $O(m \log n)$ for $m$ queries (binary search for the interval), so $O(n + m \log n)$ in total. Lagrange: $O(mn^2)$. Newton: $O(n^2)$ once for the coefficients, then $O(n)$ per query by nested multiplication, all within one call: nothing is cached between calls, so batch the queries. Spline: $O(n)$ to build (the Thomas algorithm, no pivoting, stable because the system is strictly diagonally dominant) and $O(m \log n)$ to evaluate.
 - **Extrapolation is explicit.** `linear_interpolation`, `nearest_interpolation` and `cubic_spline` take `str_extrapolation`: `"raise"` (default), `"clamp"` or `"extrapolate"` (continue the end segment or end cubic); `"clamp"` is values only and the spline rejects it with a derivative. Nothing is extended silently. The polynomial forms accept any query, but extrapolating a polynomial is unreliable.
 - **Signatures.** Only the abscissae are positional; everything else is keyword-only (`arr_y=`, `arr_x_new=`), per the repo's `max-positional-args = 1`.
 - **Validation.** Knots and queries must be finite. Spline, linear and nearest need strictly increasing abscissae; Lagrange and Newton need distinct ones in any order.
@@ -55,8 +55,8 @@ Source: Burden & Faires, *Numerical Analysis*, sections 3.1 to 3.5.
 
 | Situation | Use | Why |
 |---|---|---|
-| Noisy data, need monotone, no overshoot | `linear_interpolation` | Never leaves the range of neighbouring ordinates |
-| Categorical or step data | `nearest_interpolation` | Returns an observed value |
+| Need no overshoot between knots | `linear_interpolation` | Each value stays within the range of its two neighbouring ordinates; the whole curve is monotone only when the ordinates already are |
+| Numeric step data | `nearest_interpolation` | Returns an observed ordinate; ordinates must be numeric, so encode labels first and decode the result |
 | Few nodes, low degree, exact polynomial wanted | `lagrange_interpolation` | Closed form, no setup |
 | Many queries in one call | `newton_interpolation` | One $O(n^2)$ coefficient pass per call, then $O(n)$ per query, against $O(n^2)$ per query for Lagrange |
 | Many nodes, smooth curve | `cubic_spline` | $C^2$, no Runge oscillation, $O(n)$ build |
