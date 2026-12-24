@@ -296,3 +296,30 @@ def test_elementary_operations_raise_on_overflow(*, fn_call: object) -> None:
     """
     with pytest.raises(OverflowError):
         fn_call()
+
+
+def test_solve_small_pivot_with_huge_constant_is_representable() -> None:
+    """The answer (0, 1e14) is in range even though b / scaled pivot is not."""
+    with np.errstate(all="raise"):
+        arr_x = solve([[1e308, 0.0], [0.0, 1e294]], arr_constants=[0.0, 1e308])
+    np.testing.assert_allclose(arr_x, [0.0, 1e14], rtol=1e-12)
+
+
+@pytest.mark.parametrize(
+    ("fn_call", "float_expected"),
+    [
+        (lambda: add(2.0, arr_right=3.0), 5.0),
+        (lambda: scalar_multiply(2.0, float_scalar=3.0), 6.0),
+    ],
+)
+def test_scalar_inputs_give_a_scalar_array(*, fn_call: object, float_expected: float) -> None:
+    """Scalars do not fail inside a private helper.
+
+    Parameters
+    ----------
+    fn_call : object
+        The call with scalar inputs.
+    float_expected : float
+        Its value.
+    """
+    assert fn_call() == np.asarray(float_expected)

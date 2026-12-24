@@ -163,6 +163,39 @@ def _back_substitute(
 
 
 @type_checker
+def _substitute(
+    arr_lu: NDArray[np.float64],
+    *,
+    arr_rhs: NDArray[np.float64],
+    int_scale_a: int,
+    int_scale_b: int,
+) -> NDArray[np.float64]:
+    """Solve from the factors of ``A * 2**-int_scale_a``, with ``b`` scaled by ``int_scale_b``."""
+    with np.errstate(over="ignore", invalid="ignore"):
+        arr_scaled = np.ldexp(arr_rhs, -int_scale_b)
+        arr_y = _back_substitute(arr_lu, arr_rhs=_forward_substitute(arr_lu, arr_rhs=arr_scaled))
+        return np.ldexp(arr_y, int_scale_b - int_scale_a)
+
+
+@type_checker
+def _substitute_in_range(
+    arr_lu: NDArray[np.float64], *, arr_rhs: NDArray[np.float64], int_scale_a: int
+) -> NDArray[np.float64]:
+    """Substitute keeping tiny constants; redo overflowed entries with ``b`` normalised."""
+    int_scale_b = _safe_exponent(arr_rhs, int_growth=arr_lu.shape[0])
+    arr_x = _substitute(arr_lu, arr_rhs=arr_rhs, int_scale_a=int_scale_a, int_scale_b=int_scale_b)
+    if np.all(np.isfinite(arr_x)):
+        return arr_x
+    arr_retry = _substitute(
+        arr_lu,
+        arr_rhs=arr_rhs,
+        int_scale_a=int_scale_a,
+        int_scale_b=_binary_exponent(arr_rhs),
+    )
+    return np.where(np.isfinite(arr_x), arr_x, arr_retry)
+
+
+@type_checker
 def _conformable(arr_left: NDArray[np.float64], *, arr_right: NDArray[np.float64]) -> None:
     """Raise unless the inner dimensions of a matrix product agree."""
     if arr_left.shape[1] != arr_right.shape[0]:
@@ -286,7 +319,7 @@ def add(arr_left: ArrayLike, *, arr_right: ArrayLike) -> NDArray[np.float64]:
     if arr_a.shape != arr_b.shape:
         raise ValueError(f"shapes differ: {arr_a.shape} and {arr_b.shape}")
     with np.errstate(over="ignore"):
-        arr_out = arr_a + arr_b
+        arr_out = np.asarray(arr_a + arr_b)
     _require_in_range(arr_out, str_name="sum")
     return arr_out
 
@@ -315,7 +348,7 @@ def scalar_multiply(arr_input: ArrayLike, *, float_scalar: float) -> NDArray[np.
         If the product exceeds the float64 range.
     """
     with np.errstate(over="ignore"):
-        arr_out = _finite(arr_input) * _finite(float_scalar)
+        arr_out = np.asarray(_finite(arr_input) * _finite(float_scalar))
     _require_in_range(arr_out, str_name="scalar product")
     return arr_out
 
@@ -472,6 +505,10 @@ def determinant(arr_matrix: ArrayLike) -> float:
     Product of the LU pivots, as in [1]_. The pivot product is kept as mantissa and
     exponent, and a matrix near either float64 limit is scaled by a power of two first.
 
+    An elimination multiplier below the float64 range underflows to zero, so entries some
+    ``1e308`` apart can give a wrong result: ``[[1e300, 1e300], [1e-300, 0]]`` returns 0
+    instead of -1.
+
     References
     ----------
     .. [1] GOLUB, G. H.; VAN LOAN, C. F. *Matrix Computations*. 4th ed.
@@ -521,6 +558,12 @@ def solve(arr_coefficients: ArrayLike, *, arr_constants: ArrayLike) -> NDArray[n
     LU with partial pivoting, as in [1]_. ``A``, and ``b`` when near a float64 limit, are
     first scaled by powers of two, so the factors cannot overflow.
 
+    The singularity test is relative to the largest entry of ``A``, so a solvable but badly
+    scaled system such as ``diag(1e20, 1)`` is rejected. Divide each equation (row of ``A``
+    and of ``b``) by its largest magnitude first. The test can also miss a nearly singular
+    matrix whose pivots are all large. An elimination multiplier below the float64 range
+    underflows to zero, which loses that row operation.
+
     References
     ----------
     .. [1] GOLUB, G. H.; VAN LOAN, C. F. *Matrix Computations*. 4th ed.
@@ -529,15 +572,12 @@ def solve(arr_coefficients: ArrayLike, *, arr_constants: ArrayLike) -> NDArray[n
     arr_a = _square(arr_coefficients)
     arr_b = _constants(arr_a, arr_input=arr_constants)
     int_scale_a = _binary_exponent(arr_a)
-    int_scale_b = _safe_exponent(arr_b, int_growth=arr_a.shape[0])
     arr_scaled = np.ldexp(arr_a, -int_scale_a)
     arr_lu, arr_perm, _ = _lu_decompose(arr_scaled)
     if np.min(np.abs(np.diag(arr_lu))) <= _tolerance(arr_scaled):
         raise ValueError("matrix is singular to working precision")
-    arr_rhs = np.ldexp(arr_b.reshape(arr_b.shape[0], -1)[arr_perm], -int_scale_b)
-    arr_y = _back_substitute(arr_lu, arr_rhs=_forward_substitute(arr_lu, arr_rhs=arr_rhs))
-    with np.errstate(over="ignore"):
-        arr_x = np.ldexp(arr_y, int_scale_b - int_scale_a)
+    arr_rhs = arr_b.reshape(arr_b.shape[0], -1)[arr_perm]
+    arr_x = _substitute_in_range(arr_lu, arr_rhs=arr_rhs, int_scale_a=int_scale_a)
     _require_in_range(arr_x, str_name="solution")
     return arr_x.reshape(arr_b.shape)
 
@@ -601,6 +641,11 @@ def matrix_rank(arr_matrix: ArrayLike, *, float_tolerance: float | None = None) 
     Notes
     -----
     Gaussian elimination with pivoting, as in [1]_.
+
+    Counting pivots is not a reliable test of near singularity: a unit upper triangular
+    matrix with -1 above the diagonal has all pivots 1 at any size, yet at 60 by 60 it is
+    singular to working precision. An elimination multiplier below the float64 range also
+    underflows to zero, which can lower the count.
 
     References
     ----------
