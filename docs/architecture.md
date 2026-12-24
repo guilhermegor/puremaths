@@ -20,9 +20,10 @@ below it. `_internal` is support code that every row may import.
 | 4 | `statistics.descriptive` | means, dispersion, quantiles, moments, covariance |
 | 5 | `metrics` | scores of a fit, model selection |
 | 6 | `regression` | models with `fit` and `predict` |
-| 7 | `statistics.inference`, `statistics.estimation` | hypothesis tests; parameter estimation |
+| 7 | `statistics.estimation` | parameter estimation |
+| 8 | `statistics.inference` | hypothesis tests |
 
-**Proposed:** rows 4 to 7. Today's graph is `linear_algebra` → `special`, `numerical` →
+**Proposed:** rows 4 to 8. Today's graph is `linear_algebra` → `special`, `numerical` →
 `probability` → `statistics`, with `metrics` and `regression` still to be placed. With `statistics`
 as one layer below `regression`, the regression diagnostics
 ([#38](https://github.com/guilhermegor/puremaths/issues/38)) and the stationarity tests
@@ -43,7 +44,7 @@ they are built on. Splitting `statistics` across two rows fixes that without mov
 | `statistics.descriptive` | module functions | no state |
 | `statistics.inference` | functions returning one result type | tests of one question replace each other |
 | `statistics.estimation` | functions taking a `Distribution` | `probability` never depends on optimisation |
-| `metrics` | functions; model selection takes a `fit`/`predict` Protocol | any model plugs in without inheritance |
+| `metrics` | functions; model selection takes a `fit`/`predict` Protocol | a model with `fit(array_x, *, array_y)` and `predict(array_x)` plugs in without inheritance |
 | `regression` | classes with `fit` and `predict` | a fitted model holds coefficients |
 
 **Special functions are not distributions.** Gamma and beta in `special` are the functions that
@@ -73,20 +74,28 @@ a significance level, which is never stored in the result.
 - **Critical values only.** Anderson–Darling and KPSS publish tables. Where no published formula
   gives a p-value, `float_p_value` is `None` and `dict_critical_values` maps level to value, so a
   comparison with `None` fails loudly. Do not clip a p-value to the edge of a table.
-- **Which roadmap tests lack a p-value** (**proposed** reading of
-  [#35](https://github.com/guilhermegor/puremaths/issues/35) to
-  [#39](https://github.com/guilhermegor/puremaths/issues/39)). Only KPSS has no p-value formula in
-  the sources checked: statsmodels
-  [interpolates](https://github.com/statsmodels/statsmodels/blob/v0.14.4/statsmodels/tsa/stattools.py)
-  its four-point table, so the value is bounded to 0.01–0.10. The others can compute one:
-  Anderson–Darling for normality with estimated parameters by the
-  [approximation in statsmodels](https://github.com/statsmodels/statsmodels/blob/v0.14.4/statsmodels/stats/_adnorm.py)
-  (other target distributions were not checked); Shapiro–Wilk by Royston's approximation, as in
-  [SciPy](https://github.com/scipy/scipy/blob/v1.16.0/scipy/stats/_morestats.py); augmented
-  Dickey–Fuller by MacKinnon's approximation (same statsmodels file as KPSS); Durbin–Watson by an
-  exact or a normal approximation, as in
-  [lmtest](https://github.com/cran/lmtest/blob/master/R/dwtest.R), which needs the design matrix.
-  The remaining tests in those issues refer their statistic to a known distribution.
+- **Which roadmap tests have a p-value**
+  ([#37](https://github.com/guilhermegor/puremaths/issues/37) to
+  [#39](https://github.com/guilhermegor/puremaths/issues/39); checked against reference
+  implementations, not the original papers). Of these, only KPSS has no formula there: its
+  [four-point table is interpolated](https://github.com/statsmodels/statsmodels/blob/v0.14.4/statsmodels/tsa/stattools.py), bounded to 0.01–0.10. The others can
+  compute one, with limits:
+  - Anderson–Darling: [approximation](https://github.com/statsmodels/statsmodels/blob/v0.14.4/statsmodels/stats/_adnorm.py) for a normal law with estimated
+    parameters; other laws not checked.
+  - Kolmogorov–Smirnov: [exact or asymptotic](https://github.com/scipy/scipy/blob/v1.16.0/scipy/stats/_stats_py.py) for a fully specified law. With
+    fitted parameters, [Lilliefors](https://github.com/statsmodels/statsmodels/blob/v0.14.4/statsmodels/stats/_lilliefors.py) covers normal (table or
+    approximation) and exponential (table), bounded to 0.001–0.99; other laws not checked.
+  - [Shapiro–Wilk](https://github.com/scipy/scipy/blob/v1.16.0/scipy/stats/_morestats.py) (Royston): may be inaccurate above 5000 observations.
+  - [D'Agostino K²](https://github.com/scipy/scipy/blob/v1.16.0/scipy/stats/_stats_py.py): the kurtosis part is valid only above 20 observations.
+  - Benford: [chi-square](https://github.com/scipy/scipy/blob/v1.16.0/scipy/stats/_stats_py.py), expected counts of at least 5.
+  - Augmented Dickey–Fuller: [MacKinnon's approximation](https://github.com/statsmodels/statsmodels/blob/v0.14.4/statsmodels/tsa/adfvalues.py), asymptotic.
+  - Durbin–Watson: [exact or normal approximation](https://github.com/cran/lmtest/blob/1a5c1de8629e650226091ee3c0be33f0b8a42b33/R/dwtest.R), assumes normal errors and
+    needs the design matrix.
+  - Breusch–Godfrey and Breusch–Pagan: [chi-square or F](https://github.com/statsmodels/statsmodels/blob/v0.14.4/statsmodels/stats/diagnostic.py).
+
+  The location and association tests
+  ([#35](https://github.com/guilhermegor/puremaths/issues/35),
+  [#36](https://github.com/guilhermegor/puremaths/issues/36)) were not checked.
 - **Not every diagnostic is a test.** VIF and Cook's distance (#38) return their own values.
 - **Where the type lives.** Several modules of `inference` return it, so it goes in a private module
   of that folder, re-exported by the folder's `__init__.py`.

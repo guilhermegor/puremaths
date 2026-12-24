@@ -10,7 +10,7 @@ await the owner (#75).
 - Tests of one question share parameters and result type; the p-value is always in the same place.
 - **Proposed:** every test returns `HypothesisTestResult`, and never stores a significance level.
 - **Proposed:** `inference` and `estimation` may import `regression` and `metrics`;
-  `descriptive` may not.
+  `descriptive` may not. `inference` may import `estimation`, never the reverse.
 - Estimation takes an injected `Distribution`; `probability` never imports optimisation.
 - State the estimator choice (`int_ddof`, bias correction, quantile type) as a parameter and say
   which library convention the default matches.
