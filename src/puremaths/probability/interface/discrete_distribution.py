@@ -2,6 +2,7 @@
 
 from abc import abstractmethod
 from bisect import bisect_right
+from fractions import Fraction
 from itertools import accumulate
 import math
 
@@ -64,7 +65,7 @@ class DiscreteDistribution(Distribution):
            Chap. 2, Sec. 2.1.5, p. 43, and Sec. 2.1.6, p. 45.
         """
         list_point = self._finite_points(str_method="moment")
-        return math.fsum(x**k * self.pmf(x) for x in list_point)
+        return math.fsum(x**k * p for x in list_point if (p := self.pmf(x)) != 0.0)
 
     def mean(self) -> float:
         """Return ``sum(x * p(x))``."""
@@ -181,18 +182,27 @@ class DiscreteDistribution(Distribution):
     def _central_moment(self, k: int) -> float:
         """Return ``E[(X - mean)**k]`` by summation."""
         float_mean = self.mean()
-        return math.fsum((x - float_mean) ** k * self.pmf(x) for x in self.support())
+        return math.fsum(
+            (x - float_mean) ** k * p for x in self.support() if (p := self.pmf(x)) != 0.0
+        )
 
     def _standardised_moment(self, k: int) -> float:
         """Return ``E[(X - mean)**k] / sigma**k``, refusing a zero variance."""
         float_var = self.var()
         if float_var == 0.0:
             raise ValueError("the variance is zero, so the standardised moment is undefined")
-        return self._central_moment(k) / float_var ** (k / 2.0)
+        float_mean, float_std = self.mean(), math.sqrt(float_var)
+        return math.fsum(
+            (z := (x - float_mean) / float_std) ** (k - 2) * (z * z * p)
+            for x in self.support()
+            if (p := self.pmf(x)) != 0.0
+        )
 
     def _cumulative(self, list_point: list[float]) -> list[float]:
         """Return the running sum of the mass over the sorted ``list_point``.
 
-        ``cdf`` and ``ppf`` both read this list, so they can never disagree by an ulp.
+        ``cdf`` and ``ppf`` both read this list, so they can never disagree by an ulp. Each
+        prefix is summed exactly and capped at 1, so ``sf`` is never negative.
         """
-        return list(accumulate(map(self.pmf, list_point)))
+        iter_exact = accumulate(map(Fraction, map(self.pmf, list_point)))
+        return [min(float(c), 1.0) for c in iter_exact]

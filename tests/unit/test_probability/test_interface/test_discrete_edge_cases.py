@@ -1,5 +1,7 @@
 """``DiscreteDistribution`` edge cases a review found: order, emptiness, degeneracy, infinity."""
 
+import math
+
 import pytest
 
 from puremaths.probability.interface.discrete_distribution import DiscreteDistribution
@@ -94,3 +96,47 @@ def test_isf_reports_the_callers_probability(toy_discrete: DiscreteDistribution)
 def test_entropy_ignores_zero_mass_points(zero_mass_discrete: DiscreteDistribution) -> None:
     """``0 * log(0)`` is taken as 0."""
     assert zero_mass_discrete.entropy() == pytest.approx(0.0)
+
+
+def test_cdf_never_exceeds_one(twenty_point_discrete: DiscreteDistribution) -> None:
+    """Twenty masses of 0.05 accumulate to exactly 1, so ``sf`` is never negative."""
+    assert twenty_point_discrete.cdf(19.0) == 1.0
+
+
+def test_logsf_at_the_last_point_is_negative_infinity(
+    twenty_point_discrete: DiscreteDistribution,
+) -> None:
+    """A cdf of exactly 1 leaves no survival mass."""
+    assert twenty_point_discrete.logsf(19.0) == -math.inf
+
+
+def test_ppf_inverts_the_cdf_at_the_last_point(
+    twenty_point_discrete: DiscreteDistribution,
+) -> None:
+    """The public ``ppf`` accepts what ``cdf`` returns."""
+    assert twenty_point_discrete.ppf(twenty_point_discrete.cdf(19.0)) == 19.0
+
+
+@pytest.mark.parametrize(("name", "expected"), [("mean", 1.0), ("var", 0.0)])
+def test_zero_mass_points_are_never_raised_to_a_power(
+    far_zero_mass_discrete: DiscreteDistribution, *, name: str, expected: float
+) -> None:
+    """``1e200**2`` overflows, and its mass is zero."""
+    assert getattr(far_zero_mass_discrete, name)() == expected
+
+
+def test_kurtosis_of_a_tiny_spread(tiny_spread_discrete: DiscreteDistribution) -> None:
+    """Two equal masses have excess kurtosis -2 at any scale."""
+    assert tiny_spread_discrete.kurtosis() == pytest.approx(-2.0)
+
+
+def test_kurtosis_of_a_rare_event(rare_event_discrete: DiscreteDistribution) -> None:
+    """A mass ``p = 1e-200`` has kurtosis ``1 / p``, though ``z**4`` alone overflows."""
+    assert rare_event_discrete.kurtosis() == pytest.approx(1e200)
+
+
+def test_raw_moment_skips_a_zero_mass_point(
+    far_zero_mass_discrete: DiscreteDistribution,
+) -> None:
+    """``E[X**2]`` is that of the certain point alone."""
+    assert far_zero_mass_discrete.moment(2) == 1.0

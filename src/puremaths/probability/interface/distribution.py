@@ -13,7 +13,7 @@ __all__ = ["Distribution"]
 class Distribution(metaclass=ABCTypeCheckerMeta):
     """A univariate probability distribution, with SciPy-style method names.
 
-    A subclass implements ``mean``, ``var``, ``cdf``, ``ppf`` and ``support``. Every other
+    A subclass implements ``mean``, ``var``, ``cdf``, ``_ppf`` and ``support``. Every other
     method is a default written once here in terms of those, and a subclass overrides it
     whenever a closed form is cheaper or numerically more stable. Consumers (pricing,
     hypothesis tests, Monte Carlo) annotate against ``Distribution``, never a concrete class.

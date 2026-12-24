@@ -24,7 +24,7 @@ class Exponential(ContinuousDistribution):
 
     def _ppf(self, q: float) -> float:
         """Return the quantile; the public ``ppf`` has already checked ``q``."""
-        return -math.log1p(-q)
+        return math.inf if q == 1.0 else -math.log1p(-q)
 
     def mean(self) -> float:
         """Return the mean."""
@@ -46,3 +46,4 @@ assert math.isclose(cls_exponential.hazard(40.0), 1.0)
 assert math.isclose(cls_exponential.logpdf(2.0), -2.0)
 assert math.isclose(cls_exponential.median(), math.log(2.0))
 assert math.isclose(cls_exponential.cumhazard(3.0), 3.0)
+assert cls_exponential.ppf(1.0) == math.inf

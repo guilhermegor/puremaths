@@ -2,6 +2,8 @@
 
 # ruff: noqa: PLR6301
 
+import math
+
 import pytest
 
 from puremaths.probability.interface.continuous_distribution import ContinuousDistribution
@@ -43,31 +45,6 @@ class PointMass(DiscreteDistribution):
     def support(self) -> tuple[float, ...]:
         """Return the points in insertion order."""
         return tuple(self._dict_mass)
-
-
-class Repeated(DiscreteDistribution):
-    """The same point listed ``int_count`` times, each with mass ``1 / int_count``."""
-
-    def __init__(self, *, float_point: float, int_count: int) -> None:
-        """Store the point and its multiplicity.
-
-        Parameters
-        ----------
-        float_point : float
-            The repeated support point.
-        int_count : int
-            How many times it is listed.
-        """
-        self._float_point = float_point
-        self._int_count = int_count
-
-    def pmf(self, x: float) -> float:
-        """Return ``1 / int_count``, whatever ``x`` is."""
-        return 1.0 / self._int_count
-
-    def support(self) -> tuple[float, ...]:
-        """Return the point ``int_count`` times."""
-        return (self._float_point,) * self._int_count
 
 
 class ToyUniform(ContinuousDistribution):
@@ -135,9 +112,40 @@ def infinite_discrete() -> PointMass:
 
 
 @pytest.fixture
-def near_degenerate_discrete() -> Repeated:
-    """Return a three-fold repeated point whose ``E[X**2] - mu**2`` is slightly negative."""
-    return Repeated(float_point=134.3729004699601, int_count=3)
+def near_degenerate_discrete() -> PointMass:
+    """Return three adjacent floats, whose ``E[X**2] - mu**2`` is slightly negative."""
+    float_point = 184.7433736937
+    return PointMass(
+        {
+            math.nextafter(float_point, 0.0): 1 / 3,
+            float_point: 1 / 3,
+            math.nextafter(float_point, math.inf): 1 / 3,
+        }
+    )
+
+
+@pytest.fixture
+def twenty_point_discrete() -> PointMass:
+    """Return twenty masses of 0.05, whose naive running sum ends above 1."""
+    return PointMass({float(i): 0.05 for i in range(20)})
+
+
+@pytest.fixture
+def far_zero_mass_discrete() -> PointMass:
+    """Return a certain point and a zero-mass point too large to square."""
+    return PointMass({1.0: 1.0, 1e200: 0.0})
+
+
+@pytest.fixture
+def tiny_spread_discrete() -> PointMass:
+    """Return two equal masses so close that the variance squared underflows."""
+    return PointMass({-1e-100: 0.5, 1e-100: 0.5})
+
+
+@pytest.fixture
+def rare_event_discrete() -> PointMass:
+    """Return a two-point law with one mass of 1e-200."""
+    return PointMass({0.0: 1.0, 1.0: 1e-200})
 
 
 @pytest.fixture
