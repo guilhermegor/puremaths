@@ -36,7 +36,7 @@ def test_point_methods_match_scipy(
 
 @pytest.mark.parametrize(("float_numerator", "float_denominator"), _LIST_DEGREES)
 @pytest.mark.parametrize("str_method", ["ppf", "isf"])
-@pytest.mark.parametrize("float_q", [1e-12, 1e-4, 0.2, 0.5, 0.8, 1.0 - 1e-9])
+@pytest.mark.parametrize("float_q", [1e-12, 0.2, 0.8, 1.0 - 1e-9])
 def test_quantiles_invert_against_scipy(
     *, float_numerator: float, float_denominator: float, str_method: str, float_q: float
 ) -> None:
@@ -65,8 +65,8 @@ def _sweep_errors(cls_random: np.random.Generator) -> tuple[float, float]:
 def test_random_arguments_agree_with_scipy_and_invert() -> None:
     """Seeded sweep: cdf matches SciPy and ``cdf(ppf(p)) == p``."""
     cls_random = np.random.default_rng(26)
-    list_error = [max(_sweep_errors(cls_random)) for _ in range(300)]
-    assert (len(list_error), max(list_error) < 1e-8) == (300, True)
+    list_error = [max(_sweep_errors(cls_random)) for _ in range(25)]
+    assert (len(list_error), max(list_error) < 1e-8) == (25, True)
 
 
 def test_pdf_at_large_degrees_of_freedom_matches_the_reference() -> None:

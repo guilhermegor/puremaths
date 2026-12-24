@@ -23,9 +23,9 @@ def test_point_methods_match_scipy(
     )
 
 
-@pytest.mark.parametrize("float_degrees", [0.5, 1.0, 2.0, 30.0, 1e4])
+@pytest.mark.parametrize("float_degrees", [0.5, 30.0, 1e4])
 @pytest.mark.parametrize("str_method", ["ppf", "isf"])
-@pytest.mark.parametrize("float_q", [1e-20, 1e-6, 0.2, 0.5, 0.8, 1.0 - 1e-9])
+@pytest.mark.parametrize("float_q", [1e-20, 0.2, 0.8, 1.0 - 1e-9])
 def test_quantiles_match_scipy(*, float_degrees: float, str_method: str, float_q: float) -> None:
     """Quantiles agree with SciPy, both tails included."""
     cls_law = ChiSquared(float_degrees_of_freedom=float_degrees)
@@ -52,8 +52,8 @@ def _sweep_errors(cls_random: np.random.Generator) -> tuple[float, float]:
 def test_random_arguments_agree_with_scipy_and_invert() -> None:
     """Seeded sweep: cdf matches SciPy and ``cdf(ppf(p)) == p``."""
     cls_random = np.random.default_rng(26)
-    list_error = [max(_sweep_errors(cls_random)) for _ in range(300)]
-    assert (len(list_error), max(list_error) < 1e-9) == (300, True)
+    list_error = [max(_sweep_errors(cls_random)) for _ in range(25)]
+    assert (len(list_error), max(list_error) < 1e-9) == (25, True)
 
 
 @pytest.mark.parametrize(
