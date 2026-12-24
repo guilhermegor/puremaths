@@ -95,6 +95,11 @@ poe lint                # ruff + mypy + codespell + pydocstyle + shell/sql/yaml 
 
 CI runs the same gates on every pull request; keep them green locally before pushing.
 
+A new push to a pull request cancels the runs still going for the previous commit (tests, docs
+build, assertion weakening, gate integrity, PR title and body checks), because only the head is
+judged. Runs for `main`, tags, releases and manual dispatches are never cancelled, not even while
+queued: each gets its own concurrency group.
+
 ## Verifying the built package
 
 Before opening a release PR, confirm the wheel actually builds and imports — this catches
