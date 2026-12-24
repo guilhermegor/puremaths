@@ -323,11 +323,11 @@ def test_cubic_spline_bad_derivative_order_raises() -> None:
         cubic_spline(LIST_X_TENT, arr_y=LIST_Y_TENT, arr_x_new=0.5, int_derivative=3)
 
 
-def test_linear_interpolation_scalar_clamp_returns_end_value() -> None:
-    """A scalar query under ``clamp`` works (np.clip yields a numpy scalar, not an array)."""
+def test_linear_interpolation_scalar_clamp_holds_first_value() -> None:
+    """A scalar query below the range returns the first ordinate under ``clamp``."""
     assert linear_interpolation(
-        LIST_X_KINK, arr_y=LIST_Y_KINK, arr_x_new=5.0, str_extrapolation="clamp"
-    ) == pytest.approx(2.0)
+        LIST_X_KINK, arr_y=LIST_Y_KINK, arr_x_new=-5.0, str_extrapolation="clamp"
+    ) == pytest.approx(0.0)
 
 
 @pytest.mark.parametrize(
@@ -579,3 +579,111 @@ def test_cubic_spline_natural_ignores_slope_arguments() -> None:
         [0.0, 1.0], arr_y=[0.0, 1.0], arr_x_new=0.5, float_slope_start=float("nan")
     )
     assert arr_out == pytest.approx(0.5)
+
+
+ALL_METHODS = [
+    linear_interpolation,
+    nearest_interpolation,
+    lagrange_interpolation,
+    newton_interpolation,
+    cubic_spline,
+]
+
+
+@pytest.mark.parametrize("fn_method", ALL_METHODS)
+@pytest.mark.parametrize(("float_x", "float_expected"), [(0.0, 0.0), (5e-324, 1.0)])
+def test_subnormal_knot_spacing_returns_knot_ordinates(
+    *, fn_method: Callable[..., object], float_x: float, float_expected: float
+) -> None:
+    """Knots one subnormal apart still return their own ordinates.
+
+    Parameters
+    ----------
+    fn_method : Callable[..., object]
+        An interpolation function.
+    float_x : float
+        One of the knots.
+    float_expected : float
+        Its ordinate.
+    """
+    assert fn_method([0.0, 5e-324], arr_y=[0.0, 1.0], arr_x_new=float_x) == float_expected
+
+
+@pytest.mark.parametrize(
+    "fn_method",
+    [linear_interpolation, lagrange_interpolation, newton_interpolation, cubic_spline],
+)
+@pytest.mark.parametrize(("float_x", "float_expected"), [(0.0, 0.5), (-5e307, 0.25), (1e308, 1.0)])
+def test_overflowing_interval_width_stays_on_the_line(
+    *, fn_method: Callable[..., object], float_x: float, float_expected: float
+) -> None:
+    """A width of 2e308 is not representable, yet the values on the line are.
+
+    Parameters
+    ----------
+    fn_method : Callable[..., object]
+        An interpolation function.
+    float_x : float
+        Query point.
+    float_expected : float
+        Value of the line at the query.
+    """
+    arr_out = fn_method([-1e308, 1e308], arr_y=[0.0, 1.0], arr_x_new=float_x)
+    assert arr_out == pytest.approx(float_expected)
+
+
+@pytest.mark.parametrize(
+    ("fn_method", "float_expected"),
+    [(newton_interpolation, 0.75), (cubic_spline, 0.6875)],
+)
+def test_huge_spacing_keeps_the_curvature(
+    *, fn_method: Callable[..., object], float_expected: float
+) -> None:
+    """Terms of order 1 / h^2 must not underflow and flatten the curve into its chord.
+
+    Parameters
+    ----------
+    fn_method : Callable[..., object]
+        A curved interpolation function.
+    float_expected : float
+        Value on the unit-spaced tent, unchanged by rescaling the abscissae.
+    """
+    arr_out = fn_method([0.0, 1e200, 2e200], arr_y=[0.0, 1.0, 0.0], arr_x_new=5e199)
+    assert arr_out == pytest.approx(float_expected)
+
+
+def test_cubic_spline_derivative_is_in_the_original_units() -> None:
+    """The unit tent has slope 1.125 at 0.5; widening by 1e200 divides it by 1e200."""
+    arr_out = cubic_spline(
+        [0.0, 1e200, 2e200], arr_y=LIST_Y_TENT, arr_x_new=5e199, int_derivative=1
+    )
+    assert arr_out == pytest.approx(1.125e-200, abs=0.0)
+
+
+@pytest.mark.parametrize("fn_method", [newton_interpolation, cubic_spline])
+def test_unresolvable_knot_spacing_raises(*, fn_method: Callable[..., object]) -> None:
+    """A spacing that vanishes against the knot span is rejected, never returned as NaN.
+
+    Parameters
+    ----------
+    fn_method : Callable[..., object]
+        A function that needs every spacing in one common unit.
+    """
+    with pytest.raises(ValueError, match="too small"):
+        fn_method([0.0, 5e-324, 1.0], arr_y=[0.0, 1.0, 0.0], arr_x_new=0.5)
+
+
+def test_newton_interpolation_complex_knots_raise() -> None:
+    """Complex knots are rejected instead of losing their imaginary part."""
+    with pytest.raises(ValueError, match="complex"):
+        newton_interpolation(np.array([0j, 1 + 1j]), arr_y=[0.0, 1.0], arr_x_new=0.5)
+
+
+def test_nearest_interpolation_upper_knot_returns_its_own_ordinate() -> None:
+    """The midpoint of adjacent floats rounds onto the upper knot, which still wins there."""
+    float_low = 1.0 + 2.0**-52
+    float_high = 1.0 + 2.0**-51
+    arr_out = nearest_interpolation(
+        [float_low, float_high], arr_y=[0.0, 1.0], arr_x_new=float_high
+    )
+    assert arr_out == 1.0

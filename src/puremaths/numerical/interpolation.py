@@ -19,6 +19,7 @@ Extrapolation = Literal["raise", "clamp", "extrapolate"]
 Boundary = Literal["natural", "clamped"]
 
 _MIN_KNOTS = 2
+_SAFE_SPAN_EXPONENT = 256
 
 _EXTRAPOLATION_POLICY: dict[
     str, Callable[[NDArray[np.float64], NDArray[np.float64]], NDArray[np.float64]]
@@ -39,11 +40,12 @@ def _require(*, bool_ok: bool, str_message: str) -> None:
 @type_checker
 def _as_finite_array(arr_input: ArrayLike, *, str_name: str) -> NDArray[np.float64]:
     """Return ``arr_input`` as floats, failing on NaN or infinity (no silent propagation)."""
+    arr_raw = np.asarray(arr_input)
     _require(
-        bool_ok=not np.iscomplexobj(arr_input),
+        bool_ok=not np.iscomplexobj(arr_raw),
         str_message=f"{str_name} must be real, not complex",
     )
-    arr_f = as_float_array(arr_input)
+    arr_f = as_float_array(arr_raw)
     _require(bool_ok=bool(np.all(np.isfinite(arr_f))), str_message=f"{str_name} must be finite")
     return arr_f
 
@@ -149,7 +151,64 @@ def _apply_extrapolation(
 def _segment_index(arr_x: NDArray[np.float64], *, arr_q: NDArray[np.float64]) -> NDArray[np.intp]:
     """Return, for each query point, the index of the knot interval that contains it."""
     arr_i = np.searchsorted(arr_x, arr_q, side="right") - 1
-    return np.asarray(np.clip(arr_i, 0, arr_x.size - _MIN_KNOTS))
+    return np.asarray(np.clip(arr_i, 0, arr_x.size - 2))
+
+
+@type_checker
+def _quotient_of_differences(
+    arr_a: NDArray[np.float64] | float,
+    *,
+    arr_b: NDArray[np.float64] | float,
+    arr_c: NDArray[np.float64] | float,
+    arr_d: NDArray[np.float64] | float,
+) -> NDArray[np.float64]:
+    """Return ``(a - b) / (c - d)``, halving only the elements whose subtraction overflows.
+
+    Halving everything would round subnormal differences to zero.
+    """
+    with np.errstate(over="ignore"):
+        arr_overflow = np.isinf(np.subtract(arr_a, arr_b)) | np.isinf(np.subtract(arr_c, arr_d))
+    arr_s = np.where(arr_overflow, 0.5, 1.0)
+    return np.asarray((arr_a * arr_s - arr_b * arr_s) / (arr_c * arr_s - arr_d * arr_s))
+
+
+@type_checker
+def _rescale_abscissae(
+    arr_x: NDArray[np.float64], *, arr_q: NDArray[np.float64]
+) -> tuple[NDArray[np.float64], NDArray[np.float64], int]:
+    """Divide knots and queries by a power of two when the knot span is extreme.
+
+    Keeps the widths, and the ``h`` powers built from them, inside the binary64 range. A span
+    within the safe range is left untouched (exponent 0).
+
+    Parameters
+    ----------
+    arr_x : NDArray[np.float64]
+        Distinct knot abscissae.
+    arr_q : NDArray[np.float64]
+        Query points.
+
+    Returns
+    -------
+    tuple[NDArray[np.float64], NDArray[np.float64], int]
+        The scaled knots, the scaled queries and the base-2 exponent divided out.
+
+    Raises
+    ------
+    ValueError
+        If two scaled knots are closer than the smallest normal float, so ``1 / h`` overflows.
+    """
+    with np.errstate(over="ignore"):
+        float_span = float(np.max(arr_x) - np.min(arr_x))
+    int_exponent = int(np.frexp(float_span)[1]) if np.isfinite(float_span) else 1025
+    if abs(int_exponent) <= _SAFE_SPAN_EXPONENT:
+        int_exponent = 0
+    arr_u = np.ldexp(arr_x, -int_exponent)
+    _require(
+        bool_ok=bool(np.min(np.diff(np.sort(arr_u))) >= np.finfo(np.float64).tiny),
+        str_message="arr_x spacing is too small relative to the knot span",
+    )
+    return arr_u, np.asarray(np.ldexp(arr_q, -int_exponent)), int_exponent
 
 
 @type_checker
@@ -189,8 +248,8 @@ def linear_interpolation(
     arr_x_f, arr_y_f = _validate_sorted_knots(arr_x, arr_y=arr_y)
     arr_q = _apply_extrapolation(arr_x_f, arr_x_new=arr_x_new, str_extrapolation=str_extrapolation)
     arr_i = _segment_index(arr_x_f, arr_q=arr_q)
-    arr_t = (arr_q * 0.5 - arr_x_f[arr_i] * 0.5) / (
-        arr_x_f[arr_i + 1] * 0.5 - arr_x_f[arr_i] * 0.5
+    arr_t = _quotient_of_differences(
+        arr_q, arr_b=arr_x_f[arr_i], arr_c=arr_x_f[arr_i + 1], arr_d=arr_x_f[arr_i]
     )
     return np.asarray(arr_y_f[arr_i] * (1.0 - arr_t) + arr_y_f[arr_i + 1] * arr_t)
 
@@ -230,7 +289,9 @@ def nearest_interpolation(
     arr_x_f, arr_y_f = _validate_sorted_knots(arr_x, arr_y=arr_y)
     arr_q = _apply_extrapolation(arr_x_f, arr_x_new=arr_x_new, str_extrapolation=str_extrapolation)
     arr_i = _segment_index(arr_x_f, arr_q=arr_q)
-    arr_upper = arr_q > arr_x_f[arr_i] * 0.5 + arr_x_f[arr_i + 1] * 0.5
+    arr_upper = (arr_q > arr_x_f[arr_i] * 0.5 + arr_x_f[arr_i + 1] * 0.5) | (
+        arr_q == arr_x_f[arr_i + 1]
+    )
     return np.asarray(arr_y_f[arr_i + arr_upper.astype(int)])
 
 
@@ -272,11 +333,12 @@ def lagrange_interpolation(
     """
     arr_x_f, arr_y_f = _validate_distinct_knots(arr_x, arr_y=arr_y)
     arr_q = _as_finite_array(arr_x_new, str_name="arr_x_new")
-    arr_diff = arr_q.reshape(-1, 1) - arr_x_f.reshape(1, -1)
+    arr_column = arr_q.reshape(-1, 1)
     arr_total = np.zeros(arr_q.size)
     for int_j in range(arr_x_f.size):
-        arr_ratio = np.delete(arr_diff, int_j, axis=1) / (
-            arr_x_f[int_j] - np.delete(arr_x_f, int_j)
+        arr_others = np.delete(arr_x_f, int_j)
+        arr_ratio = _quotient_of_differences(
+            arr_column, arr_b=arr_others, arr_c=arr_x_f[int_j], arr_d=arr_others
         )
         arr_total += arr_y_f[int_j] * np.prod(arr_ratio, axis=1)
     return arr_total.reshape(arr_q.shape)
@@ -313,8 +375,11 @@ def newton_divided_differences(arr_x: ArrayLike, *, arr_y: ArrayLike) -> NDArray
     arr_x_f, arr_y_f = _validate_distinct_knots(arr_x, arr_y=arr_y)
     arr_coef = arr_y_f.copy()
     for int_j in range(1, arr_x_f.size):
-        arr_coef[int_j:] = (arr_coef[int_j:] * 0.5 - arr_coef[int_j - 1 : -1] * 0.5) / (
-            arr_x_f[int_j:] * 0.5 - arr_x_f[:-int_j] * 0.5
+        arr_coef[int_j:] = _quotient_of_differences(
+            arr_coef[int_j:],
+            arr_b=arr_coef[int_j - 1 : -1],
+            arr_c=arr_x_f[int_j:],
+            arr_d=arr_x_f[:-int_j],
         )
     return arr_coef
 
@@ -345,19 +410,20 @@ def newton_interpolation(
     Raises
     ------
     ValueError
-        On malformed knots.
+        On malformed knots, or a knot spacing that vanishes against the knot span.
 
     References
     ----------
     .. [1] BURDEN, R. L.; FAIRES, J. D. *Numerical Analysis*. 9th ed. Boston: Brooks/Cole,
        2011. ISBN 978-0-538-73351-9. Chap. 3, Sec. 3.3 (divided differences).
     """
-    arr_x_f = as_float_array(arr_x)
-    arr_coef = newton_divided_differences(arr_x_f, arr_y=arr_y)
+    arr_x_f, arr_y_f = _validate_distinct_knots(arr_x, arr_y=arr_y)
     arr_q = _as_finite_array(arr_x_new, str_name="arr_x_new")
-    arr_value = np.full(arr_q.shape, arr_coef[-1])
-    for int_k in range(arr_x_f.size - _MIN_KNOTS, -1, -1):
-        arr_value = arr_value * (arr_q - arr_x_f[int_k]) + arr_coef[int_k]
+    arr_u, arr_v, _ = _rescale_abscissae(arr_x_f, arr_q=arr_q)
+    arr_coef = newton_divided_differences(arr_u, arr_y=arr_y_f)
+    arr_value = np.full(arr_v.shape, arr_coef[-1])
+    for int_k in range(arr_u.size - 2, -1, -1):
+        arr_value = arr_value * (arr_v - arr_u[int_k]) + arr_coef[int_k]
     return np.asarray(arr_value)
 
 
@@ -387,7 +453,7 @@ def _back_substitute(
 ) -> NDArray[np.float64]:
     """Recover the solution from the swept coefficients, last row first."""
     arr_sol = arr_d.copy()
-    for int_i in range(arr_d.size - _MIN_KNOTS, -1, -1):
+    for int_i in range(arr_d.size - 2, -1, -1):
         arr_sol[int_i] = arr_d[int_i] - arr_c[int_i] * arr_sol[int_i + 1]
     return arr_sol
 
@@ -593,8 +659,8 @@ def cubic_spline(
     ------
     ValueError
         On malformed or non-finite knots or queries, an unknown boundary, policy or derivative
-        order, ``"clamp"`` with ``int_derivative`` above 0, or an out-of-range point under
-        ``"raise"``.
+        order, ``"clamp"`` with ``int_derivative`` above 0, an out-of-range point under
+        ``"raise"``, or a knot spacing that vanishes against the knot span.
 
     References
     ----------
@@ -620,11 +686,16 @@ def cubic_spline(
         or bool(np.isfinite([float_slope_start, float_slope_end]).all()),
         str_message="clamped end slopes must be finite",
     )
+    arr_u, arr_v, int_exponent = _rescale_abscissae(arr_x_f, arr_q=arr_q)
     arr_m = _spline_second_derivatives(
-        arr_x_f,
+        arr_u,
         arr_y=arr_y_f,
         str_boundary=str_boundary,
-        tuple_end_slopes=(float_slope_start, float_slope_end),
+        tuple_end_slopes=(
+            float(np.ldexp(float_slope_start, int_exponent)),
+            float(np.ldexp(float_slope_end, int_exponent)),
+        ),
     )
     fn_evaluate = _SPLINE_DERIVATIVE[int_derivative]
-    return np.asarray(fn_evaluate(arr_x_f, arr_y=arr_y_f, arr_m=arr_m, arr_q=arr_q))
+    arr_scaled = fn_evaluate(arr_u, arr_y=arr_y_f, arr_m=arr_m, arr_q=arr_v)
+    return np.asarray(np.ldexp(arr_scaled, -int_exponent * int_derivative))
