@@ -92,7 +92,7 @@ def harmonic_mean(array_input: ArrayLike) -> float:
     """
     array_sample = as_sample(array_input)
     _require_positive(array_sample, str_name="harmonic")
-    float_min = array_sample.min()
+    float_min = float(array_sample.min(axis=0))
     return float(float_min * (array_sample.size / math.fsum(float_min / array_sample)))
 
 
