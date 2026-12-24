@@ -36,11 +36,11 @@ All seven public functions return approximations, so they are `float64`, not `De
   The exponential turns the absolute error of $\ln\Gamma$, which grows with $|\ln\Gamma|$,
   into a relative error of $\Gamma$, which grows to about
   $3\cdot 10^{-13}$ near $x = 171$ (measured against `math.gamma`); the tests assert $10^{-12}$.
-  It raises `OverflowError` when the result exceeds float64: above 171.6, and within about $5.6\cdot 10^{-309}$ of zero; zero and negative integers raise `ValueError`. Underflow is not an error: for large negative $x$, such as $-200.5$, the result is $\pm 0.0$.
+  It raises `OverflowError` when the result exceeds float64: above 171.6, and within about $5.6\cdot 10^{-309}$ of zero; zero and negative integers raise `ValueError`. Underflow is not an error: for large negative $x$, such as $-200.5$, the result is $\pm 0.0$, and a subnormal result, near $x = -171.5$, holds fewer digits than that relative accuracy.
 - **Precision degrades with argument size.** The figures on this page were measured for moderate
   arguments (gamma up to 171, $a$ and $b$ up to a few tens). `log_beta` and the prefactors of
   $P$, $Q$ and $I_x$ subtract large $\ln\Gamma$ values, so their absolute error grows with the
-  shape parameters; for shapes near $10^{10}$ expect errors many orders above $10^{-14}$ in `log_beta`. `log_beta`, `beta`, $P$, $Q$ and $I_x$ therefore raise `RuntimeError` for a shape above $10^{10}$ ($P$ and $Q$ still answer at $x = 0$, and $I_x$ at $x = 0$ and $x = 1$). Below that limit these are observed bounds against mpmath on random shapes, not proofs. For $P$, $Q$ and $I_x$ (absolute): $10^{-12}$ for shapes up to $10^3$, $5\cdot 10^{-11}$ up to $10^4$, $10^{-8}$ up to $10^6$, $10^{-6}$ up to $10^8$ and $10^{-4}$ up to $10^{10}$. For `log_beta` (absolute) and `beta` (relative): $10^{-11}$ up to $10^3$ and $3\cdot 10^{-4}$ up to $10^{10}$. Above the limit, with $a = 1$, the `log_beta` error would be $0.06$ at $b = 10^{13}$ and $1.5$ at $10^{15}$. Near $x \approx a$ the series needs a number of terms that grows like $\sqrt{a}$, so $P(a, a)$ also raises `RuntimeError` from $a \approx 1.74\cdot 10^{6}$ (measured: converges at $1.5\cdot 10^{6}$, raises at $2\cdot 10^{6}$). $I_x$ has the same iteration cap: at $x = 1/2$ it converges for $a = b = 5\cdot 10^{9}$ and raises at $10^{10}$.
+  shape parameters; for shapes near $10^{10}$ expect errors many orders above $10^{-14}$ in `log_beta`. They therefore raise `RuntimeError` above a shape limit: $10^8$ for $P$ and $Q$ (for $x > 0$), and $10^{10}$ for `log_beta`, `beta` and $I_x$ ($I_x$ still answers at $x = 0$ and $x = 1$). Below that limit these are observed bounds against mpmath on random shapes, not proofs. For $P$, $Q$ and $I_x$ (absolute): $10^{-12}$ for shapes up to $10^3$, $5\cdot 10^{-11}$ up to $10^4$, $10^{-8}$ up to $10^6$ and $10^{-6}$ up to $10^8$, and for $I_x$ also $10^{-4}$ up to $10^{10}$. For `log_beta` (absolute) and `beta` (relative): $10^{-11}$ up to $10^3$ and $3\cdot 10^{-4}$ up to $10^{10}$. Above the limit, with $a = 1$, the `log_beta` error would be $0.06$ at $b = 10^{13}$ and $1.5$ at $10^{15}$. Near $x \approx a$ the series needs a number of terms that grows like $\sqrt{a}$, and the continued fraction roughly like $a^{1/3}$; the iteration cap of $P$ and $Q$ grows with $\sqrt{a}$, so every $x$ converges up to their limit, in at most about 0.1 s. $I_x$ keeps a fixed cap of 10 000: at $x = 1/2$ it converges for $a = b = 5\cdot 10^{9}$ and raises at $10^{10}$.
 - **Input types**: `float`, `int` and `np.float64` (a `float` subclass). Other NumPy
   scalars, such as `np.float32` and `np.int64`, raise `TypeError`; convert with `float()`.
 - **Non-finite input**: NaN and infinities raise `ValueError` in every public function.
@@ -50,8 +50,8 @@ All seven public functions return approximations, so they are `float64`, not `De
   $2.5\cdot 10^{305}$).
 - **P(a, x)**: the power series $x^a e^{-x}/\Gamma(a)\cdot\sum_n x^n/(a)_{n+1}$ when
   $x < a+1$, where it converges fast. Otherwise the continued fraction for $Q$ is evaluated by
-  the modified Lentz method and $P = 1 - Q$. Both need O($\sqrt{a}$) iterations near $x \approx a$,
-  O(1) memory, and stop at a relative step of the float64 machine epsilon ($2.2\cdot 10^{-16}$) (cap 10 000, then `RuntimeError`).
+  the modified Lentz method and $P = 1 - Q$. Both need more iterations near $x \approx a$,
+  O(1) memory, and stop at a relative step of the float64 machine epsilon ($2.2\cdot 10^{-16}$) (cap $10\,000 + 10\sqrt{a}$, then `RuntimeError`).
   $Q$ is computed directly from the fraction in its tail, so $Q(1, 30) = e^{-30}$ keeps its
   relative precision instead of cancelling against 1.
 - **I_x(a, b)**: Lentz continued fraction, used directly when $x < (a+1)/(a+b+2)$ and through

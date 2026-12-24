@@ -351,12 +351,6 @@ def test_incomplete_gamma_shape_one_million_converges() -> None:
     )
 
 
-def test_incomplete_gamma_shape_two_million_raises_runtime_error() -> None:
-    """P(2e6, 2e6) needs more than 10 000 series terms and says so."""
-    with pytest.raises(RuntimeError, match="did not converge"):
-        regularized_lower_incomplete_gamma(2e6, float_x=2e6)
-
-
 @pytest.mark.parametrize("float_x", [1e-310, -1e-310])
 def test_log_gamma_tiny_argument_is_finite(float_x: float) -> None:
     """ln|Γ(x)| tends to -ln|x| at zero, far inside float64 even when 1/x is not."""
@@ -452,9 +446,7 @@ def test_incomplete_beta_shape_above_limit_is_refused_not_wrong() -> None:
 
 @pytest.mark.parametrize(
     ("float_a", "float_x"),
-    list(
-        itertools.product((5e-324, 1e-20, 0.5, 10.0, 1e4, 1e10), (5e-324, 1e-8, 1.0, 1e3, 1e308))
-    ),
+    list(itertools.product((5e-324, 1e-20, 0.5, 10.0, 1e4, 1e8), (5e-324, 1e-8, 1.0, 1e3, 1e308))),
 )
 def test_incomplete_gamma_extreme_grid_stays_in_range(float_a: float, *, float_x: float) -> None:
     """P and Q are probabilities at every corner of the supported domain."""
@@ -489,8 +481,6 @@ def test_incomplete_beta_extreme_grid_stays_in_range(
         (1e6, 1005000.0, 2.9874901401146349e-7, 1e-9),
         (1e8, 100010000.0, 0.15865525352820119, 1e-7),
         (1e8, 100050000.0, 2.8784296868527811e-7, 1e-7),
-        (1e10, 10000100000.0, 0.15865525392742423, 1e-5),
-        (1e10, 10000500000.0, 2.8677052963671239e-7, 1e-5),
     ],
 )
 def test_upper_incomplete_gamma_large_shape_matches_within_documented_error(
@@ -557,7 +547,7 @@ def test_incomplete_beta_large_shape_matches_within_documented_error(
 
 
 @pytest.mark.parametrize("float_x", [9e307, 1.2e308, 1.5e308])
-@pytest.mark.parametrize("float_a", [0.5, 2.0, 1e10])
+@pytest.mark.parametrize("float_a", [0.5, 2.0, 1e8])
 def test_incomplete_gamma_huge_x_returns_the_limit(float_x: float, *, float_a: float) -> None:
     """The prefactor underflows, so Q = 0 and P = 1; the fraction used to never converge."""
     assert (
@@ -585,3 +575,67 @@ def test_log_beta_random_large_shapes_stay_within_documented_error(
 def test_beta_below_float64_range_returns_zero() -> None:
     """B(1000, 1000) is about 1e-603; log_beta keeps it."""
     assert beta(1000.0, float_b=1000.0) == 0.0
+
+
+@pytest.mark.parametrize(
+    ("float_a", "float_k", "float_p"),
+    [
+        (10000.0, -40, 0.0),
+        (10000.0, -10, 2.073299202433928e-25),
+        (10000.0, -5, 1.862454651795155e-07),
+        (10000.0, -1, 0.15865119219356466),
+        (10000.0, -0.1, 0.4614824257093641),
+        (10000.0, 0.1, 0.54113746289251),
+        (10000.0, 1, 0.8413487504471796),
+        (10000.0, 5, 0.9999995724127545),
+        (10000.0, 10, 1.0),
+        (10000.0, 40, 1.0),
+        (1000000.0, -40, 0.0),
+        (1000000.0, -10, 5.446644693010809e-24),
+        (1000000.0, -5, 2.749580359270071e-07),
+        (1000000.0, -1, 0.15865521357430365),
+        (1000000.0, -0.1, 0.4603031602514001),
+        (1000000.0, 0.1, 0.5399588284317236),
+        (1000000.0, 1, 0.8413447863683403),
+        (1000000.0, 5, 0.999999701250986),
+        (1000000.0, 10, 1.0),
+        (1000000.0, 40, 1.0),
+        (10000000.0, -40, 0.0),
+        (10000000.0, -10, 6.856023602431435e-24),
+        (10000000.0, -5, 2.829105758297979e-07),
+        (10000000.0, -1, 0.15865524989767946),
+        (10000000.0, -0.1, 0.46021358708943877),
+        (10000000.0, 0.1, 0.5398692610060379),
+        (10000000.0, 1, 0.8413447501005068),
+        (10000000.0, 5, 0.9999997095670428),
+        (10000000.0, 10, 1.0),
+        (10000000.0, 40, 1.0),
+        (100000000.0, -40, 0.0),
+        (100000000.0, -10, 7.369931066896994e-24),
+        (100000000.0, -5, 2.854642139958626e-07),
+        (100000000.0, -1, 0.15865525352814383),
+        (100000000.0, -0.1, 0.4601852621889073),
+        (100000000.0, 0.1, 0.539840936679228),
+        (100000000.0, 1, 0.8413447464717988),
+        (100000000.0, 5, 0.9999997121570313),
+        (100000000.0, 10, 1.0),
+        (100000000.0, 40, 1.0),
+    ],
+)
+def test_incomplete_gamma_both_sides_of_large_shape_converge_within_error(
+    float_a: float, *, float_k: float, float_p: float
+) -> None:
+    """P and Q at x = a + k√a; P by mpmath 1.4.1 quadrature of the density at 50 digits."""
+    float_x = float_a + float_k * math.sqrt(float_a)
+    float_tolerance = {1e4: 5e-11, 1e6: 1e-8, 1e7: 1e-6, 1e8: 1e-6}[float_a]
+    assert (
+        regularized_lower_incomplete_gamma(float_a, float_x=float_x),
+        regularized_upper_incomplete_gamma(float_a, float_x=float_x),
+    ) == pytest.approx((float_p, 1.0 - float_p), abs=float_tolerance)
+
+
+@pytest.mark.parametrize("float_x", [1.0, 1e8 - 1e6, 1e8, 1e9])
+def test_incomplete_gamma_shape_above_gamma_limit_is_refused(float_x: float) -> None:
+    """Above 1e8 the whole line is refused, not only the part that would not converge."""
+    with pytest.raises(RuntimeError, match="cannot resolve shapes above 1e\\+08"):
+        regularized_lower_incomplete_gamma(1.01e8, float_x=float_x)

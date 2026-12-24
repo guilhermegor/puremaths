@@ -44,6 +44,8 @@ _LANCZOS_COEFFICIENTS: tuple[float, ...] = (
 )
 _MAX_ITERATIONS = 10_000
 _MAX_SHAPE = 1e10
+_MAX_GAMMA_SHAPE = 1e8
+_GAMMA_ITERATIONS_PER_ROOT_SHAPE = 10.0
 _EPSILON = sys.float_info.epsilon
 _TINY = 1e-300
 _LOG_FLOAT_MAX = math.log(sys.float_info.max)
@@ -170,7 +172,8 @@ def gamma(float_x: float) -> float:
     -------
     float
         Γ(x), relative error below 1e-12 (grows with x, as exp amplifies the log error).
-        Values too small for ``float64`` (large negative x) return ``±0.0`` without an error.
+        Values too small for ``float64`` (large negative x) return ``±0.0`` without an error,
+        and subnormal results (near x = -171.5) hold fewer digits than the bound above.
 
     Raises
     ------
@@ -299,9 +302,9 @@ def _check_gamma_arguments(float_a: float, *, float_x: float) -> None:
 @type_checker
 def _check_gamma_resolvable(float_a: float, *, float_x: float) -> None:
     """Raise ``RuntimeError`` for a shape whose prefactor cancels too far in ``float64``."""
-    if float_x > 0.0 and float_a > _MAX_SHAPE:
+    if float_x > 0.0 and float_a > _MAX_GAMMA_SHAPE:
         raise RuntimeError(
-            f"incomplete gamma cannot resolve shapes above {_MAX_SHAPE:g}, got a={float_a}"
+            f"incomplete gamma cannot resolve shapes above {_MAX_GAMMA_SHAPE:g}, got a={float_a}"
         )
 
 
@@ -309,7 +312,7 @@ def _check_gamma_resolvable(float_a: float, *, float_x: float) -> None:
 def _check_converged(*, bool_converged: bool, str_name: str) -> None:
     """Raise ``RuntimeError`` when an iteration stopped on its budget without converging."""
     if not bool_converged:
-        raise RuntimeError(f"{str_name} did not converge (limit {_MAX_ITERATIONS})")
+        raise RuntimeError(f"{str_name} did not converge within its iteration limit")
 
 
 @type_checker
@@ -325,21 +328,30 @@ def _gamma_prefactor(float_a: float, *, float_x: float) -> float:
 
 
 @type_checker
+def _gamma_budget(float_a: float, *, float_scale: float) -> int:
+    """Return the iteration cap, growing with √a; 0 when the scale has underflowed."""
+    int_extra = int(_GAMMA_ITERATIONS_PER_ROOT_SHAPE * math.sqrt(float_a))
+    return (_MAX_ITERATIONS + int_extra) * (float_scale > 0.0)
+
+
+@type_checker
 def _gamma_series(float_a: float, *, float_x: float) -> float:
     """Return ``P(a, x)`` by its power series, converging fast for ``x < a + 1``."""
     float_term = 1.0
     float_total = float_term
     int_n = 0
-    while abs(float_term) >= abs(float_total) * _EPSILON and int_n < _MAX_ITERATIONS:
+    float_log_scale = -float_x + float_a * math.log(float_x) - log_gamma(float_a + 1.0)
+    float_scale = math.exp(float_log_scale)
+    int_budget = _gamma_budget(float_a, float_scale=float_scale)
+    while abs(float_term) >= abs(float_total) * _EPSILON and int_n < int_budget:
         int_n += 1
         float_term *= float_x / (float_a + int_n)
         float_total += float_term
     _check_converged(
-        bool_converged=abs(float_term) < abs(float_total) * _EPSILON,
+        bool_converged=float_scale == 0.0 or abs(float_term) < abs(float_total) * _EPSILON,
         str_name="incomplete gamma series",
     )
-    float_log_scale = -float_x + float_a * math.log(float_x) - log_gamma(float_a + 1.0)
-    return min(float_total * math.exp(float_log_scale), 1.0)
+    return min(float_total * float_scale, 1.0)
 
 
 @type_checker
@@ -352,7 +364,7 @@ def _gamma_continued_fraction(float_a: float, *, float_x: float) -> float:
     float_delta = 0.0
     int_i = 0
     float_prefactor = _gamma_prefactor(float_a, float_x=float_x)
-    int_budget = _MAX_ITERATIONS * (float_prefactor > 0.0)
+    int_budget = _gamma_budget(float_a, float_scale=float_prefactor)
     while abs(float_delta - 1.0) >= _EPSILON and int_i < int_budget:
         int_i += 1
         float_an = -int_i * (int_i - float_a)
@@ -434,16 +446,15 @@ def regularized_lower_incomplete_gamma(float_a: float, *, float_x: float) -> flo
     -------
     float
         P(a, x) in [0, 1]. Observed absolute error (random sampling, not a proof) is at most
-        1e-12 for ``a <= 1e3``, 5e-11 up to 1e4, 1e-8 up to 1e6, 1e-6 up to 1e8 and 1e-4
-        up to 1e10.
+        1e-12 for ``a <= 1e3``, 5e-11 up to 1e4, 1e-8 up to 1e6 and 1e-6 up to 1e8.
 
     Raises
     ------
     ValueError
         If ``a <= 0``, ``x < 0``, or either is NaN or infinite.
     RuntimeError
-        If ``x > 0`` and ``a`` is above 1e10, or the iteration does not converge within
-        10 000 terms, which happens for ``x`` near ``a`` when ``a`` is above about 1.7e6.
+        If ``x > 0`` and ``a`` is above 1e8. Up to that shape every ``x`` converges, a call
+        taking up to about 0.1 s near ``x = a``.
 
     References
     ----------
@@ -481,8 +492,8 @@ def regularized_upper_incomplete_gamma(float_a: float, *, float_x: float) -> flo
     ValueError
         If ``a <= 0``, ``x < 0``, or either is NaN or infinite.
     RuntimeError
-        If ``x > 0`` and ``a`` is above 1e10, or the iteration does not converge within
-        10 000 terms, which happens for ``x`` near ``a`` when ``a`` is above about 1.7e6.
+        If ``x > 0`` and ``a`` is above 1e8. Up to that shape every ``x`` converges, a call
+        taking up to about 0.1 s near ``x = a``.
 
     References
     ----------

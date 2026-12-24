@@ -13,10 +13,11 @@ Branch `feat/10-gamma-beta`.
 
 - [ ] Compare incomplete gamma/beta against `scipy.special.gammainc` / `betainc` once scipy is a
       dev dependency (none is declared yet).
-- [ ] `P(a, a)` hits the 10 000 iteration cap near a = 1.74e6 (measured: a = 1.5e6 converges,
-      a = 2e6 raises `RuntimeError`); an asymptotic expansion would lift it.
+- [ ] `P` and `Q` refuse shapes above 1e8 (time: about 0.1 s there, 0.3 s at 1e10); an
+      asymptotic expansion would lift the limit.
+- [ ] `np.float32` / `np.int64` raise `TypeError` (documented, untested).
 - [ ] Asymptotic `log_beta` for a huge shape: with a = 1 it is off by 1.5 at b = 1e15,
-      so `log_beta`, `beta` and `P`, `Q`, `I_x` refuse shapes above 1e10.
+      so `log_beta`, `beta` and `I_x` refuse shapes above 1e10.
 - [ ] Convergence tolerance: the Lentz loops need `|delta - 1| < eps`; one ulp above 1
       does not count. Consider a few eps.
 - [ ] Runtime type checks inside the hot loops (`_floor_tiny`, `_lentz_step`, the beta
