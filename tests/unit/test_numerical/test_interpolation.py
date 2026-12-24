@@ -5,6 +5,7 @@ from collections.abc import Callable
 import numpy as np
 import pytest
 
+from puremaths.numerical import interpolation
 from puremaths.numerical.interpolation import (
     cubic_spline,
     lagrange_interpolation,
@@ -860,6 +861,63 @@ def test_far_extrapolation_of_a_clamped_parabola_does_not_cancel(
         int_derivative=int_derivative,
     )
     assert arr_out == pytest.approx(fn_expected(float_query))
+
+
+@pytest.mark.filterwarnings("error")
+@pytest.mark.parametrize("fn_method", [linear_interpolation, cubic_spline])
+def test_representable_far_value_emits_no_warning(*, fn_method: Callable[..., object]) -> None:
+    """An intermediate weight that overflows does not leak a warning from a correct result.
+
+    Parameters
+    ----------
+    fn_method : Callable[..., object]
+        Linear or spline interpolation.
+    """
+    arr_out = fn_method(
+        [0.0, 1e-10], arr_y=[1.0, 1.0], arr_x_new=1e300, str_extrapolation="extrapolate"
+    )
+    assert arr_out == 1.0
+
+
+def test_nearest_interpolation_ordinary_queries_skip_exact_arithmetic(
+    *, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Exact fractions are only needed when the two rounded distances are equal.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Replaces the exact comparison with a counter.
+    """
+    list_calls: list[float] = []
+    monkeypatch.setattr(
+        interpolation, "_is_past_midpoint", lambda float_q, **_: list_calls.append(float_q)
+    )
+    nearest_interpolation(LIST_X_KINK, arr_y=LIST_Y_KINK, arr_x_new=[0.3, 0.7, 1.2, 3.0])
+    assert not list_calls
+
+
+def test_linear_interpolation_flat_segment_is_flat() -> None:
+    """Two equal ordinates give that ordinate at every query between them."""
+    float_y = 0.8450311758458678
+    arr_out = linear_interpolation(
+        [0.0, 1.0], arr_y=[float_y, float_y], arr_x_new=np.linspace(0.0, 1.0, 1001)
+    )
+    assert np.all(arr_out == float_y)
+
+
+def test_linear_interpolation_stays_between_neighbouring_ordinates() -> None:
+    """No value leaves the range of its two neighbouring ordinates, not even by rounding."""
+    cls_rng = np.random.default_rng(1)
+    arr_x = np.arange(201.0)
+    arr_y = np.repeat(cls_rng.random(101), 2)[:201]
+    arr_q = cls_rng.uniform(0.0, 200.0, 100_000)
+    arr_i = np.minimum(arr_q.astype(int), 199)
+    arr_out = linear_interpolation(arr_x, arr_y=arr_y, arr_x_new=arr_q)
+    assert np.all(
+        (arr_out >= np.minimum(arr_y[arr_i], arr_y[arr_i + 1]))
+        & (arr_out <= np.maximum(arr_y[arr_i], arr_y[arr_i + 1]))
+    )
 
 
 def test_nearest_interpolation_resolves_a_midpoint_that_rounds() -> None:

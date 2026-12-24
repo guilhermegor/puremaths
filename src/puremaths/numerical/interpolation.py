@@ -170,7 +170,8 @@ def _quotient_of_differences(
     with np.errstate(over="ignore"):
         arr_overflow = np.isinf(np.subtract(arr_a, arr_b)) | np.isinf(np.subtract(arr_c, arr_d))
     arr_s = np.where(arr_overflow, 0.5, 1.0)
-    return np.asarray((arr_a * arr_s - arr_b * arr_s) / (arr_c * arr_s - arr_d * arr_s))
+    with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+        return np.asarray((arr_a * arr_s - arr_b * arr_s) / (arr_c * arr_s - arr_d * arr_s))
 
 
 @type_checker
@@ -192,17 +193,21 @@ def _blend_segment(
 ) -> NDArray[np.float64]:
     """Evaluate the chord at weight ``t``.
 
-    Inside the segment the two-weight form returns both ordinates exactly. Outside it those
-    weights are large and cancel, so the ordinate difference is used while it is finite.
+    Inside the segment the two-weight form returns both ordinates exactly, and is clipped to
+    them because its rounding can step one unit outside. Outside the segment those weights are
+    large and cancel, so the ordinate difference is used while it is finite.
     """
     with np.errstate(over="ignore", invalid="ignore"):
         arr_delta = np.subtract(arr_y1, arr_y0)
         arr_outside = ((arr_t < 0.0) | (arr_t > 1.0)) & np.isfinite(arr_delta)
+        arr_weighted = np.multiply(arr_y0, 1.0 - arr_t) + np.multiply(arr_y1, arr_t)
+        arr_within = np.clip(arr_weighted, np.minimum(arr_y0, arr_y1), np.maximum(arr_y0, arr_y1))
+        arr_inside = (arr_t >= 0.0) & (arr_t <= 1.0)
         return np.asarray(
             np.where(
                 arr_outside,
                 np.add(arr_y0, arr_t * arr_delta),
-                np.multiply(arr_y0, 1.0 - arr_t) + np.multiply(arr_y1, arr_t),
+                np.where(arr_inside, arr_within, arr_weighted),
             )
         )
 
@@ -294,6 +299,29 @@ def _bend_slope(
 def _is_past_midpoint(float_q: float, *, float_low: float, float_high: float) -> bool:
     """Return whether ``float_q`` is strictly closer to ``float_high``, in exact arithmetic."""
     return 2 * Fraction(float_q) > Fraction(float_low) + Fraction(float_high)
+
+
+@type_checker
+def _is_nearer_upper(
+    arr_q: NDArray[np.float64], *, arr_low: ArrayLike, arr_high: ArrayLike
+) -> NDArray[np.bool_]:
+    """Return where each query is strictly closer to ``arr_high`` than to ``arr_low``.
+
+    Rounding is monotonic, so two different rounded distances are already in the right order.
+    Only equal ones can hide a difference, and those are compared in exact arithmetic.
+    """
+    arr_low_f, arr_high_f = as_float_array(arr_low), as_float_array(arr_high)
+    with np.errstate(over="ignore"):
+        arr_below, arr_above = arr_q - arr_low_f, arr_high_f - arr_q
+    arr_upper = np.array(arr_below > arr_above)
+    arr_tied = np.asarray(arr_below == arr_above)
+    arr_upper[arr_tied] = [
+        _is_past_midpoint(float_q, float_low=float_low, float_high=float_high)
+        for float_q, float_low, float_high in zip(
+            arr_q[arr_tied], arr_low_f[arr_tied], arr_high_f[arr_tied], strict=True
+        )
+    ]
+    return arr_upper
 
 
 @type_checker
@@ -423,16 +451,7 @@ def nearest_interpolation(
     arr_x_f, arr_y_f = _validate_sorted_knots(arr_x, arr_y=arr_y)
     arr_q = _apply_extrapolation(arr_x_f, arr_x_new=arr_x_new, str_extrapolation=str_extrapolation)
     arr_i = _segment_index(arr_x_f, arr_q=arr_q)
-    fn_closer_to_upper = np.frompyfunc(
-        lambda float_q, float_low, float_high: _is_past_midpoint(
-            float_q, float_low=float_low, float_high=float_high
-        ),
-        3,
-        1,
-    )
-    arr_upper = np.asarray(
-        fn_closer_to_upper(arr_q, arr_x_f[arr_i], arr_x_f[arr_i + 1]), dtype=bool
-    )
+    arr_upper = _is_nearer_upper(arr_q, arr_low=arr_x_f[arr_i], arr_high=arr_x_f[arr_i + 1])
     return np.asarray(arr_y_f[arr_i + arr_upper.astype(int)])
 
 
@@ -491,6 +510,10 @@ def newton_divided_differences(arr_x: ArrayLike, *, arr_y: ArrayLike) -> NDArray
     """Return the Newton coefficients ``f[x0], f[x0,x1], ..., f[x0,...,xn-1]`` [1]_.
 
     Cost is O(n^2). The coefficients depend on the order of the knots, not on the query.
+
+    A coefficient below the binary64 range is returned as zero without an error: for knots
+    ``[0, 1e200, 2e200]`` and ordinates ``[0, 1, 0]`` the last one is about ``-1e-400``.
+    ``newton_interpolation`` rescales the knots and does not have this limit.
 
     Parameters
     ----------
@@ -718,7 +741,8 @@ def _spline_terms(
     """Return the interval index, its width and the weights ``a`` and ``b`` for each query."""
     arr_i = _segment_index(arr_x, arr_q=arr_q)
     arr_h = arr_x[arr_i + 1] - arr_x[arr_i]
-    return arr_i, arr_h, (arr_x[arr_i + 1] - arr_q) / arr_h, (arr_q - arr_x[arr_i]) / arr_h
+    with np.errstate(over="ignore"):
+        return arr_i, arr_h, (arr_x[arr_i + 1] - arr_q) / arr_h, (arr_q - arr_x[arr_i]) / arr_h
 
 
 @type_checker
