@@ -44,8 +44,10 @@ whose root is $r \approx 8.5274\%$.
 - `converged` is a test on the step (or bracket), not on the residual. Newton and secant can
   report it far from a root when a step is tiny, as for `1/x` from `1e-13`; check `f(root)`
   when that matters.
-- The finite-difference derivative is central with step $6\cdot10^{-6}\max(1,|x|)$, close to the
-  optimal $\varepsilon^{1/3}$ for double precision.
+- The finite-difference derivative is central with step $6\cdot10^{-6}|x|$, relative to $x$ so a
+  root near zero is not differenced across a step larger than itself. When both samples are
+  equal (at $x=0$, or by cancellation) the step is widened to $6\cdot10^{-6}\max(1,|x|)$. Pass
+  `deriv`/`jac` when the function cancels badly near zero.
 - `newton_system` solves the linear system by Gaussian elimination with partial pivoting
   (O(n^3)), written inside this module until `linear_algebra` offers a solver.
 

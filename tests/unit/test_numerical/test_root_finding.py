@@ -3,6 +3,7 @@
 from collections.abc import Callable
 from contextlib import suppress
 from functools import partial
+import math
 
 import numpy as np
 import pytest
@@ -495,3 +496,43 @@ def test_newton_system_survives_jacobian_changing_its_argument() -> None:
     """A Jacobian that overwrites its argument does not move the iterate."""
     result = newton_system(lambda v: v - 2.0, x0=[5.0], jac=_jacobian_zeroing_its_argument)
     np.testing.assert_allclose(result.root, [2.0])
+
+
+def _tiny_cube_gap(x: float) -> float:
+    """``x**3 - 1e-24``, whose root is 1e-8."""
+    return x**3 - 1e-24
+
+
+def test_newton_finite_difference_finds_root_near_zero() -> None:
+    """A step wider than the root gave a slope a thousand times too steep."""
+    result = newton_raphson(_tiny_cube_gap, x0=1e-6, max_iter=100000)
+    assert (result.root, result.converged) == (pytest.approx(1e-8, rel=1e-3), True)
+
+
+def test_newton_system_finite_difference_finds_root_near_zero() -> None:
+    """The Jacobian takes the same relative step."""
+    result = newton_system(lambda v: v**3 - 1e-24, x0=[1e-6])
+    assert (result.root[0], result.converged) == (pytest.approx(1e-8, rel=1e-3), True)
+
+
+def test_newton_finite_difference_stays_inside_the_domain() -> None:
+    """``log`` near zero is never sampled at a negative number."""
+    result = newton_raphson(lambda x: math.log(x) + 14, x0=1e-6)
+    assert result.root == pytest.approx(math.exp(-14), rel=1e-9)
+
+
+def test_newton_finite_difference_widens_a_cancelled_step() -> None:
+    """``exp(x) - 2`` is flat to rounding within ``6e-6 * 1e-12`` of 1e-12."""
+    result = newton_raphson(_exp_gap, x0=1e-12)
+    assert result.root == pytest.approx(0.6931471805599453, abs=1e-9)
+
+
+def _brent_iterations(seed: int) -> int:
+    """Count Brent's iterations on the seeded problem."""
+    func, float_low, float_high = _random_problem(seed)
+    return brent(func, low=float_low, high=float_high).iterations
+
+
+def test_brent_does_not_stall_into_bisection() -> None:
+    """Without the minimum step the slowest seeded problem took over 40 iterations."""
+    assert max(_brent_iterations(seed) for seed in range(INT_SEEDS)) <= 20

@@ -7,6 +7,7 @@ change. ``newton_system`` replaces ``scipy.optimize.fsolve`` for square systems.
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 import math
 import sys
 from typing import NamedTuple, TypeVar
@@ -227,12 +228,26 @@ class _Point(NamedTuple):
 
 
 @type_checker
+def _central_quotient(rise_over: Callable[[float], ArrayLike], *, x: float) -> NDArray[np.float64]:
+    """Divide the rise of a function across ``x`` by the run, with a step relative to ``x``.
+
+    An entry whose two samples are equal is taken again over ``6e-6 * max(1, |x|)``.
+    """
+    float_h = FLOAT_DIFFERENCE_STEP * abs(x)
+    arr_rise = np.asarray(rise_over(float_h), dtype=np.float64)
+    if np.all(arr_rise):
+        return arr_rise / (2 * float_h)
+    float_wide = FLOAT_DIFFERENCE_STEP * max(1.0, abs(x))
+    arr_wide = np.asarray(rise_over(float_wide), dtype=np.float64) / (2 * float_wide)
+    return np.where(arr_rise != 0, arr_rise / (2 * (float_h or float_wide)), arr_wide)
+
+
+@type_checker
 def _central_slope(func: Callable[[float], float]) -> Callable[[float], float]:
     """Return a central finite-difference derivative of ``func``."""
 
     def slope(x: float) -> float:
-        float_h = FLOAT_DIFFERENCE_STEP * max(1.0, abs(x))
-        return (func(x + float_h) - func(x - float_h)) / (2 * float_h)
+        return float(_central_quotient(lambda h: func(x + h) - func(x - h), x=float(x)))
 
     return slope
 
@@ -277,8 +292,8 @@ def newton_raphson(
     x0 : float
         Starting point.
     deriv : Callable[[float], float] | None
-        Analytic derivative; a central difference with step ``6e-6 * max(1, |x|)`` is used
-        when omitted.
+        Analytic derivative; a central difference with step ``6e-6 * |x|`` is used when
+        omitted, widened to ``6e-6 * max(1, |x|)`` when both samples are equal.
     tol : float
         Stop when the step is at most ``tol + 4 * sys.float_info.epsilon * abs(x)`` or
         ``func`` is exactly zero.
@@ -449,11 +464,24 @@ def _brent_must_bisect(state: _Brent, *, candidate: float, tol: float) -> bool:
 
 
 @type_checker
+def _brent_point(state: _Brent, *, tol: float) -> tuple[float, bool]:
+    """Choose the next point to evaluate, and say whether it came from bisection.
+
+    A point closer to ``b`` than half the threshold is pushed that far toward ``a``, so the
+    far end of the bracket moves once ``b`` has reached the root (Brent's minimum step).
+    """
+    float_cand = _brent_candidate(state)
+    float_delta = 0.5 * _slack(tol, x=state.b)
+    if abs(float_cand - state.b) < float_delta:
+        return state.b + math.copysign(float_delta, state.a - state.b), False
+    bool_bisect = bool(_brent_must_bisect(state, candidate=float_cand, tol=tol))
+    return (_midpoint(state.a, high=state.b) if bool_bisect else float_cand), bool_bisect
+
+
+@type_checker
 def _brent_step(func: Callable[[float], float], *, state: _Brent, tol: float) -> _Brent:
     """One Brent iteration: interpolate or bisect, then keep the sign-changing side."""
-    float_cand = _brent_candidate(state)
-    bool_bisect = _brent_must_bisect(state, candidate=float_cand, tol=tol)
-    float_s = _midpoint(state.a, high=state.b) if bool_bisect else float_cand
+    float_s, bool_bisect = _brent_point(state, tol=tol)
     float_fs = func(float_s)
     if (state.fa > 0) != (float_fs > 0) and float_fs != 0:
         moved = state._replace(b=float_s, fb=float_fs)
@@ -506,7 +534,7 @@ def brent(
 
     Notes
     -----
-    A textbook variant of Brent's zero finder [1]_, without its minimum step.
+    A textbook variant of Brent's zero finder [1]_, with its minimum step.
 
     References
     ----------
@@ -600,15 +628,28 @@ def _checked_jacobian(
 
 
 @type_checker
+def _rise_along(
+    step: float,
+    *,
+    func: Callable[[NDArray[np.float64]], NDArray[np.float64]],
+    x: NDArray[np.float64],
+    direction: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """Return ``func(x + step * direction) - func(x - step * direction)``."""
+    return func(x + step * direction) - func(x - step * direction)
+
+
+@type_checker
 def _central_jacobian(
     func: Callable[[NDArray[np.float64]], NDArray[np.float64]], *, x: NDArray[np.float64]
 ) -> NDArray[np.float64]:
     """Central finite-difference Jacobian, one column per variable."""
     list_cols = []
     for int_j in range(x.size):
-        arr_h = np.zeros(x.size)
-        arr_h[int_j] = FLOAT_DIFFERENCE_STEP * max(1.0, abs(float(x[int_j])))
-        list_cols.append((func(x + arr_h) - func(x - arr_h)) / (2 * arr_h[int_j]))
+        arr_unit = np.zeros(x.size)
+        arr_unit[int_j] = 1.0
+        rise_over = partial(_rise_along, func=func, x=x, direction=arr_unit)
+        list_cols.append(_central_quotient(rise_over, x=float(x[int_j])))
     return np.column_stack(list_cols)
 
 
