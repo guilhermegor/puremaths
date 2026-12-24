@@ -38,7 +38,10 @@ $\theta = 2\,\operatorname{atan2}(\|\hat a - \hat b\|, \|\hat a + \hat b\|)$, wi
   unit upper triangular matrix with $-1$ above the diagonal has all pivots 1), so neither
   `solve` nor `matrix_rank` is a reliable test of near singularity.
 - **Determinant.** It has no singularity guard, so do not test singularity with
-  `determinant(A) == 0`.
+  `determinant(A) == 0`. For an exactly singular matrix near the float64 limit, rounding alone
+  can give a huge value or infinity.
+- **Zero tolerance.** `matrix_rank(A, float_tolerance=0)` can return less than the exact rank,
+  because rounding can absorb a tiny entry.
 - **Guards.** Non-square input, shape mismatches, zero vectors in `angle_between` and a
   Minkowski order below 1 raise `ValueError`, as do NaN, infinite or empty vector inputs.
 - **Range.** `solve`, `determinant` and `matrix_rank` work on the data as given. If an

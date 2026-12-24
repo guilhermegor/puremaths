@@ -683,7 +683,8 @@ def matrix_rank(arr_matrix: ArrayLike, *, float_tolerance: float | None = None) 
 
     Counting pivots is not a reliable test of near singularity: a unit upper triangular
     matrix with -1 above the diagonal has all pivots 1 at any size, yet at 60 by 60 it is
-    singular to working precision.
+    singular to working precision. Even with ``float_tolerance=0``, rounding can absorb a
+    tiny entry and lose a pivot, so the count can fall below the exact rank.
 
     References
     ----------
