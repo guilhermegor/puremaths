@@ -469,7 +469,7 @@ def test_lagrange_interpolation_inf_ordinate_raises() -> None:
 
 def test_linear_interpolation_complex_query_raises() -> None:
     """A complex query is rejected instead of silently losing its imaginary part."""
-    with pytest.raises(ValueError, match="complex"):
+    with pytest.raises(TypeError, match="complex"):
         linear_interpolation(
             LIST_X_KINK, arr_y=LIST_Y_KINK, arr_x_new=np.array([complex(0.5, float("inf"))])
         )
@@ -676,7 +676,7 @@ def test_unresolvable_knot_spacing_raises(*, fn_method: Callable[..., object]) -
 
 def test_newton_interpolation_complex_knots_raise() -> None:
     """Complex knots are rejected instead of losing their imaginary part."""
-    with pytest.raises(ValueError, match="complex"):
+    with pytest.raises(TypeError, match="complex"):
         newton_interpolation(np.array([0j, 1 + 1j]), arr_y=[0.0, 1.0], arr_x_new=0.5)
 
 
@@ -937,3 +937,84 @@ def test_nearest_interpolation_picks_closer_knot_when_midpoint_rounds_up() -> No
         [1.0, 1.0 + 3 * float_ulp], arr_y=[0.0, 1.0], arr_x_new=1.0 + 2 * float_ulp
     )
     assert arr_out == 1.0
+
+
+def test_cubic_spline_slope_between_huge_ordinates_is_representable() -> None:
+    """The rise of 2e308 overflows, but over a width of 4 the slope is 5e307."""
+    arr_out = cubic_spline([0.0, 4.0], arr_y=[-1e308, 1e308], arr_x_new=1.0, int_derivative=1)
+    assert arr_out == pytest.approx(5e307)
+
+
+@pytest.mark.filterwarnings("error")
+@pytest.mark.parametrize(
+    ("fn_method", "list_x", "list_y", "float_query", "dict_extra"),
+    [
+        (lagrange_interpolation, [0.0, 1.0, 2.0], [0.0, 1.0, 0.0], 1e200, {}),
+        (lagrange_interpolation, [0.0, 1.0], [1e308, 1e308], 3.0, {}),
+        (newton_interpolation, [0.0, 1.0, 2.0], [0.0, 1.0, 0.0], 1e200, {}),
+        (
+            newton_interpolation,
+            [0.0, 1e-300],
+            [1.0, 2.0],
+            1e300,
+            {},
+        ),
+        (
+            cubic_spline,
+            [0.0, 1e-300],
+            [0.0, 1.0],
+            1e300,
+            {"str_extrapolation": "extrapolate"},
+        ),
+        (cubic_spline, [0.0, 2.0, 4.0], [-1e308, 1e308, -1e308], 2.0, {}),
+        (
+            cubic_spline,
+            [0.0, 1e300],
+            [0.0, 1.0],
+            5e299,
+            {"str_boundary": "clamped", "float_slope_start": 1e300},
+        ),
+        (
+            cubic_spline,
+            [0.0, 1e-300],
+            [0.0, 1e300],
+            5e-301,
+            {"int_derivative": 1},
+        ),
+    ],
+    ids=[
+        "lagrange-product",
+        "lagrange-sum",
+        "newton-product",
+        "newton-rescaled-query",
+        "spline-rescaled-query",
+        "spline-differences",
+        "spline-scaled-end-slope",
+        "spline-scaled-back-derivative",
+    ],
+)
+def test_overflow_raises_without_a_warning(
+    *,
+    fn_method: Callable[..., object],
+    list_x: list[float],
+    list_y: list[float],
+    float_query: float,
+    dict_extra: dict[str, object],
+) -> None:
+    """An overflowing evaluation reports itself only through ``ValueError``.
+
+    Parameters
+    ----------
+    fn_method : Callable[..., object]
+        An interpolation function.
+    list_x : list[float]
+        Knots.
+    list_y : list[float]
+        Ordinates.
+    float_query : float
+        Query point.
+    dict_extra : dict[str, object]
+        Further arguments.
+    """
+    with pytest.raises(ValueError, match="overflow"):
+        fn_method(list_x, arr_y=list_y, arr_x_new=float_query, **dict_extra)

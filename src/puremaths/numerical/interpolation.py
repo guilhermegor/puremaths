@@ -41,12 +41,7 @@ def _require(*, bool_ok: bool, str_message: str) -> None:
 @type_checker
 def _as_finite_array(arr_input: ArrayLike, *, str_name: str) -> NDArray[np.float64]:
     """Return ``arr_input`` as floats, failing on NaN or infinity (no silent propagation)."""
-    arr_raw = np.asarray(arr_input)
-    _require(
-        bool_ok=not np.iscomplexobj(arr_raw),
-        str_message=f"{str_name} must be real, not complex",
-    )
-    arr_f = as_float_array(arr_input if arr_raw.dtype == object else arr_raw)
+    arr_f = as_float_array(arr_input)
     _require(bool_ok=bool(np.all(np.isfinite(arr_f))), str_message=f"{str_name} must be finite")
     return arr_f
 
@@ -456,6 +451,7 @@ def nearest_interpolation(
 
 
 @type_checker
+@np.errstate(over="ignore", invalid="ignore")
 def lagrange_interpolation(
     arr_x: ArrayLike, *, arr_y: ArrayLike, arr_x_new: ArrayLike
 ) -> NDArray[np.float64]:
@@ -506,6 +502,7 @@ def lagrange_interpolation(
 
 
 @type_checker
+@np.errstate(over="ignore", invalid="ignore")
 def newton_divided_differences(arr_x: ArrayLike, *, arr_y: ArrayLike) -> NDArray[np.float64]:
     """Return the Newton coefficients ``f[x0], f[x0,x1], ..., f[x0,...,xn-1]`` [1]_.
 
@@ -554,6 +551,7 @@ def newton_divided_differences(arr_x: ArrayLike, *, arr_y: ArrayLike) -> NDArray
 
 
 @type_checker
+@np.errstate(over="ignore", invalid="ignore")
 def newton_interpolation(
     arr_x: ArrayLike, *, arr_y: ArrayLike, arr_x_new: ArrayLike
 ) -> NDArray[np.float64]:
@@ -781,7 +779,9 @@ def _spline_slope(
 ) -> NDArray[np.float64]:
     """Evaluate S'(x) on each query's interval."""
     arr_i, arr_h, arr_a, arr_b = _spline_terms(arr_x, arr_q=arr_q)
-    arr_chord = (arr_y[arr_i + 1] - arr_y[arr_i]) / arr_h
+    arr_chord = _quotient_of_differences(
+        arr_y[arr_i + 1], arr_b=arr_y[arr_i], arr_c=arr_x[arr_i + 1], arr_d=arr_x[arr_i]
+    )
     arr_bend = _bend_slope(
         arr_a=arr_a, arr_b=arr_b, arr_m0=arr_m[arr_i] * arr_h, arr_m1=arr_m[arr_i + 1] * arr_h
     )
@@ -811,6 +811,7 @@ _SPLINE_DERIVATIVE = {0: _spline_value, 1: _spline_slope, 2: _spline_curvature}
 
 
 @type_checker
+@np.errstate(over="ignore", invalid="ignore")
 def cubic_spline(
     arr_x: ArrayLike,
     *,
