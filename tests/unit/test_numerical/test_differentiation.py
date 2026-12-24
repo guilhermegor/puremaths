@@ -4,6 +4,7 @@ from collections.abc import Callable
 import math
 import sys
 
+import numpy as np
 import pytest
 
 from puremaths.numerical.differentiation import (
@@ -250,6 +251,41 @@ def test_estimator_non_finite_function_value_raises(
     """
     with pytest.raises(ValueError, match="not finite"):
         estimator(lambda _: value, x=1.0)
+
+
+@pytest.mark.parametrize("estimator", LIST_ESTIMATORS)
+@pytest.mark.parametrize("value", [1j, np.complex128(1j), np.complex128(1 + 0j)])
+def test_estimator_complex_function_value_raises(
+    *, estimator: Callable[..., float], value: complex
+) -> None:
+    """A complex function value is refused instead of losing its imaginary part.
+
+    Parameters
+    ----------
+    estimator : Callable[..., float]
+        Finite-difference routine.
+    value : complex
+        Value returned by the function.
+    """
+    with pytest.raises(TypeError, match=r"func\(.+\) returned a complex value"):
+        estimator(lambda _: value, x=1.0)
+
+
+@pytest.mark.parametrize("estimator", LIST_ESTIMATORS)
+@pytest.mark.parametrize("cast", [int, np.float32, np.int64])
+def test_estimator_real_scalar_function_value_is_accepted(
+    *, estimator: Callable[..., float], cast: type
+) -> None:
+    """Integers and real NumPy scalars are still valid function values.
+
+    Parameters
+    ----------
+    estimator : Callable[..., float]
+        Finite-difference routine.
+    cast : type
+        Type of the returned value.
+    """
+    assert estimator(lambda _: cast(2), x=1.0) == 0.0
 
 
 @pytest.mark.parametrize("estimator", LIST_ESTIMATORS)
