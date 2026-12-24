@@ -37,6 +37,7 @@ nav:
       - Metrics:
           - metrics/index.md
           - Regression metrics: metrics/regression_metrics.md
+          - Classification metrics: metrics/classification_metrics.md
   - API Reference:
       - Overview: api/index.md
       - Reference: api/reference.md

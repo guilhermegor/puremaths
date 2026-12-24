@@ -5,3 +5,4 @@ Scores of a fit and criteria for choosing between models. This part sits above `
 | Page | Contents |
 |---|---|
 | [Regression metrics](regression_metrics.md) | MSE, MAE, $R^2$, Gaussian log-likelihood, AIC and BIC |
+| [Classification metrics](classification_metrics.md) | Accuracy, confusion matrix, precision, recall, F1, ROC AUC, adjusted Rand |

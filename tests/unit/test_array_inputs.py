@@ -30,6 +30,8 @@ DICT_MATRICES = {
 }
 SET_SHIFTED_PARAMETERS = {"array_y_predicted"}
 DICT_SHIFTED = {"tuple": (2, 3, 4, 5, 6), "list": [2, 3, 4, 5, 6], "range": range(2, 7)}
+SET_BINARY_FUNCTIONS = {"precision_score", "recall_score", "f1_score", "roc_auc_score"}
+DICT_BINARY = {"tuple": (0, 1), "list": [0, 1], "range": range(2)}
 
 
 def _is_array_like(hint: object) -> bool:
@@ -148,6 +150,12 @@ def _result(func: Callable[..., object], *, str_container: str) -> list[object]:
         else dict_kinds[name in SET_MATRIX_PARAMETERS][str_container]
         for name in _array_parameters(func)
     }
+    dict_binary = DICT_BINARY | {"array": np.arange(2)}
+    dict_by_family = {
+        False: dict_values,
+        True: dict.fromkeys(dict_values, dict_binary[str_container]),
+    }
+    dict_values = dict_by_family[func.__name__ in SET_BINARY_FUNCTIONS]
     return np.asarray(_call(func, dict_values=dict_values)).tolist()
 
 
