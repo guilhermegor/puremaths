@@ -114,7 +114,9 @@ def _trapped(fn_compute: Callable[[], _T]) -> _T:
         with np.errstate(over="raise", invalid="raise", divide="raise", under="ignore"):
             return fn_compute()
     except FloatingPointError as cls_error:
-        raise OverflowError(f"elimination leaves the float64 range: {cls_error}") from cls_error
+        raise OverflowError(
+            f"elimination or matrix power leaves the float64 range: {cls_error}"
+        ) from cls_error
 
 
 @type_checker
@@ -646,7 +648,8 @@ def solve(arr_coefficients: ArrayLike, *, arr_constants: ArrayLike) -> NDArray[n
 
     Notes
     -----
-    LU with partial pivoting, as in [1]_. The system is solved as given. If that leaves the
+    LU with partial pivoting, as in [1]_. The system is solved as given, except that a matrix
+    with no entry of 0.5 or more in magnitude is first scaled up with ``b``. If that leaves the
     float64 range, ``A`` and ``b`` are scaled by the same exact power of two and solved again.
 
     The singularity test is relative to the largest entry of ``A``, so a solvable but badly
@@ -655,7 +658,10 @@ def solve(arr_coefficients: ArrayLike, *, arr_constants: ArrayLike) -> NDArray[n
     column of ``A`` by its largest magnitude, and divide each computed unknown by its column's
     factor. Rows alone are not enough for ``[[1e20, 1], [1e20, 2]]``. The test can also miss a
     nearly singular matrix whose pivots are all large. An unknown below the float64 range comes
-    back as zero or subnormal. Products lost below the float range are not checked here, unlike
+    back as zero or subnormal. Products lost below the float range are not checked here, so an
+    unknown well inside the range can also come back as zero: with ``A = [[1, 0, 0],
+    [0, 1e-15, 1], [1e-25, 0, 1e-15]]`` and ``b = [1e-300, 0, 0]``, ``x[1]`` is 0 instead of
+    about ``1e-295``. This is unlike
     in ``determinant`` and ``matrix_rank``.
 
     References

@@ -44,7 +44,8 @@ $\theta = 2\,\operatorname{atan2}(\|\hat a - \hat b\|, \|\hat a + \hat b\|)$, wi
   because rounding can absorb a tiny entry.
 - **Guards.** Non-square input, shape mismatches, zero vectors in `angle_between` and a
   Minkowski order below 1 raise `ValueError`, as do NaN, infinite or empty vector inputs.
-- **Range.** Overflow is always an error: `solve`, `inverse`, `determinant` and `matrix_rank`
+- **Range.** Overflow raises, except that `determinant`, `distance` and `euclidean_distance`
+  return infinity when the result itself is too large. `solve`, `inverse`, `determinant` and `matrix_rank`
   retry once with everything scaled by one exact power of two, then raise `OverflowError`, as do
   `add`, `scalar_multiply`, `matrix_multiply` and `matrix_power`. `determinant` returns `±inf` or
   `0.0` when the result itself leaves float64.
@@ -55,7 +56,9 @@ $\theta = 2\,\operatorname{atan2}(\|\hat a - \hat b\|, \|\hat a + \hat b\|)$, wi
   `np.finfo(float).smallest_normal` to zero first.
 - `determinant` and `matrix_rank` also raise it when a product below that range would be lost
   onto a zero target, as for `[[1, 1e-200], [1e-200, 0]]`.
-- `solve` and `inverse` do not check for such lost products.
+- `solve` and `inverse` do not check for such lost products, so an unknown well inside the
+  float range can come back as zero: with `[[1, 0, 0], [0, 1e-15, 1], [1e-25, 0, 1e-15]]` and
+  `b = [1e-300, 0, 0]`, the second unknown is 0 instead of about $10^{-295}$.
 
 ## Usage
 

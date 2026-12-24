@@ -11,6 +11,11 @@ Branch `feat/17-linear-algebra-core`.
 
 ## Open
 
+- [ ] `solve` can return 0 for a representable unknown when a product underflows in substitution.
+      The zero-target check there would refuse the tridiagonal inverse, so it needs a
+      negligibility test.
+- [ ] `matrix_rank` raises on harmless input: a product lost in an already discarded column, or a
+      huge tolerance on a tiny matrix.
 - [ ] `solve` refuses subnormal entries (a Gaussian kernel tail), because their multipliers are
       subnormal. Accepting them safely needs a negligibility test against each target.
 - [ ] `solve`, `determinant` and `matrix_rank` raise `OverflowError` on some representable
