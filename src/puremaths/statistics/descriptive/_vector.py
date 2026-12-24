@@ -1,35 +1,9 @@
-"""Shared input checks and order-statistic selection for the descriptive modules."""
+"""Order-statistic selection shared by the descriptive modules."""
 
 import numpy as np
-from numpy.typing import ArrayLike, NDArray
+from numpy.typing import NDArray
 
-from puremaths._internal.utils.arrays import as_float_array
 from puremaths._internal.utils.typing import type_checker
-
-
-@type_checker
-def as_sample(array_input: ArrayLike) -> NDArray[np.float64]:
-    """Return ``array_input`` as a non-empty, one-dimensional, finite ``float64`` sample.
-
-    Parameters
-    ----------
-    array_input : ArrayLike
-        The observations.
-
-    Returns
-    -------
-    NDArray[np.float64]
-        The sample as a float array.
-
-    Raises
-    ------
-    ValueError
-        If the input is empty, not one-dimensional, or holds a NaN or an infinity.
-    """
-    array_sample = as_float_array(array_input)
-    if array_sample.ndim != 1 or array_sample.size == 0 or not np.isfinite(array_sample).all():
-        raise ValueError("expected a non-empty one-dimensional array of finite values")
-    return array_sample
 
 
 @type_checker

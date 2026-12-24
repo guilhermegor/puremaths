@@ -5,8 +5,8 @@ import math
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
+from puremaths._internal.utils.arrays import as_sample
 from puremaths._internal.utils.typing import type_checker
-from puremaths.statistics.descriptive._vector import as_sample
 
 
 FLOAT_SMALLEST_NORMAL = float(np.finfo(np.float64).tiny)

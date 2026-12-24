@@ -28,8 +28,6 @@ DICT_MATRICES = {
     "list": [list(row) for row in LIST_ROWS],
     "range": LIST_ROWS,
 }
-SET_SHIFTED_PARAMETERS = {"array_y_predicted"}
-DICT_SHIFTED = {"tuple": (2, 3, 4, 5, 6), "list": [2, 3, 4, 5, 6], "range": range(2, 7)}
 
 
 def _is_array_like(hint: object) -> bool:
@@ -67,6 +65,26 @@ def _array_parameters(func: Callable[..., object]) -> tuple[str, ...]:
     dict_hints = get_type_hints(func)
     dict_hints.pop("return", None)
     return tuple(name for name, hint in dict_hints.items() if _is_array_like(hint))
+
+
+def _separate_predictions(dict_values: dict[str, object]) -> dict[str, object]:
+    """Reverse predictions that equal the observations: a perfect fit has no log-likelihood.
+
+    Parameters
+    ----------
+    dict_values : dict[str, object]
+        Value of each array parameter.
+
+    Returns
+    -------
+    dict[str, object]
+        The same values, with ``array_y_predicted`` reversed if it is the ``array_y`` object.
+    """
+    return dict_values | {
+        name: value[::-1]
+        for name, value in dict_values.items()
+        if name == "array_y_predicted" and value is dict_values.get("array_y")
+    }
 
 
 def _public_functions() -> list[Callable[..., object]]:
@@ -117,7 +135,7 @@ def _call(func: Callable[..., object], *, dict_values: dict[str, object]) -> obj
         name: value
         for name, value in DICT_SCALAR_ARGUMENTS.items()
         if name in cls_signature.parameters
-    } | dict_values
+    } | _separate_predictions(dict_values)
     str_first = next(iter(cls_signature.parameters))
     return func(dict_all.pop(str_first), **dict_all)
 
@@ -141,11 +159,8 @@ def _result(func: Callable[..., object], *, str_container: str) -> list[object]:
         False: DICT_VECTORS | {"array": np.array(LIST_VECTOR)},
         True: DICT_MATRICES | {"array": np.array([list(row) for row in LIST_ROWS])},
     }
-    dict_shifted = DICT_SHIFTED | {"array": np.arange(2, 7)}
     dict_values = {
-        name: dict_shifted[str_container]
-        if name in SET_SHIFTED_PARAMETERS
-        else dict_kinds[name in SET_MATRIX_PARAMETERS][str_container]
+        name: dict_kinds[name in SET_MATRIX_PARAMETERS][str_container]
         for name in _array_parameters(func)
     }
     return np.asarray(_call(func, dict_values=dict_values)).tolist()
@@ -227,6 +242,9 @@ DICT_ARGUMENTS = {
     "array_y": ARRAY_DATA**2,
     "array_data": np.column_stack([ARRAY_DATA, ARRAY_DATA**2]),
     "array_returns": ARRAY_DATA / 1000,
+    "float_log_likelihood": -12.5,
+    "int_parameters": 3,
+    "int_observations": 50,
     "x": 0.5,
     "h": 1e-3,
     "float_q": 0.5,
@@ -237,9 +255,6 @@ DICT_ARGUMENTS = {
     "derivative": 1,
     "error_order": 2,
     "bool_fisher": True,
-    "float_log_likelihood": -12.5,
-    "int_parameters": 3,
-    "int_observations": 50,
 }
 DICT_CASTS = {float: (np.float64, np.float32), int: (np.int64, np.int8), bool: (np.bool_,)}
 DICT_INTEGRAL = {"x": 2, "h": 1, "float_q": 1}
