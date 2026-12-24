@@ -351,9 +351,10 @@ def _scaled_norm(arr_gap: NDArray[np.float64], *, float_order: float) -> float:
     float_scale = float(np.max(arr_gap))
     if not np.isfinite(float_scale):
         return float_scale
-    return float_scale * float(
-        np.sum((arr_gap / (float_scale or 1.0)) ** float_order) ** (1.0 / float_order)
-    )
+    with np.errstate(under="ignore"):
+        return float_scale * float(
+            np.sum((arr_gap / (float_scale or 1.0)) ** float_order) ** (1.0 / float_order)
+        )
 
 
 @type_checker
@@ -368,8 +369,8 @@ def _squared_step(
 @type_checker
 def _power(arr_base: NDArray[np.float64], *, int_exponent: int) -> NDArray[np.float64]:
     """Raise a square matrix to a non-negative power by repeated squaring."""
-    arr_result = identity(arr_base.shape[0])
-    for str_bit in bin(int_exponent)[2:]:
+    arr_result = arr_base.copy() if int_exponent else identity(arr_base.shape[0])
+    for str_bit in bin(int_exponent)[3:]:
         arr_result = _squared_step(arr_result, arr_base=arr_base, str_bit=str_bit)
     return arr_result
 
@@ -435,7 +436,7 @@ def scalar_multiply(arr_input: ArrayLike, *, float_scalar: float) -> NDArray[np.
     OverflowError
         If the product exceeds the float64 range.
     """
-    with np.errstate(over="ignore"):
+    with np.errstate(over="ignore", under="ignore"):
         arr_out = np.asarray(_finite(arr_input) * _finite(float_scalar))
     _require_in_range(arr_out, str_name="scalar product")
     return arr_out
@@ -518,7 +519,7 @@ def matrix_multiply(arr_left: ArrayLike, *, arr_right: ArrayLike) -> NDArray[np.
     """
     arr_a, arr_b = _matrix(arr_left), _matrix(arr_right)
     _conformable(arr_a, arr_right=arr_b)
-    with np.errstate(over="ignore", invalid="ignore"):
+    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
         arr_out = _product(arr_a, arr_right=arr_b)
     _require_in_range(arr_out, str_name="matrix product")
     return arr_out
@@ -614,7 +615,7 @@ def determinant(arr_matrix: ArrayLike) -> float:
     for float_factor in arr_mantissas:
         float_mantissa, int_carry = math.frexp(float_mantissa * float(float_factor))
         int_exponent += int_carry
-    with np.errstate(over="ignore"):
+    with np.errstate(over="ignore", under="ignore"):
         return float(np.ldexp(float_mantissa, int_exponent))
 
 
@@ -854,11 +855,12 @@ def angle_between(arr_left: ArrayLike, *, arr_right: ArrayLike) -> float:
        https://people.eecs.berkeley.edu/~wkahan/Mindless.pdf
     """
     arr_a, arr_b = _vectors(arr_left, arr_right=arr_right)
-    arr_ua, arr_ub = _unit_scaled(arr_a), _unit_scaled(arr_b)
-    arr_ua /= np.sqrt(np.sum(arr_ua * arr_ua))
-    arr_ub /= np.sqrt(np.sum(arr_ub * arr_ub))
-    float_gap = float(np.sqrt(np.sum((arr_ua - arr_ub) ** 2)))
-    float_total = float(np.sqrt(np.sum((arr_ua + arr_ub) ** 2)))
+    with np.errstate(under="ignore"):
+        arr_ua, arr_ub = _unit_scaled(arr_a), _unit_scaled(arr_b)
+        arr_ua /= np.sqrt(np.sum(arr_ua * arr_ua))
+        arr_ub /= np.sqrt(np.sum(arr_ub * arr_ub))
+    float_gap = _scaled_norm(np.abs(arr_ua - arr_ub), float_order=2.0)
+    float_total = _scaled_norm(np.abs(arr_ua + arr_ub), float_order=2.0)
     return 2.0 * math.atan2(float_gap, float_total)
 
 

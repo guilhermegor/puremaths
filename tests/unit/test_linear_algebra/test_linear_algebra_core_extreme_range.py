@@ -163,6 +163,7 @@ def _determinant_agrees(arr_matrix: np.ndarray) -> bool:
     fraction_det = sum(_terms(list_rows))
     return float_det is None or (
         abs(fraction_det) >= Fraction(np.finfo(np.float64).max) * (1 - FRACTION_TOLERANCE)
+        and (float_det > 0) == (fraction_det > 0)
         if math.isinf(float_det)
         else abs(Fraction(float_det) - fraction_det) <= _determinant_bound(list_rows)
     )

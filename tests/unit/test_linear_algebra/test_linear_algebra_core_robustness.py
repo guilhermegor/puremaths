@@ -362,3 +362,59 @@ def test_lost_update_before_huge_pivots_raises(*, fn_call: object) -> None:
                 [-7.851895959805049e300, -4.674206593707221e-302, 1.2310441155517344e307],
             ]
         )
+
+
+@pytest.mark.parametrize(
+    ("list_right", "float_expected"),
+    [
+        ([1.0, 1e-170], 1e-170),
+        ([1.0, 1e-200], 1e-200),
+        ([-1.0, 1e-200], np.pi),
+    ],
+)
+def test_angle_between_keeps_tiny_gaps_and_totals(
+    *, list_right: list, float_expected: float
+) -> None:
+    """Squaring a gap of 1e-200 underflows, so the norms must be scaled.
+
+    Parameters
+    ----------
+    list_right : list
+        The second vector.
+    float_expected : float
+        The angle in radians.
+    """
+    float_angle = angle_between([1.0, 0.0], arr_right=list_right)
+    assert float_angle == pytest.approx(float_expected, rel=1e-15, abs=0.0)
+
+
+@pytest.mark.parametrize(
+    ("fn_call", "float_expected"),
+    [
+        (lambda: matrix_multiply([[1e-200]], arr_right=[[1e-200]]), 0.0),
+        (lambda: determinant(np.diag([1e-200, 1e-200])), 0.0),
+        (lambda: scalar_multiply([1e-200], float_scalar=1e-200), 0.0),
+        (lambda: distance([0.0, 0.0], arr_right=[1.0, 1e-200]), 1.0),
+        (lambda: angle_between([1.0, 1e-200], arr_right=[0.0, 1.0]), np.pi / 2),
+    ],
+)
+def test_underflow_is_silent_even_when_the_caller_raises_on_it(
+    *, fn_call: object, float_expected: float
+) -> None:
+    """A caller's ``np.errstate(under="raise")`` does not leak a FloatingPointError.
+
+    Parameters
+    ----------
+    fn_call : object
+        Call that underflows internally.
+    float_expected : float
+        Its value, with underflow flushed to zero.
+    """
+    with np.errstate(under="raise"):
+        assert np.all(fn_call() == pytest.approx(float_expected))
+
+
+def test_matrix_power_of_one_does_not_alias_the_input() -> None:
+    """The result is a new array, so writing to it leaves the input alone."""
+    arr_input = np.array([[1.0, 2.0], [3.0, 4.0]])
+    assert not np.shares_memory(matrix_power(arr_input, int_exponent=1), arr_input)
