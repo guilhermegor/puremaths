@@ -39,7 +39,7 @@ All seven public functions return approximations, so they are `float64`, not `De
 - **Precision degrades with argument size.** The figures on this page were measured for moderate
   arguments (gamma up to 171, $a$ and $b$ up to a few tens). `log_beta` and the prefactors of
   $P$, $Q$ and $I_x$ subtract large $\ln\Gamma$ values, so their absolute error grows with the
-  shape parameters; for shapes near $10^{10}$ expect errors many orders above $10^{-14}$ in `log_beta`. $P$ and $Q$ never reach such shapes: near $x \approx a$ the series needs a number of terms that grows like $\sqrt{a}$, and $P(a, a)$ raises `RuntimeError` from $a \approx 1.74\cdot 10^{6}$ (measured: converges at $1.5\cdot 10^{6}$, raises at $2\cdot 10^{6}$). $I_x$ has the same cap: at $x = 1/2$ it converges for $a = b = 5\cdot 10^{9}$, with errors near $10^{-5}$, and raises at $10^{10}$. With $a = 1$, `log_beta` is off by $0.06$ at $b = 10^{13}$, $1.5$ at $10^{15}$ and $48$ at $10^{21}$, and `beta` with it. So $I_x$ raises `RuntimeError` for a shape above $10^{10}$ (unless $x$ is 0 or 1); up to that limit the measured error with $a = 1$ is at most $2.1\cdot 10^{-5}$. $P$, $Q$ and $I_x$ raise `OverflowError` when a shape is above about $2.5\cdot 10^{305}$.
+  shape parameters; for shapes near $10^{10}$ expect errors many orders above $10^{-14}$ in `log_beta`. $P$, $Q$ and $I_x$ therefore raise `RuntimeError` for a shape above $10^{10}$ (except at $x = 0$, and at $x = 1$ for $I_x$). Below that limit the measured absolute error against mpmath is at most about $10^{-12}$ for shapes up to $10^3$, $10^{-11}$ at $10^4$, $10^{-9}$ at $10^6$, $2\cdot 10^{-7}$ at $10^8$ and $2.1\cdot 10^{-5}$ at $10^{10}$. `log_beta` has no limit: with $a = 1$ it is off by $0.06$ at $b = 10^{13}$, $1.5$ at $10^{15}$ and $48$ at $10^{21}$, and `beta` with it. Near $x \approx a$ the series needs a number of terms that grows like $\sqrt{a}$, so $P(a, a)$ also raises `RuntimeError` from $a \approx 1.74\cdot 10^{6}$ (measured: converges at $1.5\cdot 10^{6}$, raises at $2\cdot 10^{6}$). $I_x$ has the same iteration cap: at $x = 1/2$ it converges for $a = b = 5\cdot 10^{9}$ and raises at $10^{10}$.
 - **Non-finite input**: NaN and infinities raise `ValueError` in every public function.
 - **Beta**: $\exp(\ln\Gamma(a) + \ln\Gamma(b) - \ln\Gamma(a+b))$, which never overflows
   prematurely. It raises `OverflowError` when $B$ itself exceeds float64, and `log_gamma` and
@@ -52,7 +52,7 @@ All seven public functions return approximations, so they are `float64`, not `De
   relative precision instead of cancelling against 1.
 - **I_x(a, b)**: Lentz continued fraction, used directly when $x < (a+1)/(a+b+2)$ and through
   the symmetry $I_x(a,b) = 1 - I_{1-x}(b,a)$ otherwise, so the fraction always converges fast.
-  Absolute error is about $10^{-14}$ in the tests.
+  Absolute error is about $10^{-14}$ in the closed-form tests; the sweep bounds are listed above.
 
 Every argument after the first is keyword-only (`beta(2.0, float_b=3.0)`), which is the
 repository's one-positional-argument rule.

@@ -43,7 +43,7 @@ _LANCZOS_COEFFICIENTS: tuple[float, ...] = (
     1.5056327351493116e-7,
 )
 _MAX_ITERATIONS = 10_000
-_MAX_BETA_SHAPE = 1e10
+_MAX_SHAPE = 1e10
 _EPSILON = sys.float_info.epsilon
 _TINY = 1e-300
 _LOG_FLOAT_MAX = math.log(sys.float_info.max)
@@ -291,6 +291,15 @@ def _check_gamma_arguments(float_a: float, *, float_x: float) -> None:
 
 
 @type_checker
+def _check_gamma_resolvable(float_a: float, *, float_x: float) -> None:
+    """Raise ``RuntimeError`` for a shape whose prefactor cancels too far in ``float64``."""
+    if float_x > 0.0 and float_a > _MAX_SHAPE:
+        raise RuntimeError(
+            f"incomplete gamma cannot resolve shapes above {_MAX_SHAPE:g}, got a={float_a}"
+        )
+
+
+@type_checker
 def _check_converged(*, bool_converged: bool, str_name: str) -> None:
     """Raise ``RuntimeError`` when an iteration stopped on its budget without converging."""
     if not bool_converged:
@@ -416,15 +425,16 @@ def regularized_lower_incomplete_gamma(float_a: float, *, float_x: float) -> flo
     Returns
     -------
     float
-        P(a, x) in [0, 1], absolute error about 1e-14.
+        P(a, x) in [0, 1]. Absolute error is at most about 1e-13 for ``a <= 100`` and grows
+        with ``a``: 1e-11 at 1e4, 1e-9 at 1e6, 1e-7 at 1e8 and 1e-5 at 1e10.
 
     Raises
     ------
     ValueError
         If ``a <= 0``, ``x < 0``, or either is NaN or infinite.
     RuntimeError
-        If the iteration does not converge within 10 000 terms, which happens for ``x``
-        near ``a`` when ``a`` is above about 1.7e6.
+        If ``x > 0`` and ``a`` is above 1e10, or the iteration does not converge within
+        10 000 terms, which happens for ``x`` near ``a`` when ``a`` is above about 1.7e6.
 
     References
     ----------
@@ -434,6 +444,7 @@ def regularized_lower_incomplete_gamma(float_a: float, *, float_x: float) -> flo
     """
     float_a, float_x = float(float_a), float(float_x)
     _check_gamma_arguments(float_a, float_x=float_x)
+    _check_gamma_resolvable(float_a, float_x=float_x)
     return _LOWER_BY_REGION[_gamma_region(float_a, float_x=float_x)](float_a, float_x=float_x)
 
 
@@ -454,14 +465,15 @@ def regularized_upper_incomplete_gamma(float_a: float, *, float_x: float) -> flo
     Returns
     -------
     float
-        Q(a, x) in [0, 1].
+        Q(a, x) in [0, 1], with the same absolute error as P.
 
     Raises
     ------
     ValueError
         If ``a <= 0``, ``x < 0``, or either is NaN or infinite.
     RuntimeError
-        If the iteration does not converge within 10 000 terms.
+        If ``x > 0`` and ``a`` is above 1e10, or the iteration does not converge within
+        10 000 terms, which happens for ``x`` near ``a`` when ``a`` is above about 1.7e6.
 
     References
     ----------
@@ -471,6 +483,7 @@ def regularized_upper_incomplete_gamma(float_a: float, *, float_x: float) -> flo
     """
     float_a, float_x = float(float_a), float(float_x)
     _check_gamma_arguments(float_a, float_x=float_x)
+    _check_gamma_resolvable(float_a, float_x=float_x)
     return _UPPER_BY_REGION[_gamma_region(float_a, float_x=float_x)](float_a, float_x=float_x)
 
 
@@ -541,17 +554,22 @@ def _check_beta_arguments(float_a: float, *, float_b: float, float_x: float) -> 
 
 
 @type_checker
-def _beta_front(float_a: float, *, float_b: float, float_x: float) -> float:
-    """Return ``x^a (1-x)^b / B(a, b)``, evaluated in log space."""
-    float_log_front = float_a * math.log(float_x) + float_b * math.log1p(-float_x)
-    return math.exp(float_log_front - log_beta(float_a, float_b=float_b))
+def _beta_term(float_a: float, *, float_b: float, float_x: float) -> float:
+    """Return ``x^a (1-x)^b / (a B(a, b))``, evaluated in log space.
+
+    ``a B(a, b)`` is taken as ``Γ(a+1) Γ(b) / Γ(a+b)``, which needs no ``1/a``.
+    """
+    float_log_power = float_a * math.log(float_x) + float_b * math.log1p(-float_x)
+    float_log_scale = log_gamma(float_a + 1.0) + log_gamma(float_b) - log_gamma(float_a + float_b)
+    return math.exp(float_log_power - float_log_scale)
 
 
 @type_checker
 def _beta_direct(float_a: float, *, float_b: float, float_x: float) -> float:
     """Return ``I_x(a, b)`` from the continued fraction, valid for small ``x``."""
     float_fraction = _beta_continued_fraction(float_a, float_b=float_b, float_x=float_x)
-    return _beta_front(float_a, float_b=float_b, float_x=float_x) * float_fraction / float_a
+    float_term = _beta_term(float_a, float_b=float_b, float_x=float_x)
+    return min(float_term * float_fraction, 1.0)
 
 
 @type_checker
@@ -572,9 +590,9 @@ _BETA_SIDE: tuple[_BetaRegion, ...] = (_beta_direct, _beta_swapped)
 @type_checker
 def _check_resolvable(float_a: float, *, float_b: float) -> None:
     """Raise ``RuntimeError`` for shapes whose ``ln B`` cancels too far in ``float64``."""
-    if max(float_a, float_b) > _MAX_BETA_SHAPE:
+    if max(float_a, float_b) > _MAX_SHAPE:
         raise RuntimeError(
-            f"incomplete beta cannot resolve shapes above {_MAX_BETA_SHAPE:g}, "
+            f"incomplete beta cannot resolve shapes above {_MAX_SHAPE:g}, "
             f"got a={float_a}, b={float_b}"
         )
 

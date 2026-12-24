@@ -1,6 +1,7 @@
 """Reference values, properties and domain errors of the gamma and beta functions."""
 
 from collections.abc import Callable
+import itertools
 import math
 
 import numpy as np
@@ -429,7 +430,7 @@ def test_incomplete_beta_unresolvable_complement_raises_runtime_error() -> None:
 
 def test_incomplete_gamma_shape_beyond_unit_spacing_raises_runtime_error() -> None:
     """At a = x = 1e16, a + 1 rounds to a, and the answer is RuntimeError, not a zero divide."""
-    with pytest.raises(RuntimeError, match="did not converge"):
+    with pytest.raises(RuntimeError, match="cannot resolve"):
         regularized_lower_incomplete_gamma(1e16, float_x=1e16)
 
 
@@ -447,3 +448,73 @@ def test_incomplete_beta_shape_above_limit_is_refused_not_wrong() -> None:
     """I_x(1, 1e15) at x = 1e-15 came out as 2.7; the true value is 1 - 1/e."""
     with pytest.raises(RuntimeError, match="cannot resolve"):
         regularized_incomplete_beta(1.0, float_b=1e15, float_x=1e-15)
+
+
+@pytest.mark.parametrize(
+    ("float_a", "float_x"),
+    list(
+        itertools.product((5e-324, 1e-20, 0.5, 10.0, 1e4, 1e10), (5e-324, 1e-8, 1.0, 1e3, 1e308))
+    ),
+)
+def test_incomplete_gamma_extreme_grid_stays_in_range(float_a: float, *, float_x: float) -> None:
+    """P and Q are probabilities at every corner of the supported domain."""
+    float_p = regularized_lower_incomplete_gamma(float_a, float_x=float_x)
+    float_q = regularized_upper_incomplete_gamma(float_a, float_x=float_x)
+    assert (min(float_p, float_q) >= 0.0, max(float_p, float_q) <= 1.0) == (True, True)
+
+
+@pytest.mark.parametrize(
+    ("float_a", "float_b", "float_x"),
+    list(
+        itertools.product(
+            (5e-324, 1e-20, 0.5, 10.0, 1e4),
+            (5e-324, 1e-20, 0.5, 10.0, 1e4),
+            (5e-324, 1e-10, 0.05, 0.5, 0.95, 1.0 - 1e-10),
+        )
+    ),
+)
+def test_incomplete_beta_extreme_grid_stays_in_range(
+    float_a: float, *, float_b: float, float_x: float
+) -> None:
+    """I_x is a probability at every corner of the supported domain."""
+    assert 0.0 <= regularized_incomplete_beta(float_a, float_b=float_b, float_x=float_x) <= 1.0
+
+
+@pytest.mark.parametrize(
+    ("float_a", "float_x", "float_q", "float_tolerance"),
+    [
+        (1e4, 10100.0, 0.15865124955282038, 1e-11),
+        (1e4, 10500.0, 4.2758724550596473e-7, 1e-11),
+        (1e6, 1001000.0, 0.15865521363165971, 1e-9),
+        (1e6, 1005000.0, 2.9874901401146349e-7, 1e-9),
+        (1e8, 100010000.0, 0.15865525352820119, 1e-7),
+        (1e8, 100050000.0, 2.8784296868527811e-7, 1e-7),
+        (1e10, 10000100000.0, 0.15865525392742423, 1e-5),
+        (1e10, 10000500000.0, 2.8677052963671239e-7, 1e-5),
+    ],
+)
+def test_upper_incomplete_gamma_large_shape_matches_within_documented_error(
+    float_a: float, *, float_x: float, float_q: float, float_tolerance: float
+) -> None:
+    """Q(a, a + k√a) against mpmath 1.4.1 quadrature of the gamma density at 60 digits."""
+    assert regularized_upper_incomplete_gamma(float_a, float_x=float_x) == pytest.approx(
+        float_q, abs=float_tolerance
+    )
+
+
+@pytest.mark.parametrize(
+    "fn_call", [regularized_lower_incomplete_gamma, regularized_upper_incomplete_gamma]
+)
+def test_incomplete_gamma_shape_above_limit_is_refused_not_wrong(
+    fn_call: Callable[..., float],
+) -> None:
+    """Q(1e15, 1e15 + 3.2e7) came out as 545.8; the true value is 0.156."""
+    with pytest.raises(RuntimeError, match="cannot resolve"):
+        fn_call(1e15, float_x=1e15 + 3.2e7)
+
+
+def test_incomplete_beta_smallest_subnormal_shape_is_one() -> None:
+    """I_x(a, b) tends to 1 as a tends to 0; it came out as 2.0."""
+    assert regularized_incomplete_beta(5e-324, float_b=10.0, float_x=0.05) == pytest.approx(
+        1.0, abs=1e-12
+    )
