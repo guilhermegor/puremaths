@@ -22,6 +22,8 @@ PATH_REPO = Path(__file__).resolve().parents[2]
         (range(3), [0.0, 1.0, 2.0]),
         (np.array([1, 2], dtype=np.int64), [1.0, 2.0]),
         ([[1, 2], [3, 4]], [[1.0, 2.0], [3.0, 4.0]]),
+        (["1.5", "2"], [1.5, 2.0]),
+        (np.array([1, 2.5], dtype=object), [1.0, 2.5]),
     ],
 )
 def test_as_float_array_ordered_input_returns_float_array(tuple_case: tuple) -> None:
@@ -37,6 +39,30 @@ def test_as_float_array_unordered_input_raises_type_error(array_input: object) -
     """dict, set and frozenset have no element order, so they are refused."""
     with pytest.raises(TypeError, match="not accepted as an array input"):
         as_float_array(array_input)
+
+
+@pytest.mark.parametrize(
+    "array_input",
+    [
+        np.array([1 + 2j, 3 + 0j], dtype=np.complex64),
+        np.array([1 + 2j, 3 + 0j], dtype=np.complex128),
+        np.array([1.0, np.complex64(2j)], dtype=object),
+        np.array([1.0, 2j], dtype=object),
+        [1 + 2j, 3 + 0j],
+        [np.complex64(1 + 2j)],
+        1 + 2j,
+    ],
+)
+def test_as_float_array_complex_input_raises_type_error(array_input: object) -> None:
+    """A complex value is refused instead of losing its imaginary part."""
+    with pytest.raises(TypeError, match="complex values are not accepted"):
+        as_float_array(array_input)
+
+
+def test_as_float_array_float64_array_returns_same_object() -> None:
+    """A float64 array is passed through without a copy."""
+    array_input = np.array([1.0, 2.0])
+    assert as_float_array(array_input) is array_input
 
 
 def test_ruff_banned_api_flags_numpy_linalg_in_src(tmp_path: Path) -> None:
