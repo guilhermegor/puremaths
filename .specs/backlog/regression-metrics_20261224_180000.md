@@ -14,7 +14,5 @@ Branch `feat/21-regression-metrics`.
 - AIC and BIC take a log-likelihood; `int_parameters` counts every estimated parameter,
   the error variance included.
 
-## Open
-
-- `as_sample` is imported from `statistics.descriptive._vector`; moving it to `_internal` is a
-  follow-up, not done here.
+- `as_sample` moved from `statistics.descriptive._vector` to `_internal/utils/arrays.py`,
+  because two sections use it.
