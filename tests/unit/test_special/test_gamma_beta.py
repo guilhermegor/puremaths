@@ -441,3 +441,9 @@ def test_lower_incomplete_gamma_smallest_subnormal_shape_stays_in_range() -> Non
 def test_log_gamma_smallest_subnormal_keeps_precision() -> None:
     """At the smallest subnormal, ln Γ(x) = -ln x."""
     assert log_gamma(5e-324) == pytest.approx(-math.log(5e-324), rel=FLOAT_REL)
+
+
+def test_incomplete_beta_shape_above_limit_is_refused_not_wrong() -> None:
+    """I_x(1, 1e15) at x = 1e-15 came out as 2.7; the true value is 1 - 1/e."""
+    with pytest.raises(RuntimeError, match="cannot resolve"):
+        regularized_incomplete_beta(1.0, float_b=1e15, float_x=1e-15)

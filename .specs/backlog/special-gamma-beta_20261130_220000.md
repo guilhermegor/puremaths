@@ -15,6 +15,8 @@ Branch `feat/10-gamma-beta`.
       dev dependency (none is declared yet).
 - [ ] `P(a, a)` hits the 10 000 iteration cap near a = 1.74e6 (measured: a = 1.5e6 converges,
       a = 2e6 raises `RuntimeError`); an asymptotic expansion would lift it.
+- [ ] Asymptotic `log_beta` for a huge shape: with a = 1 it is off by 1.5 at b = 1e15,
+      so `beta` is wrong there and `I_x` refuses shapes above 1e10.
 
 ## Decisions
 

@@ -43,6 +43,7 @@ _LANCZOS_COEFFICIENTS: tuple[float, ...] = (
     1.5056327351493116e-7,
 )
 _MAX_ITERATIONS = 10_000
+_MAX_BETA_SHAPE = 1e10
 _EPSILON = sys.float_info.epsilon
 _TINY = 1e-300
 _LOG_FLOAT_MAX = math.log(sys.float_info.max)
@@ -222,7 +223,8 @@ def log_beta(float_a: float, *, float_b: float) -> float:
     -------
     float
         ln B(a, b). Absolute error grows with the arguments, since it subtracts large
-        ``ln Γ`` values.
+        ``ln Γ`` values: with ``a = 1`` it is 0.06 at ``b = 1e13``, 1.5 at ``b = 1e15``
+        and 48 at ``b = 1e21``.
 
     Raises
     ------
@@ -292,7 +294,7 @@ def _check_gamma_arguments(float_a: float, *, float_x: float) -> None:
 def _check_converged(*, bool_converged: bool, str_name: str) -> None:
     """Raise ``RuntimeError`` when an iteration stopped on its budget without converging."""
     if not bool_converged:
-        raise RuntimeError(f"{str_name} did not converge in {_MAX_ITERATIONS} iterations")
+        raise RuntimeError(f"{str_name} did not converge (limit {_MAX_ITERATIONS})")
 
 
 @type_checker
@@ -553,16 +555,8 @@ def _beta_direct(float_a: float, *, float_b: float, float_x: float) -> float:
 
 
 @type_checker
-def _check_complement(float_x: float) -> None:
-    """Raise ``RuntimeError`` when ``1 - x`` rounds to 1, which loses ``x``."""
-    if 1.0 - float_x == 1.0:
-        raise RuntimeError(f"incomplete beta cannot resolve 1 - x for x={float_x}")
-
-
-@type_checker
 def _beta_swapped(float_a: float, *, float_b: float, float_x: float) -> float:
     """Return ``I_x(a, b)`` as ``1 - I_(1-x)(b, a)``, valid for large ``x``."""
-    _check_complement(float_x)
     return 1.0 - _beta_direct(float_b, float_b=float_a, float_x=1.0 - float_x)
 
 
@@ -576,8 +570,19 @@ _BETA_SIDE: tuple[_BetaRegion, ...] = (_beta_direct, _beta_swapped)
 
 
 @type_checker
+def _check_resolvable(float_a: float, *, float_b: float) -> None:
+    """Raise ``RuntimeError`` for shapes whose ``ln B`` cancels too far in ``float64``."""
+    if max(float_a, float_b) > _MAX_BETA_SHAPE:
+        raise RuntimeError(
+            f"incomplete beta cannot resolve shapes above {_MAX_BETA_SHAPE:g}, "
+            f"got a={float_a}, b={float_b}"
+        )
+
+
+@type_checker
 def _beta_interior(float_a: float, *, float_b: float, float_x: float) -> float:
     """Return ``I_x(a, b)`` for ``0 < x < 1``, swapping when the fraction would converge slowly."""
+    _check_resolvable(float_a, float_b=float_b)
     float_split = (float_a + 1.0) / (float_a + float_b + 2.0)
     return _BETA_SIDE[float_x >= float_split](float_a, float_b=float_b, float_x=float_x)
 
@@ -609,15 +614,15 @@ def regularized_incomplete_beta(float_a: float, *, float_b: float, float_x: floa
     -------
     float
         I_x(a, b) in [0, 1], absolute error about 1e-14 for moderate shapes; it grows with
-        ``a`` and ``b`` (about 1e-5 at ``a = b = 2e9``).
+        ``a`` and ``b`` (about 2e-5 at ``a = 1``, ``b = 1e10``). Shapes above 1e10 are refused.
 
     Raises
     ------
     ValueError
         If ``a <= 0``, ``b <= 0``, ``x`` is outside [0, 1], or ``a`` or ``b`` is NaN or infinite.
     RuntimeError
-        If the continued fraction does not converge within 10 000 terms, as for
-        ``a = b = 1e10`` at ``x = 0.5``.
+        If ``a`` or ``b`` is above 1e10 and ``0 < x < 1``, or the continued fraction does
+        not converge within 10 000 terms, as for ``a = b = 1e10`` at ``x = 0.5``.
 
     References
     ----------
