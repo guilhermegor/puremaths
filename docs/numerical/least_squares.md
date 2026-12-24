@@ -26,7 +26,12 @@ $\lVert r(p) \rVert^2$. Sections and equations below are those of
   $\sqrt{\lambda}\, I$ below it. Cost per iteration is $O((m + n) n^2)$, memory $O(mn)$, plus
   $2n$ model evaluations when the Jacobian is finite-differenced.
 - The Jacobian is a central difference with step $6 \cdot 10^{-6} \max(1, |p_j|)$. The step does
-  not shrink with the parameter: parameters far below 1 need `jac` (or a rescaled model).
+  not shrink with the parameter: parameters far below 1 need `jac` (or a rescaled model). Before
+  `converged` is `True`, the Jacobian is compared with one at half the step; if a column changes
+  by more than 1e-4 of its norm (beyond rounding), the fit is not reported as converged. This
+  costs $2n$ extra model evaluations at each candidate solution. It is a check, not a proof.
+- `model` and `jac` receive copies of `xdata` and of the parameters, and their outputs are
+  copied, so a callback may work in place or reuse a buffer.
 - The damping update (accept when the residual norm does not grow, factor 10), the stopping rule,
   the rank test and the difference step are this module's own. Both sources update the damping from
   a gain ratio and stop on other criteria.

@@ -19,6 +19,7 @@ from puremaths._internal.utils.typing import TypeChecker, type_checker
 
 
 ModelFunction = Callable[[NDArray[np.float64], NDArray[np.float64]], ArrayLike]
+VectorInput = ArrayLike | tuple[float, ...]
 
 FLOAT_DEFAULT_TOL = 1e-10
 INT_DEFAULT_MAX_ITER = 200
@@ -27,6 +28,8 @@ FLOAT_DAMPING_FACTOR = 10.0
 FLOAT_MIN_DAMPING = 1e-12
 FLOAT_MAX_DAMPING = 1e16
 FLOAT_DIFFERENCE_STEP = 6e-6
+FLOAT_DIFFERENCE_AGREEMENT = 1e-4
+INT_NOISE_ULPS = 100
 FLOAT_DIFFERENCE_RANK_TOL = 1e-8
 INT_ROUNDING_ULPS = 64
 
@@ -62,6 +65,7 @@ class _Problem(NamedTuple):
     rank_tol: float
     floor: float
     tol: float
+    is_reliable: Callable[[NDArray[np.float64], NDArray[np.float64]], bool]
 
 
 class _State(NamedTuple):
@@ -169,8 +173,11 @@ def _gauss_newton_step(problem: _Problem, *, state: _State) -> NDArray[np.float6
 
 @type_checker
 def _is_converged(problem: _Problem, *, state: _State) -> bool:
-    """Whether the residual is zero or every component of the undamped step is negligible."""
-    return not np.any(state.residuals) or _is_step_negligible(problem, state=state)
+    """Whether the residual is zero, or the step is negligible and the Jacobian holds up."""
+    return not np.any(state.residuals) or (
+        _is_step_negligible(problem, state=state)
+        and problem.is_reliable(state.parameters, state.jacobian)
+    )
 
 
 @type_checker
@@ -258,17 +265,42 @@ def _estimate_covariance(problem: _Problem, *, state: _State) -> NDArray[np.floa
 
 @type_checker
 def _central_jacobian(
-    func: Callable[[NDArray[np.float64]], NDArray[np.float64]], *, p: NDArray[np.float64]
+    func: Callable[[NDArray[np.float64]], NDArray[np.float64]],
+    *,
+    p: NDArray[np.float64],
+    step: float,
 ) -> NDArray[np.float64]:
     """Central finite-difference Jacobian of ``func``, one column per parameter."""
     list_cols = []
     for int_j in range(p.size):
         arr_high, arr_low = p.copy(), p.copy()
-        float_h = FLOAT_DIFFERENCE_STEP * max(1.0, abs(float(p[int_j])))
+        float_h = step * max(1.0, abs(float(p[int_j])))
         arr_high[int_j] += float_h
         arr_low[int_j] -= float_h
         list_cols.append((func(arr_high) - func(arr_low)) / (arr_high[int_j] - arr_low[int_j]))
     return np.column_stack(list_cols)
+
+
+@type_checker
+def _matches_half_step(
+    jacobian: NDArray[np.float64],
+    *,
+    p: NDArray[np.float64],
+    func: Callable[[NDArray[np.float64]], NDArray[np.float64]],
+    noise: float,
+) -> bool:
+    """Whether halving the difference step leaves every Jacobian column (nearly) unchanged.
+
+    ``noise`` is the rounding error of the model values, which each column carries divided by
+    its step. A step too large for the parameter fails this test.
+    """
+    arr_half = _central_jacobian(func, p=p, step=FLOAT_DIFFERENCE_STEP / 2)
+    arr_floor = noise / (FLOAT_DIFFERENCE_STEP * np.maximum(1.0, np.abs(p)))
+    return all(
+        _norm(jacobian[:, j] - arr_half[:, j])
+        <= FLOAT_DIFFERENCE_AGREEMENT * _norm(arr_half[:, j]) + arr_floor[j]
+        for j in range(p.size)
+    )
 
 
 @type_checker
@@ -297,7 +329,7 @@ def _predict(
     p: NDArray[np.float64], *, model: ModelFunction, x: NDArray[np.float64], size: int
 ) -> NDArray[np.float64]:
     """Evaluate the model on a copy of ``p`` and check that it returns ``size`` values."""
-    arr_f = as_float_array(model(x, p.copy())).copy()
+    arr_f = as_float_array(model(x.copy(), p.copy())).copy()
     _require_shape(arr_f, shape=(size,), name="model(xdata, parameters)")
     return arr_f
 
@@ -307,7 +339,7 @@ def _evaluate_jacobian(
     p: NDArray[np.float64], *, jac: ModelFunction, x: NDArray[np.float64], size: int
 ) -> NDArray[np.float64]:
     """Evaluate an analytic Jacobian and check that it is ``size x len(p)``."""
-    arr_j = as_float_array(jac(x, p.copy())).copy()
+    arr_j = as_float_array(jac(x.copy(), p.copy())).copy()
     _require_shape(arr_j, shape=(size, p.size), name="jac(xdata, parameters)")
     return arr_j
 
@@ -326,8 +358,9 @@ def _build_problem(
     def predict(p: NDArray[np.float64]) -> NDArray[np.float64]:
         return _predict(p, model=model, x=x, size=y.size)
 
+    noise = INT_NOISE_ULPS * sys.float_info.epsilon * _norm(y)
     differentiate = (
-        (lambda p: _central_jacobian(predict, p=p))
+        (lambda p: _central_jacobian(predict, p=p, step=FLOAT_DIFFERENCE_STEP))
         if jac is None
         else (lambda p: _evaluate_jacobian(p, jac=jac, x=x, size=y.size))
     )
@@ -338,6 +371,9 @@ def _build_problem(
         rank_tol=FLOAT_DIFFERENCE_RANK_TOL if jac is None else y.size * float_eps,
         floor=INT_ROUNDING_ULPS * float_eps * _norm(y),
         tol=tol,
+        is_reliable=lambda p, j: (
+            jac is not None or _matches_half_step(j, p=p, func=predict, noise=noise)
+        ),
     )
 
 
@@ -359,9 +395,9 @@ def _iterate(
 def _fit(
     model: ModelFunction,
     *,
-    xdata: ArrayLike,
-    ydata: ArrayLike,
-    p0: ArrayLike,
+    xdata: VectorInput,
+    ydata: VectorInput,
+    p0: VectorInput,
     jac: ModelFunction | None,
     tol: float,
     max_iter: int,
@@ -370,7 +406,7 @@ def _fit(
     """Validate the inputs, iterate to convergence and estimate the covariance."""
     _check_options(tol=tol, max_iter=max_iter)
     arr_x = _require_finite(as_float_array(xdata), name="xdata")
-    arr_y = _require_finite(as_float_array(ydata), name="ydata")
+    arr_y = _require_finite(as_float_array(ydata).copy(), name="ydata")
     arr_p0 = _require_finite(as_float_array(p0).copy(), name="p0")
     _check_data(ydata=arr_y, p0=arr_p0)
     problem = _build_problem(model, x=arr_x, y=arr_y, jac=jac, tol=tol)
@@ -392,9 +428,9 @@ def _fit(
 def gauss_newton(
     model: ModelFunction,
     *,
-    xdata: ArrayLike,
-    ydata: ArrayLike,
-    p0: ArrayLike,
+    xdata: VectorInput,
+    ydata: VectorInput,
+    p0: VectorInput,
     jac: ModelFunction | None = None,
     tol: float = FLOAT_DEFAULT_TOL,
     max_iter: int = INT_DEFAULT_MAX_ITER,
@@ -414,16 +450,17 @@ def gauss_newton(
     model : ModelFunction
         ``model(xdata, parameters)`` returns the ``m`` predictions; both arguments arrive as
         float arrays.
-    xdata : ArrayLike
+    xdata : VectorInput
         Independent variable, any shape the model accepts.
-    ydata : ArrayLike
+    ydata : VectorInput
         Vector of ``m`` observations.
-    p0 : ArrayLike
+    p0 : VectorInput
         Vector of ``n <= m`` starting parameters.
     jac : ModelFunction | None
         ``jac(xdata, parameters)`` returns the ``m x n`` derivatives of the model. When
         omitted, central differences with step ``6e-6 * max(1, |p_j|)`` are used. That step
-        does not shrink with the parameter: parameters far below 1 need ``jac``.
+        does not shrink with the parameter: parameters far below 1 need ``jac``. Without it,
+        ``converged`` stays ``False`` when halving the step changes a Jacobian column.
     tol : float
         Converged when each component of the step is at most ``tol * abs(p_j)`` (or moves
         the model by no more than the rounding of ``ydata``), or the residual is zero.
@@ -476,9 +513,9 @@ def gauss_newton(
 def levenberg_marquardt(
     model: ModelFunction,
     *,
-    xdata: ArrayLike,
-    ydata: ArrayLike,
-    p0: ArrayLike,
+    xdata: VectorInput,
+    ydata: VectorInput,
+    p0: VectorInput,
     jac: ModelFunction | None = None,
     tol: float = FLOAT_DEFAULT_TOL,
     max_iter: int = INT_DEFAULT_MAX_ITER,
@@ -498,16 +535,17 @@ def levenberg_marquardt(
     model : ModelFunction
         ``model(xdata, parameters)`` returns the ``m`` predictions; both arguments arrive as
         float arrays.
-    xdata : ArrayLike
+    xdata : VectorInput
         Independent variable, any shape the model accepts.
-    ydata : ArrayLike
+    ydata : VectorInput
         Vector of ``m`` observations.
-    p0 : ArrayLike
+    p0 : VectorInput
         Vector of ``n <= m`` starting parameters.
     jac : ModelFunction | None
         ``jac(xdata, parameters)`` returns the ``m x n`` derivatives of the model. When
         omitted, central differences with step ``6e-6 * max(1, |p_j|)`` are used. That step
-        does not shrink with the parameter: parameters far below 1 need ``jac``.
+        does not shrink with the parameter: parameters far below 1 need ``jac``. Without it,
+        ``converged`` stays ``False`` when halving the step changes a Jacobian column.
     tol : float
         Converged when each component of the *undamped* step is at most ``tol * abs(p_j)``
         (or moves the model by no more than the rounding of ``ydata``), or the residual is

@@ -1,6 +1,7 @@
 """Gauss-Newton and Levenberg-Marquardt against known parameters and scipy's curve_fit."""
 
 from collections.abc import Callable
+import contextlib
 
 import numpy as np
 import pytest
@@ -234,3 +235,65 @@ def test_result_rejects_reassignment() -> None:
     result = gauss_newton(MODELS["line"], xdata=[0.0, 1.0], ydata=[1.0, 3.0], p0=[0.0, 0.0])
     with pytest.raises(AttributeError):
         result.converged = False  # type: ignore[misc]
+
+
+def _double_in_place(x: np.ndarray) -> np.ndarray:
+    """Double ``x`` in place and return it."""
+    x *= 2
+    return x
+
+
+@SOLVERS
+def test_solver_callback_mutating_xdata_does_not_change_the_fit(solver: Callable) -> None:
+    """Solver callback mutating xdata does not change the fit."""
+    result = solver(
+        lambda x, p: p[0] + p[1] * _double_in_place(x) / 2,
+        xdata=ARR_X.copy(),
+        ydata=1 + 2 * ARR_X,
+        p0=[0.0, 0.0],
+    )
+    np.testing.assert_allclose(result.parameters, [1.0, 2.0], rtol=1e-8)
+
+
+@SOLVERS
+def test_solver_callback_mutating_xdata_leaves_the_caller_array(solver: Callable) -> None:
+    """Solver callback mutating xdata leaves the caller array."""
+    arr_x = ARR_X.copy()
+    solver(
+        lambda x, p: p[0] + p[1] * _double_in_place(x),
+        xdata=arr_x,
+        ydata=ARR_CLEAN,
+        p0=[0.0, 0.0],
+    )
+    np.testing.assert_array_equal(arr_x, ARR_X)
+
+
+@SOLVERS
+def test_solver_callbacks_reusing_a_buffer_match_scipy(solver: Callable) -> None:
+    """Solver callbacks reusing a buffer match scipy."""
+    arr_out = np.empty_like(ARR_X)
+    arr_jac = np.empty((ARR_X.size, 3))
+    result = solver(
+        lambda x, p: np.add(p[0] * np.exp(-p[1] * x), p[2], out=arr_out),
+        xdata=ARR_X,
+        ydata=ARR_NOISY,
+        p0=ARR_START,
+        jac=lambda x, p: np.add(MODELS["decay_jacobian"](x, p), 0.0, out=arr_jac),
+    )
+    np.testing.assert_allclose(result.parameters, _scipy_fit()[0], rtol=1e-7)
+
+
+@SOLVERS
+@pytest.mark.parametrize("start", [2e-7, 1.2e-7, 5e-8])
+def test_solver_step_too_large_does_not_report_convergence(
+    *, solver: Callable, start: float
+) -> None:
+    """Solver step too large does not report convergence."""
+    arr_x = np.linspace(0, 3e7, 30)
+    arr_y = np.exp(-1e-7 * arr_x) + 0.01 * np.sin(np.arange(30))
+    bool_converged = False
+    with contextlib.suppress(ValueError):
+        bool_converged = solver(
+            lambda x, p: np.exp(-p[0] * x), xdata=arr_x, ydata=arr_y, p0=[start]
+        ).converged
+    assert bool_converged is False
