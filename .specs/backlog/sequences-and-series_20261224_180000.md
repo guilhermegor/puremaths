@@ -1,0 +1,20 @@
+# Work ledger — sequences and series (#31)
+
+Branch `feat/31-sequences-and-series`.
+
+## Done
+
+- [x] `numerical/sequences.py`: Fibonacci by fast doubling.
+- [x] `numerical/series.py`: Taylor coefficients up to order 4, with tests.
+
+## Open
+
+- [ ] Study pages, examples, index and nav (last commit), then the PR.
+
+## Decisions
+
+- Negative `n` raises `ValueError`; `bool`, `float` and NumPy integers raise `TypeError`.
+- Orders above 4 are refused: with the default step, the worst error of `c_4` over `exp`, `sin`
+  and `1/(1-x)` (points up to 5, at least 0.5 from the pole) is 1.2e-4, order 6 reaches 7e-3.
+- Richardson on the whole stencil was measured and left out: more accurate on smooth points,
+  but its larger steps cross the pole of `1/(1-x)` near 0.9.
