@@ -28,6 +28,8 @@ DICT_MATRICES = {
     "list": [list(row) for row in LIST_ROWS],
     "range": LIST_ROWS,
 }
+SET_SHIFTED_PARAMETERS = {"array_y_predicted"}
+DICT_SHIFTED = {"tuple": (2, 3, 4, 5, 6), "list": [2, 3, 4, 5, 6], "range": range(2, 7)}
 
 
 def _is_array_like(hint: object) -> bool:
@@ -139,8 +141,11 @@ def _result(func: Callable[..., object], *, str_container: str) -> list[object]:
         False: DICT_VECTORS | {"array": np.array(LIST_VECTOR)},
         True: DICT_MATRICES | {"array": np.array([list(row) for row in LIST_ROWS])},
     }
+    dict_shifted = DICT_SHIFTED | {"array": np.arange(2, 7)}
     dict_values = {
-        name: dict_kinds[name in SET_MATRIX_PARAMETERS][str_container]
+        name: dict_shifted[str_container]
+        if name in SET_SHIFTED_PARAMETERS
+        else dict_kinds[name in SET_MATRIX_PARAMETERS][str_container]
         for name in _array_parameters(func)
     }
     return np.asarray(_call(func, dict_values=dict_values)).tolist()
@@ -208,6 +213,9 @@ DICT_ARGUMENTS = {
     "derivative": 1,
     "error_order": 2,
     "bool_fisher": True,
+    "float_log_likelihood": -12.5,
+    "int_parameters": 3,
+    "int_observations": 50,
 }
 DICT_CASTS = {float: (np.float64, np.float32), int: (np.int64, np.int8), bool: (np.bool_,)}
 DICT_INTEGRAL = {"x": 2, "h": 1, "float_q": 1}
