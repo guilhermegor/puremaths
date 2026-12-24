@@ -12,7 +12,7 @@ class Exponential(ContinuousDistribution):
 
     def pdf(self, x: float) -> float:
         """Return the density."""
-        return math.exp(-x) if x >= 0.0 else 0.0
+        return 0.0 if x < 0.0 else math.exp(-x)
 
     def cdf(self, x: float) -> float:
         """Return ``P(X <= x)``; ``expm1`` keeps precision near zero, NaN stays NaN."""
@@ -55,3 +55,4 @@ assert math.isclose(cls_exponential.cumhazard(3.0), 3.0)
 assert cls_exponential.ppf(1.0) == math.inf
 assert math.isclose(cls_exponential.isf(cls_exponential.sf(40.0)), 40.0)
 assert math.isnan(cls_exponential.sf(math.nan))
+assert math.isnan(cls_exponential.pdf(math.nan))

@@ -18,6 +18,7 @@ def test_discrete_distribution_leaves_every_summary_abstract() -> None:
         "var",
         "cdf",
         "_ppf",
+        "isf",
         "support",
     }
 
@@ -168,3 +169,15 @@ def test_infinite_law_ppf_inverts_cdf_far_out(
 ) -> None:
     """The log quotient lands a hair off an integer here."""
     assert toy_geometric.ppf(toy_geometric.cdf(x)) == x
+
+
+def test_loaded_law_first_mass_is_point_three(loaded_geometric: DiscreteDistribution) -> None:
+    """The step where ``1 - (1 - 0.3)`` rounds up."""
+    assert loaded_geometric.cdf(1.0) == 0.3
+
+
+@pytest.mark.parametrize("str_fixture", ["toy_geometric", "loaded_geometric"])
+def test_infinite_law_isf_inverts_sf(request: pytest.FixtureRequest, *, str_fixture: str) -> None:
+    """``isf(sf(x))`` is ``x`` for the first fifty points."""
+    law = request.getfixturevalue(str_fixture)
+    assert [law.isf(law.sf(float(x))) for x in range(1, 51)] == list(range(1, 51))

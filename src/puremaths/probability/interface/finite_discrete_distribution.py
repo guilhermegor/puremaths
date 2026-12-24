@@ -26,7 +26,7 @@ class FiniteDiscreteDistribution(DiscreteDistribution):
     A subclass implements ``pmf`` and ``points``. Every summary below is computed by summation
     over the points, which is also the oracle a closed form is tested against. Every summary
     refuses an invalid law with a ``ValueError``: no points, a point that is not finite or is
-    listed twice, a mass that is negative or not finite, or masses that total more than 1.
+    listed twice, a mass that is negative or not finite, or masses totalling over ``1 + 1e-6``.
     """
 
     @abstractmethod

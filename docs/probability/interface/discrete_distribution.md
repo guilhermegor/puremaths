@@ -12,7 +12,7 @@ Source: Costa Neto & Cymbalista, *Probabilidades*, chapter 2.
 
 ## From formula to code
 
-Poisson and geometric laws have infinitely many points, so no sum can be taken for them. Such a law writes `pmf`, `cdf`, `_ppf`, `mean`, `var` and `support`, and a missing one fails at instantiation instead of at the first call. `support` returns the `(lower, upper)` bounds, with `inf` where unbounded, as SciPy does. `moment`, `skewness`, `kurtosis` and `entropy` exist only on the finite class, so code annotated against `DiscreteDistribution` cannot call a method an infinite law lacks.
+Poisson and geometric laws have infinitely many points, so no sum can be taken for them. Such a law writes `pmf`, `cdf`, `_ppf`, `isf`, `mean`, `var` and `support`, and a missing one fails at instantiation instead of at the first call. `isf` is not inherited: $F^{-1}(1 - q)$ returns the next point when $1 - q$ rounds up past a step. `support` returns the `(lower, upper)` bounds, with `inf` where unbounded, as SciPy does. `moment`, `skewness`, `kurtosis` and `entropy` exist only on the finite class, so code annotated against `DiscreteDistribution` cannot call a method an infinite law lacks.
 
 ## Usage
 

@@ -222,3 +222,33 @@ def test_an_invalid_law_raises(
     """Infinite masses, a total above 1 and repeated points are refused."""
     with pytest.raises(ValueError, match=str_message):
         request.getfixturevalue(str_fixture).mean()
+
+
+@pytest.mark.parametrize(
+    ("name", "argument", "expected"), [("cdf", 2.0, 1.0), ("ppf", 1.0, 2.0), ("isf", 0.0, 2.0)]
+)
+def test_a_total_just_above_one_is_capped(
+    slightly_excess_discrete: FiniteDiscreteDistribution,
+    *,
+    name: str,
+    argument: float,
+    expected: float,
+) -> None:
+    """A large-``n`` pmf can overshoot by rounding, which is not an invalid law."""
+    assert getattr(slightly_excess_discrete, name)(argument) == expected
+
+
+def test_a_total_too_far_above_one_raises(
+    too_excess_discrete: FiniteDiscreteDistribution,
+) -> None:
+    """Beyond ``1e-6`` the masses are not probabilities."""
+    with pytest.raises(ValueError, match="above 1"):
+        too_excess_discrete.cdf(1.0)
+
+
+@pytest.mark.parametrize(("name", "argument"), [("ppf", 1.0), ("isf", 0.0)])
+def test_quantiles_agree_with_a_capped_cdf(
+    early_full_discrete: FiniteDiscreteDistribution, *, name: str, argument: float
+) -> None:
+    """Where the cap makes ``cdf(1)`` equal 1, both inverses stop there."""
+    assert getattr(early_full_discrete, name)(argument) == 1.0

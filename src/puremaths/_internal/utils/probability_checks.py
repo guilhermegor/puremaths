@@ -5,6 +5,9 @@ import math
 from puremaths._internal.utils.typing import type_checker
 
 
+FLOAT_MAX_EXCESS_MASS = 1e-6
+
+
 @type_checker
 def check_non_negative(float_value: float, *, str_name: str) -> None:
     """Raise ``ValueError`` when ``float_value`` is negative.
@@ -167,9 +170,10 @@ def check_masses(list_mass: list[float], *, str_method: str) -> None:
 
 @type_checker
 def check_total_mass(list_mass: list[float], *, str_method: str) -> None:
-    """Raise ``ValueError`` when the masses of a finite law total more than 1.
+    """Raise ``ValueError`` when the masses of a finite law total clearly more than 1.
 
-    A total below 1 is accepted, and so is one above it by rounding (relative ``1e-12``).
+    A total below 1 is accepted, and so is one above it by at most ``FLOAT_MAX_EXCESS_MASS``:
+    masses computed through ``lgamma`` for a large ``n`` miss 1 by far more than rounding.
 
     Parameters
     ----------
@@ -181,8 +185,8 @@ def check_total_mass(list_mass: list[float], *, str_method: str) -> None:
     Raises
     ------
     ValueError
-        If the total is above 1.
+        If the total is above ``1 + FLOAT_MAX_EXCESS_MASS``.
     """
     float_total = math.fsum(list_mass)
-    if float_total > 1.0 and not math.isclose(float_total, 1.0, rel_tol=1e-12):
+    if float_total > 1.0 + FLOAT_MAX_EXCESS_MASS:
         raise ValueError(f"{str_method}() got masses with a total above 1: {float_total}")

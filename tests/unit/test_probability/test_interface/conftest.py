@@ -60,28 +60,59 @@ class RepeatedPoint(PointMass):
 
 
 class ToyGeometric(DiscreteDistribution):
-    """Trials up to the first success of a fair coin: infinitely many points, closed forms."""
+    """Trials up to the first success: infinitely many points, closed forms."""
+
+    def __init__(self, float_p: float = 0.5) -> None:
+        """Store the success probability.
+
+        Parameters
+        ----------
+        float_p : float, optional
+            Success probability of one trial, a fair coin by default.
+        """
+        self._float_p = float_p
 
     def pmf(self, x: float) -> float:
-        """Return ``0.5**x`` at the positive integers."""
-        return 0.5**x if x >= 1.0 and x % 1.0 == 0.0 else 0.0
+        """Return ``p (1 - p)**(x - 1)`` at the positive integers."""
+        return self._float_p * (1.0 - self._float_p) ** (x - 1.0) if x % 1.0 == 0.0 < x else 0.0
 
     def cdf(self, x: float) -> float:
-        """Return ``1 - 0.5**floor(x)``."""
-        return 1.0 - 0.5 ** math.floor(x) if 1.0 <= x < math.inf else float(x >= 1.0)
+        """Return ``1 - (1 - p)**floor(x)``."""
+        return (
+            -math.expm1(math.floor(x) * math.log1p(-self._float_p))
+            if 1.0 <= x < math.inf
+            else float(x >= 1.0)
+        )
+
+    def sf(self, x: float) -> float:
+        """Return ``(1 - p)**floor(x)``, exact far into the tail."""
+        return (1.0 - self._float_p) ** math.floor(x) if 1.0 <= x < math.inf else float(x < 1.0)
 
     def _ppf(self, q: float) -> float:
-        """Return ``ceil(log(1 - q) / log(0.5))``, at least 1."""
-        n = math.inf if q == 1.0 else max(1.0, float(math.ceil(math.log1p(-q) / math.log(0.5))))
+        """Return the quantile, stepped to the point where ``cdf`` reaches ``q``."""
+        n = (
+            math.inf
+            if q == 1.0
+            else max(1.0, float(math.ceil(math.log1p(-q) / math.log1p(-self._float_p))))
+        )
         return n + (self.cdf(n) < q) - (n > 1.0 and self.cdf(n - 1.0) >= q)
 
+    def isf(self, q: float) -> float:
+        """Return the inverse survival, stepped to the point where ``sf`` drops to ``q``."""
+        n = (
+            math.inf
+            if q == 0.0
+            else max(1.0, float(math.ceil(math.log(q) / math.log1p(-self._float_p))))
+        )
+        return n + (self.sf(n) > q) - (n > 1.0 and self.sf(n - 1.0) <= q)
+
     def mean(self) -> float:
-        """Return the mean, 2."""
-        return 2.0
+        """Return ``1 / p``."""
+        return 1.0 / self._float_p
 
     def var(self) -> float:
-        """Return the variance, 2."""
-        return 2.0
+        """Return ``(1 - p) / p**2``."""
+        return (1.0 - self._float_p) / self._float_p**2
 
     def support(self) -> tuple[float, float]:
         """Return the bounds ``(1, inf)``."""
@@ -129,9 +160,15 @@ def toy_geometric() -> ToyGeometric:
 
 
 @pytest.fixture
+def loaded_geometric() -> ToyGeometric:
+    """Return the infinite law with ``cdf(1) = 0.3``."""
+    return ToyGeometric(0.3)
+
+
+@pytest.fixture
 def class_geometric_without_var() -> type[DiscreteDistribution]:
     """Return an infinite law that leaves ``var`` unwritten."""
-    tuple_name = ("pmf", "cdf", "_ppf", "mean", "support")
+    tuple_name = ("__init__", "pmf", "cdf", "_ppf", "isf", "mean", "support")
     return type(
         "NoVar",
         (DiscreteDistribution,),
@@ -246,6 +283,24 @@ def excess_mass_discrete() -> PointMass:
 def repeated_point_discrete() -> RepeatedPoint:
     """Return a law that lists a point twice."""
     return RepeatedPoint({1.0: 0.25, 2.0: 0.5})
+
+
+@pytest.fixture
+def slightly_excess_discrete() -> PointMass:
+    """Return masses totalling ``1 + 9e-7``, inside the accepted excess."""
+    return PointMass({1.0: 0.5, 2.0: 0.5 + 9e-7})
+
+
+@pytest.fixture
+def too_excess_discrete() -> PointMass:
+    """Return masses totalling ``1 + 2e-6``, outside the accepted excess."""
+    return PointMass({1.0: 0.5, 2.0: 0.5 + 2e-6})
+
+
+@pytest.fixture
+def early_full_discrete() -> PointMass:
+    """Return a law whose cdf reaches 1 before its last point."""
+    return PointMass({1.0: 1.0, 2.0: 5e-7})
 
 
 @pytest.fixture

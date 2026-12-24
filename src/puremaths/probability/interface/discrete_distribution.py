@@ -28,6 +28,24 @@ class DiscreteDistribution(Distribution):
             The point at which to evaluate.
         """
 
+    @abstractmethod
+    def isf(self, q: float) -> float:
+        """Return the smallest point whose ``sf`` is at most ``q``.
+
+        Abstract because the inherited ``ppf(1 - q)`` skips a point of a step function when
+        ``1 - q`` rounds up past a step. Write it against the same ``sf`` the law returns.
+
+        Parameters
+        ----------
+        q : float
+            A probability in ``[0, 1]``.
+
+        Raises
+        ------
+        ValueError
+            If ``q`` is outside ``[0, 1]``.
+        """
+
     def logpmf(self, x: float) -> float:
         """Return ``log(pmf(x))``, ``-inf`` where the mass is zero."""
         return log_or_neg_inf(self.pmf(x))
