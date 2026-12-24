@@ -1,7 +1,9 @@
 """Reference values, properties and domain errors of the gamma and beta functions."""
 
+from collections.abc import Callable
 import math
 
+import numpy as np
 import pytest
 
 from puremaths.special.gamma_beta import (
@@ -398,3 +400,44 @@ def test_incomplete_beta_huge_shapes_raise_runtime_error() -> None:
     """I_0.5(1e10, 1e10) needs more than 10 000 continued-fraction steps and says so."""
     with pytest.raises(RuntimeError, match="did not converge"):
         regularized_incomplete_beta(1e10, float_b=1e10, float_x=0.5)
+
+
+@pytest.mark.parametrize(
+    ("fn_call", "float_expected"),
+    [
+        (lambda f: log_gamma(f(0.3)), math.lgamma(0.3)),
+        (lambda f: gamma(f(-1.5)), 2.3632718012073544),
+        (lambda f: log_beta(f(2.0), float_b=f(3.0)), -math.log(12.0)),
+        (lambda f: beta(f(2.0), float_b=f(3.0)), 1.0 / 12.0),
+        (lambda f: regularized_lower_incomplete_gamma(f(2.0), float_x=f(3.0)), 0.8008517265285442),
+        (lambda f: regularized_upper_incomplete_gamma(f(1.0), float_x=f(2.0)), math.exp(-2.0)),
+        (lambda f: regularized_incomplete_beta(f(2.0), float_b=f(3.0), float_x=f(0.2)), 0.1808),
+    ],
+)
+def test_numpy_scalar_arguments_are_accepted(
+    fn_call: Callable[[type], float], *, float_expected: float
+) -> None:
+    """A scalar taken from an ndarray gives the same value as a Python float."""
+    assert fn_call(np.float64) == pytest.approx(float_expected, rel=FLOAT_REL)
+
+
+def test_incomplete_beta_unresolvable_complement_raises_runtime_error() -> None:
+    """When 1 - x rounds to 1 on the swapped side, refuse instead of returning a wrong value."""
+    with pytest.raises(RuntimeError, match="cannot resolve"):
+        regularized_incomplete_beta(1.0, float_b=1e21, float_x=1e-20)
+
+
+def test_incomplete_gamma_shape_beyond_unit_spacing_raises_runtime_error() -> None:
+    """At a = x = 1e16, a + 1 rounds to a, and the answer is RuntimeError, not a zero divide."""
+    with pytest.raises(RuntimeError, match="did not converge"):
+        regularized_lower_incomplete_gamma(1e16, float_x=1e16)
+
+
+def test_lower_incomplete_gamma_smallest_subnormal_shape_stays_in_range() -> None:
+    """P(a, x) never exceeds 1."""
+    assert regularized_lower_incomplete_gamma(5e-324, float_x=0.5) == pytest.approx(1.0, abs=1e-12)
+
+
+def test_log_gamma_smallest_subnormal_keeps_precision() -> None:
+    """At the smallest subnormal, ln Γ(x) = -ln x."""
+    assert log_gamma(5e-324) == pytest.approx(-math.log(5e-324), rel=FLOAT_REL)

@@ -47,6 +47,7 @@ _EPSILON = sys.float_info.epsilon
 _TINY = 1e-300
 _LOG_FLOAT_MAX = math.log(sys.float_info.max)
 _REFLECTION_THRESHOLD = 0.5
+_LINEAR_SINE_THRESHOLD = 1e-9
 
 
 @type_checker
@@ -74,9 +75,10 @@ def _log_gamma_positive(float_x: float) -> float:
 @type_checker
 def _log_gamma_reflected(float_x: float) -> float:
     """Return ``ln |Γ(x)|`` for ``x < 0.5`` through ``Γ(x)Γ(1-x) = π / sin(πx)``."""
-    float_sine = abs(math.sin(math.pi * (float_x - round(float_x))))
-    float_log_ratio = math.log(math.pi) - math.log(float_sine)
-    return float_log_ratio - _log_gamma_positive(1.0 - float_x)
+    float_offset = abs(float_x - round(float_x))
+    tuple_sine_over_pi = (float_offset, math.sin(math.pi * float_offset) / math.pi)
+    float_sine_over_pi = tuple_sine_over_pi[float_offset > _LINEAR_SINE_THRESHOLD]
+    return -math.log(float_sine_over_pi) - _log_gamma_positive(1.0 - float_x)
 
 
 _LOG_GAMMA_BY_REGION: tuple[Callable[[float], float], ...] = (
@@ -146,6 +148,7 @@ def log_gamma(float_x: float) -> float:
        Formulas, Graphs, and Mathematical Tables*. New York: Dover, 1972.
        ISBN 978-0-486-61272-0. Chap. 6.
     """
+    float_x = float(float_x)
     _check_finite(float_x, str_name="x")
     _check_not_pole(float_x)
     float_log = _LOG_GAMMA_BY_REGION[float_x < _REFLECTION_THRESHOLD](float_x)
@@ -188,6 +191,7 @@ def gamma(float_x: float) -> float:
        Formulas, Graphs, and Mathematical Tables*. New York: Dover, 1972.
        ISBN 978-0-486-61272-0. Chap. 6.
     """
+    float_x = float(float_x)
     float_log = log_gamma(float_x)
     _check_no_overflow(float_log, str_call=f"gamma({float_x})")
     int_negative_odd = (float_x < 0.0) * (math.floor(float_x) % 2)
@@ -236,6 +240,7 @@ def log_beta(float_a: float, *, float_b: float) -> float:
        Formulas, Graphs, and Mathematical Tables*. New York: Dover, 1972.
        ISBN 978-0-486-61272-0. Chap. 6.
     """
+    float_a, float_b = float(float_a), float(float_b)
     _check_positive(float_a, float_b=float_b)
     return log_gamma(float_a) + log_gamma(float_b) - log_gamma(float_a + float_b)
 
@@ -316,7 +321,8 @@ def _gamma_series(float_a: float, *, float_x: float) -> float:
         bool_converged=abs(float_term) < abs(float_total) * _EPSILON,
         str_name="incomplete gamma series",
     )
-    return float_total * (_gamma_prefactor(float_a, float_x=float_x) / float_a)
+    float_log_scale = -float_x + float_a * math.log(float_x) - log_gamma(float_a + 1.0)
+    return min(float_total * math.exp(float_log_scale), 1.0)
 
 
 @type_checker
@@ -388,7 +394,7 @@ _UPPER_BY_REGION: tuple[_GammaRegion, ...] = (
 @type_checker
 def _gamma_region(float_a: float, *, float_x: float) -> int:
     """Return 0 for ``x = 0``, 1 for ``0 < x < a + 1`` and 2 for ``x >= a + 1``."""
-    return (float_x > 0.0) + (float_x >= float_a + 1.0)
+    return (float_x > 0.0) + (float_x - float_a >= 1.0)
 
 
 @type_checker
@@ -424,6 +430,7 @@ def regularized_lower_incomplete_gamma(float_a: float, *, float_x: float) -> flo
        Recipes: the art of scientific computing*. 3rd ed. Cambridge: Cambridge University
        Press, 2007. ISBN 978-0-521-88068-8. Chap. 6.
     """
+    float_a, float_x = float(float_a), float(float_x)
     _check_gamma_arguments(float_a, float_x=float_x)
     return _LOWER_BY_REGION[_gamma_region(float_a, float_x=float_x)](float_a, float_x=float_x)
 
@@ -460,6 +467,7 @@ def regularized_upper_incomplete_gamma(float_a: float, *, float_x: float) -> flo
        Recipes: the art of scientific computing*. 3rd ed. Cambridge: Cambridge University
        Press, 2007. ISBN 978-0-521-88068-8. Chap. 6.
     """
+    float_a, float_x = float(float_a), float(float_x)
     _check_gamma_arguments(float_a, float_x=float_x)
     return _UPPER_BY_REGION[_gamma_region(float_a, float_x=float_x)](float_a, float_x=float_x)
 
@@ -545,15 +553,23 @@ def _beta_direct(float_a: float, *, float_b: float, float_x: float) -> float:
 
 
 @type_checker
+def _check_complement(float_x: float) -> None:
+    """Raise ``RuntimeError`` when ``1 - x`` rounds to 1, which loses ``x``."""
+    if 1.0 - float_x == 1.0:
+        raise RuntimeError(f"incomplete beta cannot resolve 1 - x for x={float_x}")
+
+
+@type_checker
 def _beta_swapped(float_a: float, *, float_b: float, float_x: float) -> float:
     """Return ``I_x(a, b)`` as ``1 - I_(1-x)(b, a)``, valid for large ``x``."""
+    _check_complement(float_x)
     return 1.0 - _beta_direct(float_b, float_b=float_a, float_x=1.0 - float_x)
 
 
 @type_checker
 def _beta_endpoint(float_a: float, *, float_b: float, float_x: float) -> float:  # noqa: ARG001
     """Return ``I_0 = 0`` or ``I_1 = 1``, which is ``x`` itself."""
-    return float(float_x)
+    return float_x
 
 
 _BETA_SIDE: tuple[_BetaRegion, ...] = (_beta_direct, _beta_swapped)
@@ -609,6 +625,7 @@ def regularized_incomplete_beta(float_a: float, *, float_b: float, float_x: floa
        Recipes: the art of scientific computing*. 3rd ed. Cambridge: Cambridge University
        Press, 2007. ISBN 978-0-521-88068-8. Chap. 6.
     """
+    float_a, float_b, float_x = float(float_a), float(float_b), float(float_x)
     _check_beta_arguments(float_a, float_b=float_b, float_x=float_x)
     int_region = (float_x > 0.0) + (float_x < 1.0)
     return _BETA_BY_REGION[int_region](float_a, float_b=float_b, float_x=float_x)

@@ -29,7 +29,7 @@ All seven public functions return approximations, so they are `float64`, not `De
 
 - **Log-gamma**: the Lanczos approximation with $g=7$ and nine coefficients, valid for
   $x \ge 1/2$. For $x < 1/2$ the reflection formula
-  $\Gamma(x)\Gamma(1-x) = \pi/\sin(\pi x)$ reduces to the valid range. The reflection uses the distance of $x$ to the nearest integer, so $\sin(\pi x)$ keeps its relative precision near the poles. The log of $\pi / |\sin(\pi x)|$ is taken as a difference of two logs, since the ratio overflows near zero. Cost is O(1).
+  $\Gamma(x)\Gamma(1-x) = \pi/\sin(\pi x)$ reduces to the valid range. The reflection uses the distance of $x$ to the nearest integer, so $\sin(\pi x)$ keeps its relative precision near the poles. Within $10^{-9}$ of an integer, $\sin(\pi x)/\pi$ is taken as the distance itself, which stays exact for subnormals. Cost is O(1).
   Accuracy: about $10^{-14}$ absolute (relative to $\max(1, |\ln\Gamma|)$), measured against
   `math.lgamma` over $(0, 700)$.
 - **Gamma**: $\exp$ of log-gamma, with the sign from the reflection formula for negative $x$.
@@ -39,7 +39,7 @@ All seven public functions return approximations, so they are `float64`, not `De
 - **Precision degrades with argument size.** The figures on this page were measured for moderate
   arguments (gamma up to 171, $a$ and $b$ up to a few tens). `log_beta` and the prefactors of
   $P$, $Q$ and $I_x$ subtract large $\ln\Gamma$ values, so their absolute error grows with the
-  shape parameters; for shapes near $10^{10}$ expect errors many orders above $10^{-14}$ in `log_beta`. $P$ and $Q$ never reach such shapes: near $x \approx a$ the series needs about $\sqrt{72a}$ terms, and $P(a, a)$ raises `RuntimeError` from $a \approx 1.74\cdot 10^{6}$ (measured: converges at $1.5\cdot 10^{6}$, raises at $2\cdot 10^{6}$). $I_x$ has the same cap: at $x = 1/2$ it converges for $a = b = 5\cdot 10^{9}$, with errors near $10^{-5}$, and raises at $10^{10}$.
+  shape parameters; for shapes near $10^{10}$ expect errors many orders above $10^{-14}$ in `log_beta`. $P$ and $Q$ never reach such shapes: near $x \approx a$ the series needs a number of terms that grows like $\sqrt{a}$, and $P(a, a)$ raises `RuntimeError` from $a \approx 1.74\cdot 10^{6}$ (measured: converges at $1.5\cdot 10^{6}$, raises at $2\cdot 10^{6}$). $I_x$ has the same cap: at $x = 1/2$ it converges for $a = b = 5\cdot 10^{9}$, with errors near $10^{-5}$, and raises at $10^{10}$. With very unequal shapes, such as $a = 1$, $b = 10^{15}$, the error reaches $10^{-4}$, and once $1 - x$ rounds to 1 on the swapped side it raises `RuntimeError`. $P$, $Q$ and $I_x$ raise `OverflowError` when a shape is above about $2.5\cdot 10^{305}$.
 - **Non-finite input**: NaN and infinities raise `ValueError` in every public function.
 - **Beta**: $\exp(\ln\Gamma(a) + \ln\Gamma(b) - \ln\Gamma(a+b))$, which never overflows
   prematurely. It raises `OverflowError` when $B$ itself exceeds float64, and `log_gamma` and
@@ -47,7 +47,7 @@ All seven public functions return approximations, so they are `float64`, not `De
 - **P(a, x)**: the power series $x^a e^{-x}/\Gamma(a)\cdot\sum_n x^n/(a)_{n+1}$ when
   $x < a+1$, where it converges fast. Otherwise the continued fraction for $Q$ is evaluated by
   the modified Lentz method and $P = 1 - Q$. Both need O($\sqrt{a}$) iterations near $x \approx a$,
-  O(1) memory, and factor $1/a$ out of the series (it overflows for subnormal shapes), stop at a relative step of the float64 machine epsilon ($2.2\cdot 10^{-16}$) (cap 10 000, then `RuntimeError`).
+  O(1) memory, and stop at a relative step of the float64 machine epsilon ($2.2\cdot 10^{-16}$) (cap 10 000, then `RuntimeError`).
   $Q$ is computed directly from the fraction in its tail, so $Q(1, 30) = e^{-30}$ keeps its
   relative precision instead of cancelling against 1.
 - **I_x(a, b)**: Lentz continued fraction, used directly when $x < (a+1)/(a+b+2)$ and through
