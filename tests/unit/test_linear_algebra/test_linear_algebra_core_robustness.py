@@ -4,13 +4,20 @@ import numpy as np
 import pytest
 
 from puremaths.linear_algebra.core import (
+    add,
     angle_between,
+    determinant,
     distance,
     inverse,
     matrix_power,
     matrix_rank,
+    scalar_multiply,
     solve,
+    transpose,
 )
+
+
+LIST_HUGE = [[1e308, 1e308], [-1e308, 1e308]]
 
 
 def test_angle_between_huge_parallel_vectors_is_zero() -> None:
@@ -100,3 +107,154 @@ def test_distance_rejects_infinite_entry() -> None:
     """An infinite vector entry is rejected."""
     with pytest.raises(ValueError, match="finite"):
         distance([0.0], arr_right=[float("inf")])
+
+
+def test_solve_near_the_float_limit_is_correct() -> None:
+    """Elimination would overflow to inf and give x = (1e-308, 0); the answer is (0, 1e-308)."""
+    np.testing.assert_allclose(
+        solve(LIST_HUGE, arr_constants=[1e308, 1e308]), [0.0, 1.0], atol=1e-15
+    )
+
+
+def test_inverse_near_the_float_limit_is_correct() -> None:
+    """The inverse of s*[[1,1],[-1,1]] is (1/2s)*[[1,-1],[1,1]]."""
+    np.testing.assert_allclose(
+        inverse(LIST_HUGE), [[5e-309, -5e-309], [5e-309, 5e-309]], rtol=1e-12
+    )
+
+
+def test_solve_unrepresentable_solution_raises() -> None:
+    """1 / 5e-324 is beyond float64, so no silent inf."""
+    with pytest.raises(OverflowError):
+        solve([[5e-324]], arr_constants=[1.0])
+
+
+@pytest.mark.parametrize(
+    ("list_diagonal", "float_expected"),
+    [
+        ([1e200, 1e200, 1e-300], 1e100),
+        ([1e200, 1e200, 1e-200, 1e-200], 1.0),
+        ([1e-200, 1e-200, 1e200, 1e200], 1.0),
+        ([1e200, 1e200], np.inf),
+        ([-1e200, 1e200], -np.inf),
+    ],
+)
+def test_determinant_survives_intermediate_range(
+    *, list_diagonal: list, float_expected: float
+) -> None:
+    """Only the final determinant may leave the float range.
+
+    Parameters
+    ----------
+    list_diagonal : list
+        The diagonal entries.
+    float_expected : float
+        Their product.
+    """
+    assert determinant(np.diag(list_diagonal)) == pytest.approx(float_expected)
+
+
+def test_matrix_rank_near_the_float_limit() -> None:
+    """A rank-one matrix at 1e308 stays rank one."""
+    assert matrix_rank([[1e308, 1e308], [-1e308, -1e308]]) == 1
+
+
+@pytest.mark.parametrize("int_exponent", [2, 4])
+def test_matrix_power_overflow_raises_at_any_step(int_exponent: int) -> None:
+    """Overflow on the last or an earlier step raises the same error.
+
+    Parameters
+    ----------
+    int_exponent : int
+        The exponent.
+    """
+    with pytest.raises(OverflowError):
+        matrix_power([[1e200]], int_exponent=int_exponent)
+
+
+@pytest.mark.parametrize(
+    ("list_right", "float_expected"),
+    [([1.0, 1e-9], 1e-9), ([-1.0, 1e-9], np.pi - 1e-9)],
+)
+def test_angle_between_keeps_small_angles(*, list_right: list, float_expected: float) -> None:
+    """Angles near 0 and pi survive; arccos would return exactly 0 and pi.
+
+    Parameters
+    ----------
+    list_right : list
+        The second vector.
+    float_expected : float
+        The angle in radians.
+    """
+    float_angle = angle_between([1.0, 0.0], arr_right=list_right)
+    assert float_angle == pytest.approx(float_expected, rel=1e-15, abs=1e-18)
+
+
+@pytest.mark.parametrize("fn_metric", [angle_between, distance])
+def test_vector_metrics_reject_empty_input(fn_metric: object) -> None:
+    """Empty vectors raise the documented error.
+
+    Parameters
+    ----------
+    fn_metric : object
+        The function under test.
+    """
+    with pytest.raises(ValueError, match="non-empty"):
+        fn_metric([], arr_right=[])
+
+
+def test_distance_beyond_the_float_range_is_inf() -> None:
+    """A gap of 2e308 gives inf, not NaN."""
+    assert distance([1e308], arr_right=[-1e308]) == np.inf
+
+
+def test_add_rejects_nan() -> None:
+    """NaN does not pass through add."""
+    with pytest.raises(ValueError, match="finite"):
+        add([float("nan")], arr_right=[1.0])
+
+
+def test_scalar_multiply_rejects_nan_factor() -> None:
+    """A NaN factor is rejected."""
+    with pytest.raises(ValueError, match="finite"):
+        scalar_multiply([1.0], float_scalar=float("nan"))
+
+
+def test_solve_rejects_nan_constants_as_non_finite() -> None:
+    """The message names the real problem, not a shape mismatch."""
+    with pytest.raises(ValueError, match="finite"):
+        solve([[1.0]], arr_constants=[float("nan")])
+
+
+def test_transpose_rejects_nan_as_non_finite() -> None:
+    """A well-shaped NaN matrix is reported as non-finite."""
+    with pytest.raises(ValueError, match="must be finite"):
+        transpose([[float("nan")]])
+
+
+ARR_DENSE = np.sin(np.arange(1.0, 37.0) ** 2).reshape(6, 6)
+ARR_CONSTANTS = np.cos(np.arange(6.0))
+
+
+@pytest.mark.parametrize(
+    ("fn_ours", "fn_oracle"),
+    [
+        (
+            lambda: solve(ARR_DENSE, arr_constants=ARR_CONSTANTS),
+            lambda: np.linalg.solve(ARR_DENSE, ARR_CONSTANTS),
+        ),
+        (lambda: determinant(ARR_DENSE), lambda: np.linalg.det(ARR_DENSE)),
+        (lambda: matrix_rank(ARR_DENSE), lambda: np.linalg.matrix_rank(ARR_DENSE)),
+    ],
+)
+def test_dense_system_matches_numpy_oracle(*, fn_ours: object, fn_oracle: object) -> None:
+    """solve, determinant and rank agree with numpy.linalg on a dense 6x6 system.
+
+    Parameters
+    ----------
+    fn_ours : object
+        Call into the module.
+    fn_oracle : object
+        The same quantity from numpy.linalg.
+    """
+    np.testing.assert_allclose(fn_ours(), fn_oracle(), rtol=1e-10)

@@ -17,7 +17,8 @@ The **rank** is the number of pivots Gaussian elimination finds above a toleranc
 power** $A^k$ uses $A^{2m} = (A^m)^2$ and $A^{2m+1} = A \cdot A^{2m}$, and $A^{-k} = (A^{-1})^k$.
 
 The **Minkowski distance** is $d_p(a,b) = \left(\sum_i |a_i - b_i|^p\right)^{1/p}$ ($p = 2$ is
-Euclidean). The **angle** between vectors is $\theta = \arccos\frac{a\cdot b}{\|a\|\,\|b\|}$.
+Euclidean). The **angle** between vectors is
+$\theta = 2\,\operatorname{atan2}(\|\hat a - \hat b\|, \|\hat a + \hat b\|)$, with $\hat a = a/\|a\|$.
 
 ## From formula to code
 
@@ -30,8 +31,10 @@ Euclidean). The **angle** between vectors is $\theta = \arccos\frac{a\cdot b}{\|
   pivot is at most $\max(n)\cdot\varepsilon\cdot\max|a|$ is reported as singular by `solve` and
   `inverse`; `matrix_rank` uses the same default tolerance, overridable.
 - **Guards.** Non-square input, shape mismatches, zero vectors in `angle_between` and a
-  Minkowski order below 1 raise `ValueError`. The cosine is clipped to $[-1, 1]$ against
-  rounding.
+  Minkowski order below 1 raise `ValueError`, as do NaN, infinite or empty vector inputs.
+- **Range.** `solve` scales by a power of two, and `determinant` and `matrix_rank` do so near
+  the float64 limit, so the elimination cannot overflow. A `solve`, `inverse` or `matrix_power` result beyond float64
+  raises `OverflowError`; `determinant` returns `±inf`.
 
 ## Usage
 

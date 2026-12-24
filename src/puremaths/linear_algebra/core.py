@@ -14,6 +14,8 @@ LU decomposition with partial pivoting is the workhorse for ``solve``, ``determi
 ``inverse``.
 """
 
+import math
+
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
@@ -22,14 +24,31 @@ from puremaths._internal.utils.typing import type_checker
 
 
 _INT_MATRIX_NDIM = 2
+_INT_SAFE_EXPONENT = 900
+
+
+@type_checker
+def _finite(arr_input: ArrayLike) -> NDArray[np.float64]:
+    """Coerce to a float array, rejecting NaN and infinite entries."""
+    arr_out = as_float_array(arr_input)
+    if not np.all(np.isfinite(arr_out)):
+        raise ValueError("entries must be finite, got NaN or infinity")
+    return arr_out
+
+
+@type_checker
+def _require_in_range(arr_result: NDArray[np.float64], *, str_name: str) -> None:
+    """Raise ``OverflowError`` when a computed result left the float64 range."""
+    if not np.all(np.isfinite(arr_result)):
+        raise OverflowError(f"{str_name} exceeds the float64 range")
 
 
 @type_checker
 def _matrix(arr_input: ArrayLike) -> NDArray[np.float64]:
     """Coerce to a finite 2-D float array, rejecting any other rank."""
-    arr_matrix = as_float_array(arr_input)
-    if arr_matrix.ndim != _INT_MATRIX_NDIM or not np.all(np.isfinite(arr_matrix)):
-        raise ValueError(f"expected a finite 2-D matrix, got shape {arr_matrix.shape}")
+    arr_matrix = _finite(arr_input)
+    if arr_matrix.ndim != _INT_MATRIX_NDIM:
+        raise ValueError(f"expected a 2-D matrix, got shape {arr_matrix.shape}")
     return arr_matrix
 
 
@@ -46,16 +65,12 @@ def _square(arr_input: ArrayLike) -> NDArray[np.float64]:
 def _vectors(
     arr_left: ArrayLike, *, arr_right: ArrayLike
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-    """Coerce two inputs to finite 1-D float arrays of equal length."""
-    arr_a, arr_b = as_float_array(arr_left), as_float_array(arr_right)
-    if (
-        arr_a.ndim != 1
-        or arr_a.shape != arr_b.shape
-        or not np.all(np.isfinite(arr_a))
-        or not np.all(np.isfinite(arr_b))
-    ):
+    """Coerce two inputs to non-empty finite 1-D float arrays of equal length."""
+    arr_a, arr_b = _finite(arr_left), _finite(arr_right)
+    if arr_a.ndim != 1 or arr_a.size == 0 or arr_a.shape != arr_b.shape:
         raise ValueError(
-            f"expected two finite 1-D vectors of equal length, got {arr_a.shape} and {arr_b.shape}"
+            "expected two non-empty 1-D vectors of equal length, "
+            f"got {arr_a.shape} and {arr_b.shape}"
         )
     return arr_a, arr_b
 
@@ -68,6 +83,25 @@ def _tolerance(arr_matrix: NDArray[np.float64]) -> float:
         * float(np.finfo(np.float64).eps)
         * float(np.max(np.abs(arr_matrix), initial=0.0))
     )
+
+
+@type_checker
+def _binary_exponent(arr_input: NDArray[np.float64]) -> int:
+    """Return ``e`` with ``max|a| * 2**-e`` in ``[0.5, 1)``, or 0 for an all-zero array.
+
+    Scaling by ``2**-e`` is exact except for entries some 2**1022 below the largest.
+    """
+    return int(np.frexp(np.max(np.abs(arr_input), initial=0.0))[1])
+
+
+@type_checker
+def _overflow_exponent(arr_input: NDArray[np.float64]) -> int:
+    """Return the power of two to divide out, only when elimination could overflow.
+
+    Smaller matrices are left alone, so their tiny entries cannot underflow. The threshold
+    leaves ``2**124`` of room for pivot growth.
+    """
+    return max(_binary_exponent(arr_input) - _INT_SAFE_EXPONENT, 0)
 
 
 @type_checker
@@ -137,12 +171,8 @@ def _conformable(arr_left: NDArray[np.float64], *, arr_right: NDArray[np.float64
 @type_checker
 def _constants(arr_matrix: NDArray[np.float64], *, arr_input: ArrayLike) -> NDArray[np.float64]:
     """Coerce a right-hand side that matches ``arr_matrix`` in its leading dimension."""
-    arr_b = as_float_array(arr_input)
-    if (
-        arr_b.ndim not in {1, 2}
-        or arr_b.shape[0] != arr_matrix.shape[0]
-        or not np.all(np.isfinite(arr_b))
-    ):
+    arr_b = _finite(arr_input)
+    if arr_b.ndim not in {1, 2} or arr_b.shape[0] != arr_matrix.shape[0]:
         raise ValueError(f"constants shape {arr_b.shape} does not match matrix {arr_matrix.shape}")
     return arr_b
 
@@ -156,19 +186,30 @@ def _non_negative(float_tolerance: float) -> float:
 
 
 @type_checker
-def _reduce_column(
+def _pivot_row(
     arr_work: NDArray[np.float64], *, int_row: int, int_col: int, float_tol: float
-) -> int:
-    """Eliminate below a pivot in column ``int_col`` and return 1, or return 0 if none exists."""
+) -> int | None:
+    """Return the row of the largest pivot at or below ``int_row``, or None if none exceeds tol."""
     arr_column = np.abs(arr_work[int_row:, int_col])
     if arr_column.size == 0 or np.max(arr_column) <= float_tol:
-        return 0
-    int_pivot = int_row + int(np.argmax(arr_column))
+        return None
+    return int_row + int(np.argmax(arr_column))
+
+
+@type_checker
+def _eliminate(
+    arr_work: NDArray[np.float64], *, int_row: int, int_col: int, int_pivot: int | None
+) -> None:
+    """Swap the pivot into ``int_row`` and clear column ``int_col`` below it, in place.
+
+    A column with no pivot is left as it is.
+    """
+    if int_pivot is None:
+        return
     arr_work[[int_row, int_pivot]] = arr_work[[int_pivot, int_row]]
     arr_work[int_row + 1 :] -= (
         arr_work[int_row + 1 :, int_col : int_col + 1] / arr_work[int_row, int_col]
     ) * arr_work[int_row : int_row + 1]
-    return 1
 
 
 @type_checker
@@ -181,12 +222,34 @@ def _unit_scaled(arr_vector: NDArray[np.float64]) -> NDArray[np.float64]:
 
 
 @type_checker
+def _product(
+    arr_left: NDArray[np.float64], *, arr_right: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    """Multiply two conformable matrices as a sum of rank-one outer products."""
+    arr_out = np.zeros((arr_left.shape[0], arr_right.shape[1]))
+    for int_k in range(arr_left.shape[1]):
+        arr_out += arr_left[:, int_k : int_k + 1] * arr_right[int_k : int_k + 1, :]
+    return arr_out
+
+
+@type_checker
+def _scaled_norm(arr_gap: NDArray[np.float64], *, float_order: float) -> float:
+    """Return the ``float_order`` norm of non-negative gaps, scaled by the largest one."""
+    float_scale = float(np.max(arr_gap))
+    if not np.isfinite(float_scale):
+        return float_scale
+    return float_scale * float(
+        np.sum((arr_gap / (float_scale or 1.0)) ** float_order) ** (1.0 / float_order)
+    )
+
+
+@type_checker
 def _squared_step(
     arr_result: NDArray[np.float64], *, arr_base: NDArray[np.float64], str_bit: str
 ) -> NDArray[np.float64]:
     """Square the running result, then multiply by the base when the bit is ``1``."""
-    arr_squared = matrix_multiply(arr_result, arr_right=arr_result)
-    return matrix_multiply(arr_squared, arr_right=arr_base) if str_bit == "1" else arr_squared
+    arr_squared = _product(arr_result, arr_right=arr_result)
+    return _product(arr_squared, arr_right=arr_base) if str_bit == "1" else arr_squared
 
 
 @type_checker
@@ -214,9 +277,9 @@ def add(arr_left: ArrayLike, *, arr_right: ArrayLike) -> NDArray[np.float64]:
     Raises
     ------
     ValueError
-        If the shapes differ.
+        If the shapes differ or an entry is not finite.
     """
-    arr_a, arr_b = as_float_array(arr_left), as_float_array(arr_right)
+    arr_a, arr_b = _finite(arr_left), _finite(arr_right)
     if arr_a.shape != arr_b.shape:
         raise ValueError(f"shapes differ: {arr_a.shape} and {arr_b.shape}")
     return arr_a + arr_b
@@ -237,8 +300,13 @@ def scalar_multiply(arr_input: ArrayLike, *, float_scalar: float) -> NDArray[np.
     -------
     NDArray[np.float64]
         The scaled array.
+
+    Raises
+    ------
+    ValueError
+        If an entry or the factor is not finite.
     """
-    return as_float_array(arr_input) * float_scalar
+    return _finite(arr_input) * _finite(float_scalar)
 
 
 @type_checker
@@ -258,7 +326,7 @@ def transpose(arr_matrix: ArrayLike) -> NDArray[np.float64]:
     Raises
     ------
     ValueError
-        If the input is not 2-D.
+        If the input is not 2-D or not finite.
     """
     return _matrix(arr_matrix).T.copy()
 
@@ -311,14 +379,11 @@ def matrix_multiply(arr_left: ArrayLike, *, arr_right: ArrayLike) -> NDArray[np.
     Raises
     ------
     ValueError
-        If either input is not 2-D or the inner dimensions differ.
+        If either input is not 2-D or not finite, or the inner dimensions differ.
     """
     arr_a, arr_b = _matrix(arr_left), _matrix(arr_right)
     _conformable(arr_a, arr_right=arr_b)
-    arr_out = np.zeros((arr_a.shape[0], arr_b.shape[1]))
-    for int_k in range(arr_a.shape[1]):
-        arr_out += arr_a[:, int_k : int_k + 1] * arr_b[int_k : int_k + 1, :]
-    return arr_out
+    return _product(arr_a, arr_right=arr_b)
 
 
 @type_checker
@@ -342,7 +407,9 @@ def matrix_power(arr_matrix: ArrayLike, *, int_exponent: int) -> NDArray[np.floa
     Raises
     ------
     ValueError
-        If the matrix is not square, or is singular with a negative exponent.
+        If the matrix is not square or not finite, or is singular with a negative exponent.
+    OverflowError
+        If the result, or an intermediate power, exceeds the float64 range.
 
     Notes
     -----
@@ -356,8 +423,10 @@ def matrix_power(arr_matrix: ArrayLike, *, int_exponent: int) -> NDArray[np.floa
     """
     arr_base = _signed_base(_square(arr_matrix), int_exponent=int_exponent)
     arr_result = identity(arr_base.shape[0])
-    for str_bit in bin(abs(int_exponent))[2:]:
-        arr_result = _squared_step(arr_result, arr_base=arr_base, str_bit=str_bit)
+    with np.errstate(over="ignore", invalid="ignore"):
+        for str_bit in bin(abs(int_exponent))[2:]:
+            arr_result = _squared_step(arr_result, arr_base=arr_base, str_bit=str_bit)
+    _require_in_range(arr_result, str_name="matrix power")
     return arr_result
 
 
@@ -375,24 +444,34 @@ def determinant(arr_matrix: ArrayLike) -> float:
     Returns
     -------
     float
-        The determinant.
+        The determinant; ``+-inf`` when it exceeds the float64 range.
 
     Raises
     ------
     ValueError
-        If the matrix is not square.
+        If the matrix is not square or not finite.
 
     Notes
     -----
-    Product of the LU pivots, as in [1]_.
+    Product of the LU pivots, as in [1]_. The pivot product is kept as mantissa and
+    exponent, and a matrix near the float64 limit is scaled by a power of two first.
 
     References
     ----------
     .. [1] GOLUB, G. H.; VAN LOAN, C. F. *Matrix Computations*. 4th ed.
        Baltimore: Johns Hopkins University Press, 2013. ISBN 978-1-4214-0794-4. Chap. 3.
     """
-    arr_lu, _, int_sign = _lu_decompose(_square(arr_matrix))
-    return int_sign * float(np.prod(np.diag(arr_lu)))
+    arr_a = _square(arr_matrix)
+    int_scale = _overflow_exponent(arr_a)
+    arr_lu, _, int_sign = _lu_decompose(np.ldexp(arr_a, -int_scale))
+    arr_mantissas, arr_exponents = np.frexp(np.diag(arr_lu))
+    float_mantissa, int_exponent = float(int_sign), int_scale * arr_a.shape[0]
+    int_exponent += int(np.sum(arr_exponents))
+    for float_factor in arr_mantissas:
+        float_mantissa, int_carry = math.frexp(float_mantissa * float(float_factor))
+        int_exponent += int_carry
+    with np.errstate(over="ignore"):
+        return float(np.ldexp(float_mantissa, int_exponent))
 
 
 @type_checker
@@ -416,12 +495,15 @@ def solve(arr_coefficients: ArrayLike, *, arr_constants: ArrayLike) -> NDArray[n
     Raises
     ------
     ValueError
-        If ``A`` is not square, ``b`` does not match, or ``A`` is singular within
-        ``max(n) * eps * max|A|``.
+        If ``A`` is not square, ``b`` does not match, an entry is not finite, or ``A`` is
+        singular within ``max(n) * eps * max|A|``.
+    OverflowError
+        If the solution exceeds the float64 range.
 
     Notes
     -----
-    LU with partial pivoting, as in [1]_.
+    LU with partial pivoting, as in [1]_. ``A`` and ``b`` are first scaled by powers of two,
+    so the factors cannot overflow.
 
     References
     ----------
@@ -430,11 +512,16 @@ def solve(arr_coefficients: ArrayLike, *, arr_constants: ArrayLike) -> NDArray[n
     """
     arr_a = _square(arr_coefficients)
     arr_b = _constants(arr_a, arr_input=arr_constants)
-    arr_lu, arr_perm, _ = _lu_decompose(arr_a)
-    if np.min(np.abs(np.diag(arr_lu))) <= _tolerance(arr_a):
+    int_scale_a, int_scale_b = _binary_exponent(arr_a), _binary_exponent(arr_b)
+    arr_scaled = np.ldexp(arr_a, -int_scale_a)
+    arr_lu, arr_perm, _ = _lu_decompose(arr_scaled)
+    if np.min(np.abs(np.diag(arr_lu))) <= _tolerance(arr_scaled):
         raise ValueError("matrix is singular to working precision")
-    arr_rhs = arr_b.reshape(arr_b.shape[0], -1)[arr_perm]
-    arr_x = _back_substitute(arr_lu, arr_rhs=_forward_substitute(arr_lu, arr_rhs=arr_rhs))
+    arr_rhs = np.ldexp(arr_b.reshape(arr_b.shape[0], -1)[arr_perm], -int_scale_b)
+    arr_y = _back_substitute(arr_lu, arr_rhs=_forward_substitute(arr_lu, arr_rhs=arr_rhs))
+    with np.errstate(over="ignore"):
+        arr_x = np.ldexp(arr_y, int_scale_b - int_scale_a)
+    _require_in_range(arr_x, str_name="solution")
     return arr_x.reshape(arr_b.shape)
 
 
@@ -455,7 +542,9 @@ def inverse(arr_matrix: ArrayLike) -> NDArray[np.float64]:
     Raises
     ------
     ValueError
-        If the matrix is not square or is singular.
+        If the matrix is not square, not finite, or singular.
+    OverflowError
+        If the inverse exceeds the float64 range.
 
     Notes
     -----
@@ -490,7 +579,7 @@ def matrix_rank(arr_matrix: ArrayLike, *, float_tolerance: float | None = None) 
     Raises
     ------
     ValueError
-        If the input is not 2-D.
+        If the input is not 2-D or not finite, or the tolerance is negative or NaN.
 
     Notes
     -----
@@ -501,11 +590,19 @@ def matrix_rank(arr_matrix: ArrayLike, *, float_tolerance: float | None = None) 
     .. [1] GOLUB, G. H.; VAN LOAN, C. F. *Matrix Computations*. 4th ed.
        Baltimore: Johns Hopkins University Press, 2013. ISBN 978-1-4214-0794-4.
     """
-    arr_work = _matrix(arr_matrix).copy()
-    float_tol = _tolerance(arr_work) if float_tolerance is None else _non_negative(float_tolerance)
+    arr_a = _matrix(arr_matrix)
+    int_scale = _overflow_exponent(arr_a)
+    arr_work = np.ldexp(arr_a, -int_scale)
+    float_tol = (
+        _tolerance(arr_work)
+        if float_tolerance is None
+        else float(np.ldexp(_non_negative(float_tolerance), -int_scale))
+    )
     int_row = 0
     for int_col in range(arr_work.shape[1]):
-        int_row += _reduce_column(arr_work, int_row=int_row, int_col=int_col, float_tol=float_tol)
+        int_pivot = _pivot_row(arr_work, int_row=int_row, int_col=int_col, float_tol=float_tol)
+        _eliminate(arr_work, int_row=int_row, int_col=int_col, int_pivot=int_pivot)
+        int_row += int_pivot is not None
     return int_row
 
 
@@ -531,16 +628,15 @@ def distance(arr_left: ArrayLike, *, arr_right: ArrayLike, float_order: float = 
     Raises
     ------
     ValueError
-        If the vectors are not 1-D of equal length, or the order is below 1.
+        If the vectors are not non-empty, finite and 1-D of equal length, or the order is
+        below 1.
     """
     if not float_order >= 1.0:
         raise ValueError(f"order must be at least 1, got {float_order}")
     arr_a, arr_b = _vectors(arr_left, arr_right=arr_right)
-    arr_gap = np.abs(arr_a - arr_b)
-    float_scale = float(np.max(arr_gap, initial=0.0))
-    return float_scale * float(
-        np.sum((arr_gap / (float_scale or 1.0)) ** float_order) ** (1.0 / float_order)
-    )
+    with np.errstate(over="ignore"):
+        arr_gap = np.abs(arr_a - arr_b)
+    return _scaled_norm(arr_gap, float_order=float_order)
 
 
 @type_checker
@@ -562,7 +658,7 @@ def euclidean_distance(arr_left: ArrayLike, *, arr_right: ArrayLike) -> float:
     Raises
     ------
     ValueError
-        If the vectors are not 1-D of equal length.
+        If the vectors are not non-empty, finite and 1-D of equal length.
     """
     return distance(arr_left, arr_right=arr_right, float_order=2.0)
 
@@ -581,17 +677,31 @@ def angle_between(arr_left: ArrayLike, *, arr_right: ArrayLike) -> float:
     Returns
     -------
     float
-        ``arccos(a . b / (|a| |b|))``, with the cosine clipped to ``[-1, 1]`` against rounding.
+        ``2 atan2(|u - v|, |u + v|)`` for the unit vectors ``u`` and ``v``.
 
     Raises
     ------
     ValueError
-        If the vectors are not 1-D of equal length, or either is the zero vector.
+        If the vectors are not non-empty, finite and 1-D of equal length, or either is the
+        zero vector.
+
+    Notes
+    -----
+    The formula of [1]_, accurate near 0 and pi where ``arccos`` of the cosine is not.
+
+    References
+    ----------
+    .. [1] KAHAN, W. *How Futile are Mindless Assessments of Roundoff in Floating-Point
+       Computation?* 2006. Sec. 12, "Mangled Angles".
+       https://people.eecs.berkeley.edu/~wkahan/Mindless.pdf
     """
     arr_a, arr_b = _vectors(arr_left, arr_right=arr_right)
     arr_ua, arr_ub = _unit_scaled(arr_a), _unit_scaled(arr_b)
-    float_norms = float(np.sqrt(np.sum(arr_ua * arr_ua)) * np.sqrt(np.sum(arr_ub * arr_ub)))
-    return float(np.arccos(np.clip(np.sum(arr_ua * arr_ub) / float_norms, -1.0, 1.0)))
+    arr_ua /= np.sqrt(np.sum(arr_ua * arr_ua))
+    arr_ub /= np.sqrt(np.sum(arr_ub * arr_ub))
+    float_gap = float(np.sqrt(np.sum((arr_ua - arr_ub) ** 2)))
+    float_total = float(np.sqrt(np.sum((arr_ua + arr_ub) ** 2)))
+    return 2.0 * math.atan2(float_gap, float_total)
 
 
 @type_checker

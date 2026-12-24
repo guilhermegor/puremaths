@@ -21,9 +21,9 @@ from puremaths.linear_algebra.core import (
 )
 
 
-ARR_A = [[2.0, 1.0, 1.0], [1.0, 3.0, 2.0], [1.0, 0.0, 0.0]]
-ARR_B = [[1.0, 2.0, 0.0], [0.0, 1.0, 4.0], [3.0, 0.0, 1.0]]
-ARR_SINGULAR = [[1.0, 2.0], [2.0, 4.0]]
+LIST_A = [[2.0, 1.0, 1.0], [1.0, 3.0, 2.0], [1.0, 0.0, 0.0]]
+LIST_B = [[1.0, 2.0, 0.0], [0.0, 1.0, 4.0], [3.0, 0.0, 1.0]]
+LIST_SINGULAR = [[1.0, 2.0], [2.0, 4.0]]
 
 
 def test_add_returns_elementwise_sum() -> None:
@@ -133,8 +133,8 @@ def test_matrix_power_rejects_non_square() -> None:
         ([[3.0]], 3.0),
         ([[1, 2], [3, 4]], -2.0),
         ([[0, 1], [1, 0]], -1.0),
-        (ARR_A, -1.0),
-        (ARR_SINGULAR, 0.0),
+        (LIST_A, -1.0),
+        (LIST_SINGULAR, 0.0),
     ],
 )
 def test_determinant_known_values(*, list_matrix: list, float_expected: float) -> None:
@@ -152,13 +152,13 @@ def test_determinant_known_values(*, list_matrix: list, float_expected: float) -
 
 def test_determinant_of_product_is_product_of_determinants() -> None:
     """det(AB) = det(A) det(B), with det(B) = 25."""
-    float_product = determinant(matrix_multiply(ARR_A, arr_right=ARR_B))
-    assert float_product == pytest.approx(determinant(ARR_A) * determinant(ARR_B))
+    float_product = determinant(matrix_multiply(LIST_A, arr_right=LIST_B))
+    assert float_product == pytest.approx(determinant(LIST_A) * determinant(LIST_B))
 
 
 def test_determinant_of_b_is_25() -> None:
     """The determinant of B is 25, computed by hand."""
-    assert determinant(ARR_B) == pytest.approx(25.0)
+    assert determinant(LIST_B) == pytest.approx(25.0)
 
 
 def test_solve_vector_known_solution() -> None:
@@ -181,8 +181,8 @@ def test_solve_matrix_right_hand_side_keeps_shape() -> None:
 
 def test_solve_residual_is_small() -> None:
     """||A x - b|| is at rounding level."""
-    arr_x = solve(ARR_A, arr_constants=[1, 2, 3])
-    arr_residual = np.asarray(matrix_multiply(ARR_A, arr_right=arr_x.reshape(3, 1))).ravel() - [
+    arr_x = solve(LIST_A, arr_constants=[1, 2, 3])
+    arr_residual = np.asarray(matrix_multiply(LIST_A, arr_right=arr_x.reshape(3, 1))).ravel() - [
         1,
         2,
         3,
@@ -192,19 +192,19 @@ def test_solve_residual_is_small() -> None:
 
 def test_solve_known_three_by_three_solution() -> None:
     """A x = (1, 2, 3) gives (3, 9, -14), computed by hand."""
-    np.testing.assert_allclose(solve(ARR_A, arr_constants=[1, 2, 3]), [3.0, 9.0, -14.0])
+    np.testing.assert_allclose(solve(LIST_A, arr_constants=[1, 2, 3]), [3.0, 9.0, -14.0])
 
 
 def test_solve_rejects_singular() -> None:
     """A singular system raises."""
     with pytest.raises(ValueError, match="singular"):
-        solve(ARR_SINGULAR, arr_constants=[1, 2])
+        solve(LIST_SINGULAR, arr_constants=[1, 2])
 
 
 def test_solve_rejects_wrong_rhs_length() -> None:
     """A right-hand side of the wrong length raises."""
     with pytest.raises(ValueError, match="does not match"):
-        solve(ARR_A, arr_constants=[1, 2])
+        solve(LIST_A, arr_constants=[1, 2])
 
 
 def test_inverse_known_value() -> None:
@@ -215,21 +215,21 @@ def test_inverse_known_value() -> None:
 def test_inverse_times_matrix_is_identity() -> None:
     """A A^-1 = I."""
     np.testing.assert_allclose(
-        matrix_multiply(ARR_A, arr_right=inverse(ARR_A)), identity(3), atol=1e-12
+        matrix_multiply(LIST_A, arr_right=inverse(LIST_A)), identity(3), atol=1e-12
     )
 
 
 def test_inverse_rejects_singular() -> None:
     """A singular matrix has no inverse."""
     with pytest.raises(ValueError, match="singular"):
-        inverse(ARR_SINGULAR)
+        inverse(LIST_SINGULAR)
 
 
 @pytest.mark.parametrize(
     ("list_matrix", "int_expected"),
     [
-        (ARR_SINGULAR, 1),
-        (ARR_A, 3),
+        (LIST_SINGULAR, 1),
+        (LIST_A, 3),
         ([[1, 2, 3], [4, 5, 6], [7, 8, 9]], 2),
         ([[1, 2, 3], [2, 4, 6]], 1),
         ([[1, 0], [0, 1], [1, 1]], 2),

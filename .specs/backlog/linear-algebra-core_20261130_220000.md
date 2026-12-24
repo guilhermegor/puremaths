@@ -20,7 +20,11 @@ Branch `feat/17-linear-algebra-core`.
   `numpy.dot` ban would hit other subpackages, so `ruff.toml` is unchanged.
 - Keyword-only second operands (ruff `max-positional-args = 1`).
 - Singular means smallest LU pivot at most `max(n) * eps * max|a|`; `determinant` has no guard.
-- Inputs must be finite and non-empty: NaN, inf and 0x0 are rejected with `ValueError`.
+- NaN and inf are rejected with `ValueError` everywhere a value is computed (`shape` reads no
+  values). Empty vectors and 0x0 systems are rejected too.
+- `solve` (and, near the float64 limit, `determinant` and `matrix_rank`) eliminates on a copy
+  scaled by a power of two. A `solve`, `inverse` or
+  `matrix_power` result beyond float64 raises `OverflowError`; `determinant` returns `+-inf`.
 - Function names are nouns (`determinant`, `inverse`, `shape`, ...): an accepted exception to
   PRINCIPLES.md rule 3, because they are the standard mathematical names.
 - `angle_between` and `distance` scale by the largest magnitude, so neither overflows nor
