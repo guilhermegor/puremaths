@@ -402,7 +402,8 @@ def gauss_newton(
     r"""Fit ``model`` to ``ydata`` by the Gauss-Newton method.
 
     Each iteration solves the linearised problem
-    :math:`\min_d \lVert J d - r \rVert` and sets :math:`p \leftarrow p + d` [1]_, with
+    :math:`\min_d \lVert J d - r \rVert` and sets :math:`p \leftarrow p + d`
+    ([1]_, Sec. 3.1, eq. (3.9) and (3.11) with :math:`\alpha = 1`), with
     :math:`r = y - f(x, p)` and :math:`J = \partial f / \partial p`. There is no step
     control: it is fast near a small-residual solution and may diverge from a poor start,
     where :func:`levenberg_marquardt` is the choice. O(m n^2) per iteration, plus ``2n``
@@ -421,8 +422,8 @@ def gauss_newton(
         Vector of ``n <= m`` starting parameters.
     jac : ModelFunction | None
         ``jac(xdata, parameters)`` returns the ``m x n`` derivatives of the model. When
-        omitted, central differences with step ``6e-6 * max(1, |p_j|)`` are used, which
-        suits parameters that are not many orders of magnitude below 1.
+        omitted, central differences with step ``6e-6 * max(1, |p_j|)`` are used. That step
+        does not shrink with the parameter: parameters far below 1 need ``jac``.
     tol : float
         Converged when each component of the step is at most ``tol * abs(p_j)`` (or moves
         the model by no more than the rounding of ``ydata``), or the residual is zero.
@@ -433,8 +434,8 @@ def gauss_newton(
     -------
     LeastSquaresResult
         Parameters, residuals, iterations, convergence flag and covariance. The covariance
-        is :math:`s^2 (J^T J)^{-1}` with :math:`s^2 = \lVert r \rVert^2 / (m - n)` [1]_,
-        and all ``inf`` when ``m == n``.
+        is :math:`s^2 (J^T J)^{-1}` with :math:`s^2 = \lVert r \rVert^2 / (m - n)`
+        ([2]_, Sec. 4.2, eq. (21) and (25)), and all ``inf`` when ``m == n``.
 
     Raises
     ------
@@ -444,14 +445,20 @@ def gauss_newton(
 
     Notes
     -----
-    The linear subproblem is solved by Householder QR [2]_.
+    [1]_ writes the step as the solution of the normal equations; here the same
+    minimisation is solved by a Householder QR of the column-scaled ``J``, built from the
+    reflection :math:`I - 2 v v^T`. No source is cited for the QR, the column scaling, the
+    rank test, the finite-difference step or the stopping rule: they are derived in this
+    module. The stopping rule is not that of [1]_ (eq. (3.15)).
 
     References
     ----------
-    .. [1] NOCEDAL, J.; WRIGHT, S. J. *Numerical Optimization*. 2nd ed. New York:
-       Springer, 2006. ISBN 978-0-387-30303-1. Chap. 10.
-    .. [2] GOLUB, G. H.; VAN LOAN, C. F. *Matrix Computations*. 4th ed.
-       Baltimore: Johns Hopkins University Press, 2013. ISBN 978-1-4214-0794-4.
+    .. [1] MADSEN, K.; NIELSEN, H. B.; TINGLEFF, O. *Methods for Non-Linear Least
+       Squares Problems*. 2nd ed. Lyngby: Technical University of Denmark, 2004.
+       Available at: http://www2.imm.dtu.dk/pubdb/edoc/imm3215.pdf
+    .. [2] GAVIN, H. P. *The Levenberg-Marquardt algorithm for nonlinear least squares
+       curve-fitting problems*. Durham: Duke University, 2026. Available at:
+       https://people.duke.edu/~hpgavin/lm.pdf
     """
     return _fit(
         model,
@@ -480,11 +487,11 @@ def levenberg_marquardt(
     r"""Fit ``model`` to ``ydata`` by the Levenberg-Marquardt method (the robust default).
 
     Each iteration solves :math:`(J^T J + \lambda D^2) d = J^T r`, where :math:`D` holds the
-    column norms of ``J`` [2]_ (1 for a zero column). A step that does not increase
-    :math:`\lVert r \rVert` is kept and :math:`\lambda` divided by 10; otherwise, a
-    non-finite residual included, it is rejected and :math:`\lambda` multiplied by 10
-    [1]_ [2]_. Small :math:`\lambda` gives Gauss-Newton, large :math:`\lambda` a short
-    scaled gradient step. O((m + n) n^2) per iteration.
+    column norms of ``J`` (1 for a zero column), Marquardt's scaling ([2]_, Sec. 4,
+    eq. (13)). A step that does not increase :math:`\lVert r \rVert` is kept and
+    :math:`\lambda` divided by 10; otherwise, a non-finite residual included, it is rejected
+    and :math:`\lambda` multiplied by 10. Small :math:`\lambda` gives Gauss-Newton, large
+    :math:`\lambda` a short scaled gradient step. O((m + n) n^2) per iteration.
 
     Parameters
     ----------
@@ -499,7 +506,8 @@ def levenberg_marquardt(
         Vector of ``n <= m`` starting parameters.
     jac : ModelFunction | None
         ``jac(xdata, parameters)`` returns the ``m x n`` derivatives of the model. When
-        omitted, central differences with step ``6e-6 * max(1, |p_j|)`` are used.
+        omitted, central differences with step ``6e-6 * max(1, |p_j|)`` are used. That step
+        does not shrink with the parameter: parameters far below 1 need ``jac``.
     tol : float
         Converged when each component of the *undamped* step is at most ``tol * abs(p_j)``
         (or moves the model by no more than the rounding of ``ydata``), or the residual is
@@ -522,14 +530,25 @@ def levenberg_marquardt(
         shape, if ``m < n``, if the Jacobian at the returned parameters is rank deficient,
         or the options are invalid.
 
+    Notes
+    -----
+    The damping update differs from both sources. [2]_ (Sec. 4.1.1, method 1) accepts a step
+    on the gain ratio and keeps :math:`\lambda` in ``[1e-7, 1e7]``; [1]_ (Sec. 3.2,
+    Algorithm 3.16) damps with :math:`\mu I` and updates :math:`\mu` from the gain ratio.
+    Here a step is accepted when the residual norm does not grow beyond rounding, the factor
+    is 10 and :math:`\lambda` stays in ``[1e-12, 1e16]``. The damped step is solved as the
+    least-squares system of ``J`` stacked over :math:`\sqrt{\lambda} D`, the orthogonal
+    transformation form of [1]_ (Sec. 3.2). The stopping rule is that of neither source; it,
+    the rank test and the finite-difference step are derived in this module.
+
     References
     ----------
-    .. [1] LEVENBERG, K. A method for the solution of certain non-linear problems in least
-       squares. *Quarterly of Applied Mathematics*, v. 2, n. 2, p. 164-168, 1944.
-       DOI 10.1090/qam/10666.
-    .. [2] MARQUARDT, D. W. An algorithm for least-squares estimation of nonlinear
-       parameters. *Journal of the Society for Industrial and Applied Mathematics*, v. 11,
-       n. 2, p. 431-441, 1963. DOI 10.1137/0111030.
+    .. [1] MADSEN, K.; NIELSEN, H. B.; TINGLEFF, O. *Methods for Non-Linear Least
+       Squares Problems*. 2nd ed. Lyngby: Technical University of Denmark, 2004.
+       Available at: http://www2.imm.dtu.dk/pubdb/edoc/imm3215.pdf
+    .. [2] GAVIN, H. P. *The Levenberg-Marquardt algorithm for nonlinear least squares
+       curve-fitting problems*. Durham: Duke University, 2026. Available at:
+       https://people.duke.edu/~hpgavin/lm.pdf
     """
     if not (damping > 0 and math.isfinite(damping)):
         raise ValueError(f"damping must be positive and finite, got {damping}")

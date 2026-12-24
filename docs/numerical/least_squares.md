@@ -7,15 +7,17 @@ models such as Nelson–Siegel and Svensson are fitted with.
 ## Theory
 
 With residuals $r(p) = y - f(x, p)$ and Jacobian $J = \partial f / \partial p$, the fit minimises
-$\lVert r(p) \rVert^2$ (Nocedal and Wright, 2006, Chap. 10).
+$\lVert r(p) \rVert^2$. Sections and equations below are those of
+[Madsen, Nielsen and Tingleff (2004)](http://www2.imm.dtu.dk/pubdb/edoc/imm3215.pdf) and
+[Gavin (2026)](https://people.duke.edu/~hpgavin/lm.pdf).
 
 - **Gauss–Newton** linearises the model and solves $\min_d \lVert J d - r \rVert$, then sets
-  $p \leftarrow p + d$.
-- **Levenberg–Marquardt** (Levenberg, 1944; Marquardt, 1963) damps the step:
+  $p \leftarrow p + d$ (Madsen et al., Sec. 3.1).
+- **Levenberg–Marquardt** damps the step (Gavin, eq. 13):
   $(J^\top J + \lambda D^2)\, d = J^\top r$, with $D$ the column norms of $J$. A large $\lambda$
   gives a short gradient step, a small one the Gauss–Newton step.
 - **Covariance** of the estimate: $s^2 (J^\top J)^{-1}$ with $s^2 = \lVert r \rVert^2 / (m - n)$,
-  for $m$ observations and $n$ parameters.
+  for $m$ observations and $n$ parameters (Gavin, eq. 21 and 25).
 
 ## From formula to code
 
@@ -23,8 +25,11 @@ $\lVert r(p) \rVert^2$ (Nocedal and Wright, 2006, Chap. 10).
   is a Householder QR of the Jacobian with its columns scaled to unit length; damping appends
   $\sqrt{\lambda}\, I$ below it. Cost per iteration is $O((m + n) n^2)$, memory $O(mn)$, plus
   $2n$ model evaluations when the Jacobian is finite-differenced.
-- The Jacobian is a central difference with step $6 \cdot 10^{-6} \max(1, |p_j|)$. Parameters many
-  orders of magnitude below 1 need an analytic `jac` or a rescaled model.
+- The Jacobian is a central difference with step $6 \cdot 10^{-6} \max(1, |p_j|)$. The step does
+  not shrink with the parameter: parameters far below 1 need `jac` (or a rescaled model).
+- The damping update (accept when the residual norm does not grow, factor 10), the stopping rule,
+  the rank test and the difference step are this module's own. Both sources update the damping from
+  a gain ratio and stop on other criteria.
 - Convergence is tested on the **undamped** step, so a heavily damped, tiny step never passes. Each
   component must be at most `tol * abs(p_j)`, or move the model by less than 64 ulps of
   $\lVert y \rVert$ (which is what lets a parameter whose true value is zero converge). A zero
