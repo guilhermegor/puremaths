@@ -536,3 +536,16 @@ def _brent_iterations(seed: int) -> int:
 def test_brent_does_not_stall_into_bisection() -> None:
     """Without the minimum step the slowest seeded problem took over 40 iterations."""
     assert max(_brent_iterations(seed) for seed in range(INT_SEEDS)) <= 20
+
+
+@pytest.mark.parametrize("float_high", [1.0, 10.0])
+def test_brent_does_not_creep_on_a_flat_then_steep_function(float_high: float) -> None:
+    """``x**20 - 1e-15`` is flat at 0, where repeated minimum steps used up the budget."""
+    result = brent(lambda x: x**20 - 1e-15, low=0.0, high=float_high)
+    assert (result.root, result.converged) == (pytest.approx(1e-15**0.05, rel=1e-9), True)
+
+
+def test_newton_system_finite_difference_keeps_a_structural_zero_in_domain() -> None:
+    """The second equation ignores ``v[0]``, which must not be resampled outside ``log``."""
+    result = newton_system(lambda v: [math.log(v[0]) + 14, v[1] - 1], x0=[1e-6, 0.0])
+    np.testing.assert_allclose(result.root, [math.exp(-14), 1.0], rtol=1e-9)

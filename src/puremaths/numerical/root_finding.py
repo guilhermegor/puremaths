@@ -6,6 +6,7 @@ change. ``newton_system`` replaces ``scipy.optimize.fsolve`` for square systems.
 """
 
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass
 from functools import partial
 import math
@@ -231,14 +232,18 @@ class _Point(NamedTuple):
 def _central_quotient(rise_over: Callable[[float], ArrayLike], *, x: float) -> NDArray[np.float64]:
     """Divide the rise of a function across ``x`` by the run, with a step relative to ``x``.
 
-    An entry whose two samples are equal is taken again over ``6e-6 * max(1, |x|)``.
+    An entry whose two samples are equal is taken again over ``6e-6 * max(1, |x|)``, and
+    stays zero when ``func`` cannot be evaluated that far out.
     """
     float_h = FLOAT_DIFFERENCE_STEP * abs(x)
     arr_rise = np.asarray(rise_over(float_h), dtype=np.float64)
     if np.all(arr_rise):
         return arr_rise / (2 * float_h)
     float_wide = FLOAT_DIFFERENCE_STEP * max(1.0, abs(x))
-    arr_wide = np.asarray(rise_over(float_wide), dtype=np.float64) / (2 * float_wide)
+    arr_wide = np.zeros_like(arr_rise)
+    with suppress(ValueError, ArithmeticError):
+        arr_wide = np.asarray(rise_over(float_wide), dtype=np.float64) / (2 * float_wide)
+    arr_wide = np.where(np.isfinite(arr_wide), arr_wide, 0.0)
     return np.where(arr_rise != 0, arr_rise / (2 * (float_h or float_wide)), arr_wide)
 
 
@@ -469,11 +474,12 @@ def _brent_point(state: _Brent, *, tol: float) -> tuple[float, bool]:
 
     A point closer to ``b`` than half the threshold is pushed that far toward ``a``, so the
     far end of the bracket moves once ``b`` has reached the root (Brent's minimum step).
+    The pushed point still has to pass the bisection test, so tiny steps cannot repeat.
     """
     float_cand = _brent_candidate(state)
     float_delta = 0.5 * _slack(tol, x=state.b)
     if abs(float_cand - state.b) < float_delta:
-        return state.b + math.copysign(float_delta, state.a - state.b), False
+        float_cand = state.b + math.copysign(float_delta, state.a - state.b)
     bool_bisect = bool(_brent_must_bisect(state, candidate=float_cand, tol=tol))
     return (_midpoint(state.a, high=state.b) if bool_bisect else float_cand), bool_bisect
 
