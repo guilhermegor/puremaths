@@ -28,9 +28,10 @@ parse_args() {
 }
 
 scan_gitleaks() {
+	local str_help
 	if [[ "$BOOL_STAGED" != "1" ]]; then
 		gitleaks git "$STR_ROOT" --no-banner --redact -v
-	elif gitleaks git --help 2>&1 | grep -q -- '--staged'; then
+	elif str_help="$(gitleaks git --help 2>&1)" && grep -q -- '--staged' <<<"$str_help"; then
 		gitleaks git --staged "$STR_ROOT" --no-banner --redact -v
 	else
 		gitleaks protect --staged --source "$STR_ROOT" --no-banner --redact -v
