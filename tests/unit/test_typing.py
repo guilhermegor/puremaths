@@ -3,6 +3,7 @@
 from importlib import import_module
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypedDict, runtime_checkable
 
+import numpy as np
 import pytest
 
 from puremaths._internal.utils.typing import TypeChecker, type_checker
@@ -110,6 +111,55 @@ def test_str_is_rejected_for_float() -> None:
     """A plain-class check still refuses a string where ``float`` is annotated."""
     with pytest.raises(TypeError, match="violates type hint float"):
         _scale("1.0")  # type: ignore[arg-type]
+
+
+@type_checker
+def _echo_types(int_value: int, *floats: float, flag: bool = False, **ints: int) -> list[type]:
+    """Return the class of every argument as the function receives it.
+
+    Parameters
+    ----------
+    int_value : int
+        A number.
+    *floats : float
+        More numbers.
+    flag : bool
+        A switch.
+    **ints : int
+        Named numbers.
+
+    Returns
+    -------
+    list[type]
+        The received classes.
+    """
+    return [type(value) for value in (int_value, *floats, flag, *ints.values())]
+
+
+def test_numpy_scalars_arrive_as_python_types() -> None:
+    """A small NumPy type never reaches the function, so it cannot overflow or lose digits."""
+    list_types = _echo_types(
+        np.int8(1),
+        np.float32(1),
+        np.longdouble(1),
+        np.int64(1),
+        flag=np.True_,
+        extra=np.uint8(1),
+    )
+    assert list_types == [int, float, float, int, bool, int]
+
+
+@pytest.mark.parametrize("value", [np.True_, np.float64(1), np.timedelta64(1), "1"])
+def test_int_parameter_rejects_other_numpy_scalar(*, value: object) -> None:
+    """``np.bool_``, a NumPy float, a time span and a string are not integers.
+
+    Parameters
+    ----------
+    value : object
+        Rejected argument.
+    """
+    with pytest.raises(TypeError, match="violates type hint int"):
+        _add(value, b=2)  # type: ignore[arg-type]
 
 
 def test_bool_is_rejected_for_int() -> None:

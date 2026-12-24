@@ -1,8 +1,9 @@
-"""Every public function that takes ``ArrayLike`` accepts the same containers."""
+"""Public functions accept the same containers and the same NumPy scalars."""
 
 from collections.abc import Callable
 import importlib
 import inspect
+import math
 import pkgutil
 from typing import get_args, get_type_hints
 
@@ -67,7 +68,7 @@ def _array_parameters(func: Callable[..., object]) -> tuple[str, ...]:
 
 
 def _public_functions() -> list[Callable[..., object]]:
-    """Return every public function of the package that takes an array.
+    """Return every public function of the package.
 
     Returns
     -------
@@ -85,13 +86,12 @@ def _public_functions() -> list[Callable[..., object]]:
         for str_name, func in inspect.getmembers(
             importlib.import_module(str_module), inspect.isfunction
         )
-        if func.__module__ == str_module
-        and not str_name.startswith("_")
-        and _array_parameters(func)
+        if func.__module__ == str_module and not str_name.startswith("_")
     ]
 
 
-LIST_FUNCTIONS = _public_functions()
+LIST_PUBLIC = _public_functions()
+LIST_FUNCTIONS = [func for func in LIST_PUBLIC if _array_parameters(func)]
 LIST_PARAMETERS = [(func, name) for func in LIST_FUNCTIONS for name in _array_parameters(func)]
 
 
@@ -188,3 +188,91 @@ def test_public_function_unordered_input_raises_type_error(
     dict_values[str_parameter] = cls_container(LIST_VECTOR)
     with pytest.raises(TypeError, match="not accepted as an array input"):
         _call(func, dict_values=dict_values)
+
+
+ARRAY_DATA = np.arange(1.0, 201.0)
+DICT_ARGUMENTS = {
+    "func": math.exp,
+    "array_input": ARRAY_DATA,
+    "array_x": ARRAY_DATA,
+    "array_y": ARRAY_DATA**2,
+    "array_data": np.column_stack([ARRAY_DATA, ARRAY_DATA**2]),
+    "array_returns": ARRAY_DATA / 1000,
+    "x": 0.5,
+    "h": 1e-3,
+    "float_q": 0.5,
+    "float_decay": 0.94,
+    "int_ddof": 1,
+    "int_type": 7,
+    "levels": 3,
+    "derivative": 1,
+    "error_order": 2,
+    "bool_fisher": True,
+}
+DICT_CASTS = {float: (np.float64, np.float32), int: (np.int64, np.int8), bool: (np.bool_,)}
+DICT_INTEGRAL = {"x": 2, "h": 1, "float_q": 1}
+LIST_SCALARS = [
+    (name, cls_cast(value))
+    for name, value in DICT_ARGUMENTS.items()
+    for cls_cast in DICT_CASTS.get(type(value), ())
+] + [
+    (name, cls_cast(value))
+    for name, value in DICT_INTEGRAL.items()
+    for cls_cast in DICT_CASTS[int]
+]
+LIST_SCALAR_CASES = [
+    (func, name, value)
+    for func in LIST_PUBLIC
+    for name, value in LIST_SCALARS
+    if name in inspect.signature(func).parameters
+]
+
+
+def _scalar_result(func: Callable[..., object], *, str_name: str, value: object) -> list[object]:
+    """Return the result of ``func`` with one scalar argument replaced.
+
+    Parameters
+    ----------
+    func : Callable[..., object]
+        Function under test.
+    str_name : str
+        Parameter replaced.
+    value : object
+        Its value.
+
+    Returns
+    -------
+    list[object]
+        The result, comparable with ``==``.
+    """
+    dict_values = {
+        name: argument
+        for name, argument in DICT_ARGUMENTS.items()
+        if name in inspect.signature(func).parameters
+    } | {str_name: value}
+    return np.asarray(_call(func, dict_values=dict_values)).tolist()
+
+
+def test_scalar_cases_cover_the_public_functions() -> None:
+    """The parametrized test below cannot pass by finding nothing."""
+    assert len(LIST_SCALAR_CASES) >= 69
+
+
+@pytest.mark.parametrize(("func", "str_name", "value"), LIST_SCALAR_CASES)
+def test_public_function_numpy_scalar_matches_python_scalar(
+    *, func: Callable[..., object], str_name: str, value: np.generic
+) -> None:
+    """A NumPy scalar gives the result of the same value as a Python scalar.
+
+    Parameters
+    ----------
+    func : Callable[..., object]
+        Function under test.
+    str_name : str
+        Scalar parameter.
+    value : np.generic
+        NumPy scalar passed to it.
+    """
+    assert _scalar_result(func, str_name=str_name, value=value) == _scalar_result(
+        func, str_name=str_name, value=value.item()
+    )

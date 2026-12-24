@@ -1,16 +1,18 @@
 """Standard-library runtime type checking for plain annotated parameters.
 
-The package ships with no runtime dependencies, so this decorator replaces a third-party
-checker. It validates every argument whose annotation is a plain class (``str``, ``int``),
-each member of a union (``date | datetime``, ``str | None``) and the origin class of a
-generic alias (``list[int]`` checks ``list``). ``Literal`` values, container elements,
-string-forward annotations and classes ``isinstance`` rejects (a ``TypedDict``, a Protocol
-not marked ``runtime_checkable``) are left to mypy. Such a class, like ``Any``, becomes
-``object``, so a union holding one accepts any value. So does every class of
-``numpy._typing``: those protocols serve static typing, and at runtime ``_NestedSequence``
-refuses a tuple. Annotations resolve on the first call,
-so a class defined later in the module works and a name imported only under
-``TYPE_CHECKING`` skips that one parameter's check instead of failing the import.
+This decorator replaces a third-party runtime checker. It validates every argument whose
+annotation is a plain class (``str``, ``int``), each member of a union (``date | datetime``,
+``str | None``) and the origin class of a generic alias (``list[int]`` checks ``list``).
+``Literal`` values, container elements, string-forward annotations and classes ``isinstance``
+rejects (a ``TypedDict``, a Protocol not marked ``runtime_checkable``) are left to mypy. Such a
+class, like ``Any``, becomes ``object``, so a union holding one accepts any value. So does every
+class of ``numpy._typing``: those protocols serve static typing, and at runtime
+``_NestedSequence`` refuses a tuple. Annotations resolve on the first call, so a class defined
+later in the module works and a name imported only under ``TYPE_CHECKING`` skips that one
+parameter's check instead of failing the import.
+
+A NumPy scalar is accepted where its Python type is annotated, and the function receives it
+as that Python type, so it never computes in ``float32`` or overflows an ``int8``.
 """
 
 from __future__ import annotations
@@ -21,18 +23,30 @@ import inspect
 import types
 from typing import Any, ParamSpec, TypeVar, Union, get_args, get_origin, get_type_hints
 
+import numpy as np
+
 
 _P = ParamSpec("_P")
 _R = TypeVar("_R")
-_WIDENED = {float: (int, float), complex: (int, float, complex)}
+_WIDENED = {
+    bool: (bool, np.bool_),
+    int: (int, np.integer),
+    float: (int, float, np.integer, np.floating),
+    complex: (int, float, complex),
+}
+_REFUSED = {int: (bool, np.timedelta64), float: (np.timedelta64,)}
+_PYTHON_TYPES = ((np.bool_, bool), (np.integer, int), (np.floating, float))
+_SCALAR_CLASSES = frozenset({bool, int, float})
 _UNION_ORIGINS = (Union, types.UnionType)
 
 
 def _accepts(*, cls_expected: type, value: object) -> bool:
     """Return whether ``value`` satisfies a plain-class annotation.
 
-    ``int`` widens to ``float`` and ``complex`` as PEP 484 allows; ``bool`` is rejected where
-    ``int`` is annotated, which is stricter than mypy on purpose.
+    ``int`` widens to ``float`` and ``complex`` as PEP 484 allows. ``np.bool_`` is accepted
+    for ``bool``, ``np.integer`` for ``int``, and ``np.integer`` and ``np.floating`` for
+    ``float``. ``bool`` is rejected where ``int`` is annotated, which is stricter than mypy on
+    purpose, and ``np.timedelta64``, a NumPy integer subclass, is not a number.
 
     Parameters
     ----------
@@ -46,9 +60,32 @@ def _accepts(*, cls_expected: type, value: object) -> bool:
     bool
         ``True`` when the value is acceptable.
     """
-    if cls_expected is int and isinstance(value, bool):
+    if isinstance(value, _REFUSED.get(cls_expected, ())):
         return False
     return isinstance(value, _WIDENED.get(cls_expected, cls_expected))
+
+
+def _to_python(value: object) -> object:
+    """Return a NumPy boolean or real scalar as its Python type, anything else unchanged.
+
+    Parameters
+    ----------
+    value : object
+        An argument that passed the check.
+
+    Returns
+    -------
+    object
+        ``bool``, ``int`` or ``float`` for a NumPy scalar, else ``value``.
+    """
+    return next(
+        (
+            cls_python(value)
+            for cls_numpy, cls_python in _PYTHON_TYPES
+            if isinstance(value, cls_numpy)
+        ),
+        value,
+    )
 
 
 def _positional_values(value: object) -> list[object]:
@@ -102,6 +139,44 @@ def _single_value(value: object) -> list[object]:
 _EXPANDERS: dict[inspect._ParameterKind, Callable[[object], list[object]]] = {
     inspect.Parameter.VAR_POSITIONAL: _positional_values,
     inspect.Parameter.VAR_KEYWORD: _keyword_values,
+}
+
+
+def _positional_to_python(value: object) -> object:
+    """Convert each element of a bound ``*args`` tuple.
+
+    Parameters
+    ----------
+    value : object
+        The bound tuple.
+
+    Returns
+    -------
+    object
+        A tuple of converted elements.
+    """
+    return tuple(map(_to_python, _positional_values(value)))
+
+
+def _keyword_to_python(value: object) -> object:
+    """Convert each value of a bound ``**kwargs`` dict.
+
+    Parameters
+    ----------
+    value : object
+        The bound dict.
+
+    Returns
+    -------
+    object
+        A dict of converted values.
+    """
+    return {key: _to_python(item) for key, item in value.items()}  # type: ignore[attr-defined]
+
+
+_CONVERTERS: dict[inspect._ParameterKind, Callable[[object], object]] = {
+    inspect.Parameter.VAR_POSITIONAL: _positional_to_python,
+    inspect.Parameter.VAR_KEYWORD: _keyword_to_python,
 }
 
 
@@ -224,7 +299,7 @@ def _check_item(*, str_name: str, tuple_expected: tuple[type, ...], item: object
 
 def _check_argument(
     *, cls_parameter: inspect.Parameter, value: object, dict_expected: dict[str, tuple[type, ...]]
-) -> None:
+) -> object:
     """Check one bound argument, element by element for ``*args`` and ``**kwargs``.
 
     Parameters
@@ -238,12 +313,19 @@ def _check_argument(
 
     Returns
     -------
-    None
-        Nothing; the check either passes or raises ``TypeError``.
+    object
+        The value to pass on: converted to Python types when a number or ``bool`` is annotated.
+
+    Raises
+    ------
+    TypeError
+        If the value matches none of the annotated classes.
     """
     tuple_expected = dict_expected.get(cls_parameter.name, (object,))
     for item in _EXPANDERS.get(cls_parameter.kind, _single_value)(value):
         _check_item(str_name=cls_parameter.name, tuple_expected=tuple_expected, item=item)
+    bool_scalar = object not in tuple_expected and not _SCALAR_CLASSES.isdisjoint(tuple_expected)
+    return _CONVERTERS.get(cls_parameter.kind, _to_python)(value) if bool_scalar else value
 
 
 def _check_call(
@@ -252,7 +334,7 @@ def _check_call(
     dict_expected: dict[str, tuple[type, ...]],
     args: tuple[object, ...],
     kwargs: dict[str, object],
-) -> None:
+) -> inspect.BoundArguments:
     """Check every bound argument of one call.
 
     Parameters
@@ -268,15 +350,17 @@ def _check_call(
 
     Returns
     -------
-    None
-        Nothing; the check either passes or raises ``TypeError``.
+    inspect.BoundArguments
+        The arguments to call the function with.
     """
-    for str_name, value in cls_signature.bind(*args, **kwargs).arguments.items():
-        _check_argument(
+    cls_bound = cls_signature.bind(*args, **kwargs)
+    for str_name, value in cls_bound.arguments.items():
+        cls_bound.arguments[str_name] = _check_argument(
             cls_parameter=cls_signature.parameters[str_name],
             value=value,
             dict_expected=dict_expected,
         )
+    return cls_bound
 
 
 def _annotation_holder() -> None:
@@ -376,9 +460,9 @@ def type_checker(fn_target: Callable[_P, _R]) -> Callable[_P, _R]:
     def fn_wrapper(*args: _P.args, **kwargs: _P.kwargs) -> _R:
         """Check the bound arguments, then call the wrapped function."""
         dict_expected = fn_expected()
-        _check_call(
+        cls_bound = _check_call(
             cls_signature=cls_signature, dict_expected=dict_expected, args=args, kwargs=kwargs
         )
-        return fn_target(*args, **kwargs)
+        return fn_target(*cls_bound.args, **cls_bound.kwargs)
 
     return fn_wrapper
