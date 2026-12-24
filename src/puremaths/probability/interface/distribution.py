@@ -42,7 +42,7 @@ class Distribution(metaclass=ABCTypeCheckerMeta):
         ----------
         .. [1] COSTA NETO, P. L. O.; CYMBALISTA, M. *Probabilidades: resumos
            teóricos, exercícios resolvidos, exercícios propostos*. 2nd ed. rev.
-           São Paulo: Blucher, 2006. ISBN 978-85-212-0383-4. lang:pt-ok
+           São Paulo: Blucher, 2006. ISBN 978-85-212-0383-4.
            Chap. 2, Sec. 2.1.4, p. 41 (eq. 2.4).
         """
 
@@ -92,7 +92,7 @@ class Distribution(metaclass=ABCTypeCheckerMeta):
         ----------
         .. [1] COSTA NETO, P. L. O.; CYMBALISTA, M. *Probabilidades: resumos
            teóricos, exercícios resolvidos, exercícios propostos*. 2nd ed. rev.
-           São Paulo: Blucher, 2006. ISBN 978-85-212-0383-4. lang:pt-ok
+           São Paulo: Blucher, 2006. ISBN 978-85-212-0383-4.
            Appendix II (Confiabilidade), Sec. 1, p. 160.
         """
         return 1.0 - self.cdf(x)

@@ -61,7 +61,7 @@ class DiscreteDistribution(Distribution):
         ----------
         .. [1] COSTA NETO, P. L. O.; CYMBALISTA, M. *Probabilidades: resumos
            teóricos, exercícios resolvidos, exercícios propostos*. 2nd ed. rev.
-           São Paulo: Blucher, 2006. ISBN 978-85-212-0383-4. lang:pt-ok
+           São Paulo: Blucher, 2006. ISBN 978-85-212-0383-4.
            Chap. 2, Sec. 2.1.5, p. 43, and Sec. 2.1.6, p. 45.
         """
         list_point = self._finite_points(str_method="moment")
@@ -136,7 +136,7 @@ class DiscreteDistribution(Distribution):
         ----------
         .. [1] COSTA NETO, P. L. O.; CYMBALISTA, M. *Probabilidades: resumos
            teóricos, exercícios resolvidos, exercícios propostos*. 2nd ed. rev.
-           São Paulo: Blucher, 2006. ISBN 978-85-212-0383-4. lang:pt-ok
+           São Paulo: Blucher, 2006. ISBN 978-85-212-0383-4.
            Chap. 2, Sec. 2.1.4, p. 41.
         """
         list_point = self._finite_points(str_method="cdf")

@@ -48,7 +48,7 @@ class ContinuousDistribution(Distribution):
         ----------
         .. [1] COSTA NETO, P. L. O.; CYMBALISTA, M. *Probabilidades: resumos
            teóricos, exercícios resolvidos, exercícios propostos*. 2nd ed. rev.
-           São Paulo: Blucher, 2006. ISBN 978-85-212-0383-4. lang:pt-ok
+           São Paulo: Blucher, 2006. ISBN 978-85-212-0383-4.
            Appendix II (Confiabilidade), Sec. 2, p. 160.
         """
         float_sf = self.sf(x)
