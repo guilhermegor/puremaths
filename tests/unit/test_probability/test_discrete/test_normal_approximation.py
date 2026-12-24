@@ -1,7 +1,9 @@
 """The normal approximation of the book's ch. 5, with and without the continuity correction."""
 
+import functools
 import math
 
+import numpy as np
 import pytest
 from scipy import stats
 
@@ -20,6 +22,14 @@ TUPLE_LAWS = (
 )
 
 
+@functools.cache
+def _exact_cdf(cls_law: DiscreteDistribution) -> tuple[np.ndarray, np.ndarray]:
+    """Return the points within three deviations (plus 3 above) and the law's ``cdf`` there."""
+    int_low = max(0, int(cls_law.mean() - 3.0 * cls_law.std()))
+    arr_point = np.arange(int_low, int(cls_law.mean() + 3.0 * cls_law.std()) + 3)
+    return arr_point, np.array([cls_law.cdf(k) for k in arr_point])
+
+
 def _largest_errors(cls_law: DiscreteDistribution, *, int_width: int, float_shift: float) -> tuple:
     """Return the worst ``cdf`` error and the total error of the interval masses.
 
@@ -28,18 +38,12 @@ def _largest_errors(cls_law: DiscreteDistribution, *, int_width: int, float_shif
     ``B(1000, 0.95)``. Every edge of the normal interval is moved up by ``float_shift``,
     0.5 being the correction.
     """
-    cls_normal = stats.norm(cls_law.mean(), cls_law.std())
-    int_low = max(0, int(cls_law.mean() - 3.0 * cls_law.std()))
-    range_point = range(int_low, int(cls_law.mean() + 3.0 * cls_law.std()))
-    float_cdf = max(abs(cls_law.cdf(k) - cls_normal.cdf(k + float_shift)) for k in range_point)
-    float_interval = sum(
-        abs(
-            (cls_law.cdf(k + int_width) - cls_law.cdf(k))
-            - (cls_normal.cdf(k + int_width + float_shift) - cls_normal.cdf(k + float_shift))
-        )
-        for k in range_point
+    arr_point, arr_exact = _exact_cdf(cls_law)
+    arr_normal = stats.norm.cdf(arr_point + float_shift, cls_law.mean(), cls_law.std())
+    arr_interval = (arr_exact[int_width:] - arr_exact[:-int_width]) - (
+        arr_normal[int_width:] - arr_normal[:-int_width]
     )
-    return float_cdf, float_interval
+    return np.abs(arr_exact - arr_normal).max(), np.abs(arr_interval).sum()
 
 
 @pytest.mark.parametrize("cls_law", TUPLE_LAWS)

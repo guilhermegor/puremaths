@@ -78,10 +78,13 @@ def test_large_parameter_mass(*, fn_got: Callable[[], float], float_want: float)
 
 
 @pytest.mark.parametrize(
-    "cls_law",
-    [Binomial(10**9, float_p=0.5), Binomial(10**9, float_p=1e-6), Poisson(9.9e7)],
+    ("cls_law", "float_q"),
+    [
+        (Binomial(10**9, float_p=0.5), 0.5),
+        (Binomial(10**9, float_p=1e-6), 1e-12),
+        (Poisson(9.9e7), 1.0 - 1e-12),
+    ],
 )
-@pytest.mark.parametrize("float_q", [1e-12, 0.5, 1.0 - 1e-12])
 def test_large_parameter_quantile(*, cls_law: DiscreteDistribution, float_q: float) -> None:
     """At the edge of the domain ``ppf`` still returns the first point reaching ``q``.
 

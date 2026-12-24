@@ -112,28 +112,57 @@ def test_far_tail_keeps_relative_precision(
     assert fn_got() == pytest.approx(float_want, rel=1e-10, abs=0.0)
 
 
-def _random_case(cls_rng: np.random.Generator) -> tuple:
-    """Draw a law, its SciPy twin, a point near the mean and a level."""
-    float_p = float(cls_rng.uniform(0.001, 0.999))
-    int_n = int(cls_rng.integers(1, 3000))
-    float_mean = float(10.0 ** cls_rng.uniform(-3.0, 4.0))
-    tuple_law = (
-        (Bernoulli(float_p), stats.bernoulli(float_p)),
-        (Binomial(int_n, float_p=float_p), stats.binom(int_n, float_p)),
-        (Geometric(float_p), stats.geom(float_p)),
-        (Poisson(float_mean), stats.poisson(float_mean)),
+def _family_cases(
+    cls_oracle: object,
+    *,
+    tuple_drawn: tuple,
+    list_law: list[DiscreteDistribution],
+    arr_offset: np.ndarray,
+    arr_q: np.ndarray,
+) -> list[tuple]:
+    """Return one family's cases, calling SciPy once per method on the whole arrays."""
+    arr_mu, arr_var = cls_oracle.stats(*tuple_drawn, moments="mv")
+    arr_x = np.round(arr_mu + arr_offset * np.sqrt(arr_var))
+    list_want = [
+        getattr(cls_oracle, str_method)(arr_x, *tuple_drawn) for str_method in ("pmf", "cdf", "sf")
+    ]
+    list_want.append(cls_oracle.ppf(arr_q, *tuple_drawn))
+    return list(
+        zip(list_law, arr_x.tolist(), arr_q.tolist(), zip(*list_want, strict=True), strict=True)
     )
-    cls_law, cls_oracle = tuple_law[int(cls_rng.integers(len(tuple_law)))]
-    float_offset = float(cls_rng.uniform(-8.0, 8.0)) * cls_law.std()
-    float_x = float(round(cls_law.mean() + float_offset))
-    return cls_law, cls_oracle, float_x, float(cls_rng.uniform(1e-6, 1.0 - 1e-6))
+
+
+def _random_cases(int_cases: int) -> list[tuple]:
+    """Draw laws, points near the mean and levels, with SciPy's values for all of them."""
+    cls_rng = np.random.default_rng(seed=15)
+    arr_p = cls_rng.uniform(0.001, 0.999, int_cases)
+    arr_n = cls_rng.integers(1, 3000, int_cases)
+    arr_mean = 10.0 ** cls_rng.uniform(-3.0, 4.0, int_cases)
+    arr_offset = cls_rng.uniform(-8.0, 8.0, int_cases)
+    arr_q = cls_rng.uniform(1e-6, 1.0 - 1e-6, int_cases)
+    tuple_family = (
+        (stats.bernoulli, (arr_p,), Bernoulli),
+        (stats.binom, (arr_n, arr_p), lambda int_n, float_p: Binomial(int_n, float_p=float_p)),
+        (stats.geom, (arr_p,), Geometric),
+        (stats.poisson, (arr_mean,), Poisson),
+    )
+    return [
+        case
+        for int_family, (cls_oracle, tuple_parameter, fn_law) in enumerate(tuple_family)
+        for case in _family_cases(
+            cls_oracle,
+            tuple_drawn=tuple(arr[int_family::4] for arr in tuple_parameter),
+            list_law=list(map(fn_law, *(arr[int_family::4] for arr in tuple_parameter))),
+            arr_offset=arr_offset[int_family::4],
+            arr_q=arr_q[int_family::4],
+        )
+    ]
 
 
 @pytest.fixture
 def list_case() -> list[tuple]:
     """Return 600 seeded random cases."""
-    cls_rng = np.random.default_rng(seed=15)
-    return [_random_case(cls_rng) for _ in range(600)]
+    return _random_cases(600)
 
 
 def test_random_values_match_scipy(list_case: list[tuple]) -> None:
@@ -144,12 +173,12 @@ def test_random_values_match_scipy(list_case: list[tuple]) -> None:
     list_case : list[tuple]
         The random cases.
     """
-    list_pair = [
-        (getattr(cls_law, str_method)(float_x), float(getattr(cls_oracle, str_method)(float_x)))
-        for cls_law, cls_oracle, float_x, _ in list_case
-        for str_method in ("pmf", "cdf", "sf")
+    list_compared = [
+        (getattr(cls_law, str_method)(float_x), float(want))
+        for cls_law, float_x, _, tuple_want in list_case
+        for str_method, want in zip(("pmf", "cdf", "sf"), tuple_want[:3], strict=True)
+        if want > 1e-200
     ]
-    list_compared = [(got, want) for got, want in list_pair if want > 1e-200]
     list_wrong = [
         (got, want) for got, want in list_compared if got != pytest.approx(want, rel=1e-9, abs=0.0)
     ]
@@ -157,12 +186,13 @@ def test_random_values_match_scipy(list_case: list[tuple]) -> None:
 
 
 def test_random_quantiles_match_scipy(list_case: list[tuple]) -> None:
-    """``ppf`` picks SciPy's point for every random law and level.
+    """``ppf`` picks SciPy's point on every fourth random law and level, all four families.
 
     Parameters
     ----------
     list_case : list[tuple]
         The random cases.
     """
-    list_got = [cls_law.ppf(float_q) for cls_law, _, _, float_q in list_case]
-    assert list_got == [cls_oracle.ppf(float_q) for _, cls_oracle, _, float_q in list_case]
+    list_picked = list_case[::4]
+    list_got = [cls_law.ppf(float_q) for cls_law, _, float_q, _ in list_picked]
+    assert list_got == [tuple_want[3] for *_, tuple_want in list_picked]

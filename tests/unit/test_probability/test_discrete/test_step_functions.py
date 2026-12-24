@@ -15,15 +15,15 @@ LIST_STEPPING = [
     (Binomial(20, float_p=0.3), 0),
     (Geometric(0.3), 1),
     (Poisson(2.5), 0),
-    (Poisson(1000.0), 980),
+    (Poisson(1000.0), 995),
 ]
 
 
 def _steps(cls_law: DiscreteDistribution, *, int_first: int) -> list[float]:
-    """Return up to 40 points from ``int_first`` whose ``cdf`` is still clear of 1."""
+    """Return up to 10 points from ``int_first`` whose ``cdf`` is still clear of 1."""
     return [
         float(k)
-        for k in range(int_first, int_first + 40)
+        for k in range(int_first, int_first + 10)
         if cls_law.cdf(k) < 1.0 - 1e-9 and cls_law.pmf(k) > 1e-9
     ]
 

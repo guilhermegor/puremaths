@@ -55,6 +55,17 @@ def _fall_to_missed(
 
 
 @type_checker
+def _bracket(
+    fn_reached: Callable[[float], bool], *, int_low: int, int_guess: int
+) -> tuple[int, int]:
+    """Return ``(low, high)`` around the first reached integer, searching out from the guess."""
+    int_above, int_high = _rise_to_reached(fn_reached, int_low=int_low, int_high=int_guess)
+    if int_high != int_guess:
+        return int_above, int_high
+    return _fall_to_missed(fn_reached, int_low=int_low, int_high=int_high)
+
+
+@type_checker
 def _first_integer(
     fn_reached: Callable[[float], bool], *, int_low: int, float_guess: float
 ) -> float:
@@ -64,14 +75,14 @@ def _first_integer(
     until it brackets the change, then bisects, on exact integers.
     """
     int_guess = max(int(min(float_guess, sys.float_info.max)), int_low)
-    int_low, int_high = _rise_to_reached(fn_reached, int_low=int_low, int_high=int_guess)
-    int_low, int_high = _fall_to_missed(fn_reached, int_low=int_low, int_high=int_high)
+    int_low, int_high = _bracket(fn_reached, int_low=int_low, int_guess=int_guess)
     while int_low < int_high:
         int_middle = (int_low + int_high) // 2
         int_low, int_high = (
             (int_low, int_middle) if fn_reached(float(int_middle)) else (int_middle + 1, int_high)
         )
-    return float(int_high) if fn_reached(float(int_high)) else math.inf
+    bool_exhausted = int_high == _INT_LARGEST and not fn_reached(float(int_high))
+    return math.inf if bool_exhausted else float(int_high)
 
 
 @type_checker
