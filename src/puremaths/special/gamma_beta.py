@@ -1,7 +1,8 @@
 """Gamma and beta functions and their regularized incomplete forms, in ``float64``.
 
 All results are approximations (Lanczos, power series, continued fractions), so they are
-``float`` values accurate to roughly 1e-12 or better, not exact decimals.
+``float`` values, not exact decimals: about 1e-12 or better for moderate arguments, and
+less precise as the arguments grow.
 
 Branching on the argument region is done by indexing a tuple of functions with a boolean
 sum, which keeps every function at a single decision point.
@@ -74,7 +75,8 @@ def _log_gamma_positive(float_x: float) -> float:
 def _log_gamma_reflected(float_x: float) -> float:
     """Return ``ln |Γ(x)|`` for ``x < 0.5`` through ``Γ(x)Γ(1-x) = π / sin(πx)``."""
     float_sine = abs(math.sin(math.pi * (float_x - round(float_x))))
-    return math.log(math.pi / float_sine) - _log_gamma_positive(1.0 - float_x)
+    float_log_ratio = math.log(math.pi) - math.log(float_sine)
+    return float_log_ratio - _log_gamma_positive(1.0 - float_x)
 
 
 _LOG_GAMMA_BY_REGION: tuple[Callable[[float], float], ...] = (
@@ -98,10 +100,17 @@ def _check_not_pole(float_x: float) -> None:
 
 
 @type_checker
-def _check_no_overflow(float_x: float, *, float_log: float) -> None:
-    """Raise ``OverflowError`` when ``Γ(x) = exp(float_log)`` cannot be held by ``float64``."""
+def _check_no_overflow(float_log: float, *, str_call: str) -> None:
+    """Raise ``OverflowError`` when ``exp(float_log)`` cannot be held by ``float64``."""
     if float_log > _LOG_FLOAT_MAX:
-        raise OverflowError(f"gamma({float_x}) overflows float64")
+        raise OverflowError(f"{str_call} overflows float64")
+
+
+@type_checker
+def _check_log_finite(float_log: float, *, float_x: float) -> None:
+    """Raise ``OverflowError`` when ``ln |Γ(x)|`` itself is beyond ``float64``."""
+    if math.isinf(float_log):
+        raise OverflowError(f"log_gamma({float_x}) overflows float64")
 
 
 @type_checker
@@ -122,6 +131,8 @@ def log_gamma(float_x: float) -> float:
     ------
     ValueError
         If ``float_x`` is zero or a negative integer (a pole of Γ), or is not finite.
+    OverflowError
+        If ln |Γ(x)| exceeds the ``float64`` range: x above about 2.5e305.
 
     References
     ----------
@@ -137,7 +148,9 @@ def log_gamma(float_x: float) -> float:
     """
     _check_finite(float_x, str_name="x")
     _check_not_pole(float_x)
-    return _LOG_GAMMA_BY_REGION[float_x < _REFLECTION_THRESHOLD](float_x)
+    float_log = _LOG_GAMMA_BY_REGION[float_x < _REFLECTION_THRESHOLD](float_x)
+    _check_log_finite(float_log, float_x=float_x)
+    return float_log
 
 
 @type_checker
@@ -153,6 +166,7 @@ def gamma(float_x: float) -> float:
     -------
     float
         Γ(x), relative error below 1e-12 (grows with x, as exp amplifies the log error).
+        Values too small for ``float64`` (large negative x) return ``±0.0`` without an error.
 
     Raises
     ------
@@ -160,7 +174,7 @@ def gamma(float_x: float) -> float:
         If ``float_x`` is zero or a negative integer, or is not finite.
     OverflowError
         If Γ(x) exceeds the ``float64`` range: x above about 171.6, or x within about 5.6e-309
-        of zero or of a negative integer.
+        of zero.
 
     References
     ----------
@@ -175,9 +189,9 @@ def gamma(float_x: float) -> float:
        ISBN 978-0-486-61272-0. Chap. 6.
     """
     float_log = log_gamma(float_x)
-    _check_no_overflow(float_x, float_log=float_log)
-    float_negative_odd = (float_x < 0.0) * (math.floor(float_x) % 2)
-    return (1.0 - 2.0 * float_negative_odd) * math.exp(float_log)
+    _check_no_overflow(float_log, str_call=f"gamma({float_x})")
+    int_negative_odd = (float_x < 0.0) * (math.floor(float_x) % 2)
+    return (1.0 - 2.0 * int_negative_odd) * math.exp(float_log)
 
 
 @type_checker
@@ -210,6 +224,8 @@ def log_beta(float_a: float, *, float_b: float) -> float:
     ------
     ValueError
         If ``a`` or ``b`` is not positive, or is NaN or infinite.
+    OverflowError
+        If ``ln Γ`` of ``a``, ``b`` or ``a + b`` exceeds ``float64`` (above about 2.5e305).
 
     References
     ----------
@@ -244,6 +260,8 @@ def beta(float_a: float, *, float_b: float) -> float:
     ------
     ValueError
         If ``a`` or ``b`` is not positive, or is NaN or infinite.
+    OverflowError
+        If B(a, b) exceeds the ``float64`` range, as for ``a = b = 1e-308``.
 
     References
     ----------
@@ -251,7 +269,9 @@ def beta(float_a: float, *, float_b: float) -> float:
        Recipes: the art of scientific computing*. 3rd ed. Cambridge: Cambridge University
        Press, 2007. ISBN 978-0-521-88068-8. Chap. 6.
     """
-    return math.exp(log_beta(float_a, float_b=float_b))
+    float_log = log_beta(float_a, float_b=float_b)
+    _check_no_overflow(float_log, str_call=f"beta({float_a}, {float_b})")
+    return math.exp(float_log)
 
 
 @type_checker
@@ -285,7 +305,7 @@ def _gamma_prefactor(float_a: float, *, float_x: float) -> float:
 @type_checker
 def _gamma_series(float_a: float, *, float_x: float) -> float:
     """Return ``P(a, x)`` by its power series, converging fast for ``x < a + 1``."""
-    float_term = 1.0 / float_a
+    float_term = 1.0
     float_total = float_term
     int_n = 0
     while abs(float_term) >= abs(float_total) * _EPSILON and int_n < _MAX_ITERATIONS:
@@ -296,7 +316,7 @@ def _gamma_series(float_a: float, *, float_x: float) -> float:
         bool_converged=abs(float_term) < abs(float_total) * _EPSILON,
         str_name="incomplete gamma series",
     )
-    return float_total * _gamma_prefactor(float_a, float_x=float_x)
+    return float_total * (_gamma_prefactor(float_a, float_x=float_x) / float_a)
 
 
 @type_checker
@@ -395,7 +415,8 @@ def regularized_lower_incomplete_gamma(float_a: float, *, float_x: float) -> flo
     ValueError
         If ``a <= 0``, ``x < 0``, or either is NaN or infinite.
     RuntimeError
-        If the iteration does not converge within 10 000 terms (``a`` above about 1.7e6).
+        If the iteration does not converge within 10 000 terms, which happens for ``x``
+        near ``a`` when ``a`` is above about 1.7e6.
 
     References
     ----------
@@ -532,7 +553,7 @@ def _beta_swapped(float_a: float, *, float_b: float, float_x: float) -> float:
 @type_checker
 def _beta_endpoint(float_a: float, *, float_b: float, float_x: float) -> float:  # noqa: ARG001
     """Return ``I_0 = 0`` or ``I_1 = 1``, which is ``x`` itself."""
-    return float_x
+    return float(float_x)
 
 
 _BETA_SIDE: tuple[_BetaRegion, ...] = (_beta_direct, _beta_swapped)
@@ -571,14 +592,16 @@ def regularized_incomplete_beta(float_a: float, *, float_b: float, float_x: floa
     Returns
     -------
     float
-        I_x(a, b) in [0, 1], absolute error about 1e-14.
+        I_x(a, b) in [0, 1], absolute error about 1e-14 for moderate shapes; it grows with
+        ``a`` and ``b`` (about 1e-5 at ``a = b = 2e9``).
 
     Raises
     ------
     ValueError
         If ``a <= 0``, ``b <= 0``, ``x`` is outside [0, 1], or ``a`` or ``b`` is NaN or infinite.
     RuntimeError
-        If the continued fraction does not converge within 10 000 terms.
+        If the continued fraction does not converge within 10 000 terms, as for
+        ``a = b = 1e10`` at ``x = 0.5``.
 
     References
     ----------

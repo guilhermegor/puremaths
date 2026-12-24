@@ -116,13 +116,26 @@ def test_lower_incomplete_gamma_reference_values_match(
     )
 
 
-@pytest.mark.parametrize(("float_a", "float_x"), [(0.5, 0.3), (2.0, 7.0), (10.0, 9.0), (4.0, 4.0)])
-def test_incomplete_gamma_lower_plus_upper_is_one(float_a: float, *, float_x: float) -> None:
-    """P + Q = 1."""
-    float_total = regularized_lower_incomplete_gamma(
-        float_a, float_x=float_x
-    ) + regularized_upper_incomplete_gamma(float_a, float_x=float_x)
-    assert float_total == pytest.approx(1.0, abs=FLOAT_ABS)
+@pytest.mark.parametrize(
+    ("float_a", "float_x", "float_p", "float_q"),
+    [
+        (0.5, 0.3, 0.56142197391900014, 0.43857802608099986),
+        (2.0, 7.0, 0.99270494427556387, 0.0072950557244361297),
+        (10.0, 9.0, 0.41259175566805859, 0.58740824433194141),
+        (4.0, 4.0, 0.56652987963329107, 0.43347012036670893),
+    ],
+)
+def test_incomplete_gamma_lower_plus_upper_is_one(
+    float_a: float, *, float_x: float, float_p: float, float_q: float
+) -> None:
+    """P and Q each match an independent value, so they add to 1 for the right reason.
+
+    Expected values: mpmath 1.4.1 ``gammainc(..., regularized=True)`` at 50 digits.
+    """
+    assert (
+        regularized_lower_incomplete_gamma(float_a, float_x=float_x),
+        regularized_upper_incomplete_gamma(float_a, float_x=float_x),
+    ) == pytest.approx((float_p, float_q), abs=FLOAT_ABS)
 
 
 def test_upper_incomplete_gamma_keeps_tail_precision() -> None:
@@ -172,13 +185,39 @@ def test_incomplete_beta_reference_values_match(
 
 
 @pytest.mark.parametrize(
-    ("float_a", "float_b", "float_x"), [(2.0, 3.0, 0.3), (0.7, 5.5, 0.8), (30.0, 40.0, 0.4)]
+    ("float_a", "float_b", "float_x", "float_expected"),
+    [
+        (2.0, 3.0, 0.3, 0.3483),
+        (0.7, 5.5, 0.8, 0.99993140063730115),
+        (30.0, 40.0, 0.4, 0.31814380259056299),
+    ],
 )
-def test_incomplete_beta_symmetry_holds(float_a: float, *, float_b: float, float_x: float) -> None:
-    """I_x(a, b) = 1 - I_(1-x)(b, a)."""
-    assert regularized_incomplete_beta(float_a, float_b=float_b, float_x=float_x) == pytest.approx(
+def test_incomplete_beta_symmetry_holds(
+    float_a: float, *, float_b: float, float_x: float, float_expected: float
+) -> None:
+    """I_x(a, b) and 1 - I_(1-x)(b, a) both match an independent value.
+
+    Expected values: mpmath 1.4.1 ``betainc(..., regularized=True)`` at 50 digits.
+    """
+    assert (
+        regularized_incomplete_beta(float_a, float_b=float_b, float_x=float_x),
         1.0 - regularized_incomplete_beta(float_b, float_b=float_a, float_x=1.0 - float_x),
-        abs=FLOAT_ABS,
+    ) == pytest.approx((float_expected, float_expected), abs=FLOAT_ABS)
+
+
+@pytest.mark.parametrize(
+    ("float_a", "float_b", "float_x", "float_expected"),
+    [
+        (0.3, 0.7, 1e-10, 0.00085839369134008271),
+        (2.5, 1.5, 1e-8, 2.0371832643006058e-20),
+    ],
+)
+def test_incomplete_beta_tiny_x_keeps_relative_precision(
+    float_a: float, *, float_b: float, float_x: float, float_expected: float
+) -> None:
+    """Non-integer shapes at tiny x match mpmath 1.4.1 ``betainc`` (regularized, 50 digits)."""
+    assert regularized_incomplete_beta(float_a, float_b=float_b, float_x=float_x) == pytest.approx(
+        float_expected, rel=FLOAT_REL, abs=0.0
     )
 
 
@@ -299,9 +338,13 @@ def test_incomplete_beta_non_finite_shape_message_names_the_shape() -> None:
 
 
 def test_incomplete_gamma_shape_one_million_converges() -> None:
-    """P(1e6, 1e6) converges within the cap and sits just above one half."""
+    """P(1e6, 1e6) converges within the cap and sits just above one half.
+
+    Expected value: 1 - Q by mpmath 1.4.1 quadrature of the integrand at 50 digits. The
+    tolerance covers the rounding of the prefactor, whose terms are near 1.4e7 (ulp 1.9e-9).
+    """
     assert regularized_lower_incomplete_gamma(1e6, float_x=1e6) == pytest.approx(
-        0.5001329804188095, abs=1e-9
+        0.50013298076087259, abs=5e-9
     )
 
 
@@ -309,3 +352,49 @@ def test_incomplete_gamma_shape_two_million_raises_runtime_error() -> None:
     """P(2e6, 2e6) needs more than 10 000 series terms and says so."""
     with pytest.raises(RuntimeError, match="did not converge"):
         regularized_lower_incomplete_gamma(2e6, float_x=2e6)
+
+
+@pytest.mark.parametrize("float_x", [1e-310, -1e-310])
+def test_log_gamma_tiny_argument_is_finite(float_x: float) -> None:
+    """ln|Γ(x)| tends to -ln|x| at zero, far inside float64 even when 1/x is not."""
+    assert log_gamma(float_x) == pytest.approx(-math.log(abs(float_x)), rel=FLOAT_REL)
+
+
+@pytest.mark.parametrize(
+    ("float_b", "float_expected"),
+    [(1.0, -math.log(1e-310)), (1e-310, math.log(2.0) - math.log(1e-310))],
+)
+def test_log_beta_tiny_shape_is_finite(float_b: float, *, float_expected: float) -> None:
+    """B(a, 1) = 1/a and B(a, a) tends to 2/a, so neither log is infinite or NaN."""
+    assert log_beta(1e-310, float_b=float_b) == pytest.approx(float_expected, rel=FLOAT_REL)
+
+
+@pytest.mark.parametrize("float_a", [1e306, 1e308])
+def test_log_beta_unrepresentable_log_gamma_raises_overflow_error(float_a: float) -> None:
+    """An unrepresentable ln Γ is an error, never inf - inf = NaN."""
+    with pytest.raises(OverflowError, match="log_gamma"):
+        log_beta(float_a, float_b=float_a)
+
+
+@pytest.mark.parametrize(("float_a", "float_b"), [(1e-308, 1e-308), (1e-310, 1.0)])
+def test_beta_overflow_raises_module_error(float_a: float, *, float_b: float) -> None:
+    """B beyond float64 raises the module's own message."""
+    with pytest.raises(OverflowError, match="beta\\(.*overflows float64"):
+        beta(float_a, float_b=float_b)
+
+
+def test_lower_incomplete_gamma_subnormal_shape_is_one() -> None:
+    """P(a, x) tends to 1 as a tends to 0, even where 1/a overflows."""
+    assert regularized_lower_incomplete_gamma(1e-310, float_x=0.5) == pytest.approx(1.0, abs=1e-12)
+
+
+@pytest.mark.parametrize("int_x", [0, 1])
+def test_incomplete_beta_endpoints_return_a_float(int_x: int) -> None:
+    """An int endpoint still returns the annotated float."""
+    assert type(regularized_incomplete_beta(2.0, float_b=3.0, float_x=int_x)) is float
+
+
+def test_incomplete_beta_huge_shapes_raise_runtime_error() -> None:
+    """I_0.5(1e10, 1e10) needs more than 10 000 continued-fraction steps and says so."""
+    with pytest.raises(RuntimeError, match="did not converge"):
+        regularized_incomplete_beta(1e10, float_b=1e10, float_x=0.5)
