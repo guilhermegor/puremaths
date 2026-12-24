@@ -119,3 +119,38 @@ def test_covariance_of_opposite_huge_values_with_tiny_ones_is_finite() -> None:
     """Centring must not overflow on a column spanning the whole float range."""
     float_cov = covariance([-1.7e308, 1.7e308], array_y=[0.0, 1e-300])
     assert float_cov == pytest.approx(1.7e8, rel=1e-12)
+
+
+@pytest.mark.parametrize(
+    ("int_type", "float_q", "float_expected"),
+    [(1, 0.07, 7.0), (1, 0.14, 14.0), (1, 0.55, 55.0), (2, 0.07, 7.5)],
+    ids=["q07", "q14", "q55", "q07-averaged"],
+)
+def test_quantile_step_types_absorb_the_rounding_of_the_position(
+    *, int_type: int, float_q: float, float_expected: float
+) -> None:
+    """A position that is an integer up to rounding stays on that integer at ``n = 100``.
+
+    Parameters
+    ----------
+    int_type : int
+        The Hyndman-Fan definition.
+    float_q : float
+        A percentile whose product with 100 is one ulp above an integer.
+    float_expected : float
+        The quantile of the integers 1 to 100.
+    """
+    assert quantile(list(range(1, 101)), float_q=float_q, int_type=int_type) == float_expected
+
+
+@pytest.mark.parametrize("float_base", [1e16, 1e16 + 2], ids=["base", "shifted"])
+def test_bowley_skewness_keeps_its_value_on_a_large_offset(*, float_base: float) -> None:
+    """Quartiles ``(b, b, b + 2)`` give exactly 1, whatever the offset ``b``.
+
+    Parameters
+    ----------
+    float_base : float
+        The offset.
+    """
+    list_sample = [float_base] * 3 + [float_base + 2] * 2
+    assert bowley_skewness(list_sample) == 1.0

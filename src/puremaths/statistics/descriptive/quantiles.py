@@ -57,9 +57,10 @@ def _check_type(int_type: int) -> None:
 def _locate(int_size: int, *, float_q: float, int_type: int) -> tuple[int, float]:
     """Return the 1-based index ``j`` below the quantile and the weight on ``x[j + 1]``."""
     float_position = int_size * float_q + DICT_OFFSET[int_type](float_q)
-    int_j = math.floor(float_position + FLOAT_FUZZ)
+    float_fuzz = FLOAT_FUZZ * max(1.0, abs(float_position))
+    int_j = math.floor(float_position + float_fuzz)
     float_g = float_position - int_j
-    float_g *= float_g >= FLOAT_FUZZ
+    float_g *= float_g >= float_fuzz
     return int_j, DICT_WEIGHT[int_type](float_g, int_j)
 
 

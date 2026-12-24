@@ -16,7 +16,8 @@ Branch `feat/20-descriptive-statistics`.
 - [x] scipy is a dev dependency; `test_moments.py` uses it as an oracle for the skewness and kurtosis estimators.
 - [x] Review round: constant samples detected on the values, 1-D check on paired series, iterative quickselect, overflow-safe arithmetic mean.
 - [x] Second review round: quantile returns the order statistic itself when the weight is 0 or both are equal; skewness, kurtosis and correlation rescale by a power of two before taking moments; harmonic mean takes reciprocals relative to the minimum.
-- [x] Third review round: variance, covariance, moments and Bowley work on rescaled, shifted data; EWMA weights before squaring; negative quantile fraction clamped; mode tallies without `np.unique`; covariance uses elementwise products and sums instead of `@`; scipy is installed below Python 3.15 only.
+- [x] Third review round: variance, covariance and moments work on rescaled, shifted data, Bowley on rescaled quartiles; EWMA weights before squaring; negative quantile fraction clamped; mode tallies without `np.unique`; covariance uses elementwise products and sums instead of `@`; scipy is installed below Python 3.15 only.
+- [x] Fourth review round: the quantile fuzz scales with the position; Bowley takes differences before subtracting them.
 
 ## Decisions
 

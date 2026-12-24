@@ -202,4 +202,4 @@ def bowley_skewness(array_input: ArrayLike, *, int_type: int = 7) -> float:
     float_q1, float_q2, float_q3 = (
         math.ldexp(float_value, -int_exponent) for float_value in (float_q1, float_q2, float_q3)
     )
-    return (float_q3 + float_q1 - 2.0 * float_q2) / (float_q3 - float_q1)
+    return ((float_q3 - float_q2) - (float_q2 - float_q1)) / (float_q3 - float_q1)
