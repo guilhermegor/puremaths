@@ -1,4 +1,4 @@
-"""Interpolate the same tabulated data five ways."""
+"""Interpolate the same tabulated data."""
 
 from puremaths.numerical.interpolation import (
     cubic_spline,
@@ -21,7 +21,5 @@ assert newton_divided_differences(list_x, arr_y=list_y).tolist() == [0.0, 1.0, 1
 
 assert abs(cubic_spline(list_x, arr_y=[0.0, 1.0, 0.0], arr_x_new=0.5) - 0.6875) < 1e-12
 
-arr_clamped = linear_interpolation(
-    list_x, arr_y=list_y, arr_x_new=5.0, str_extrapolation="clamp"
-)
+arr_clamped = linear_interpolation(list_x, arr_y=list_y, arr_x_new=5.0, str_extrapolation="clamp")
 assert arr_clamped == 4.0

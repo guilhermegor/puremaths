@@ -6,6 +6,7 @@ are approximations, so ``Decimal`` would only add digits to an approximate value
 """
 
 from collections.abc import Callable
+from fractions import Fraction
 from typing import Literal
 
 import numpy as np
@@ -173,6 +174,46 @@ def _quotient_of_differences(
 
 
 @type_checker
+def _require_finite_result(arr_value: ArrayLike) -> NDArray[np.float64]:
+    """Return ``arr_value``, raising ``ValueError`` when the evaluation overflowed."""
+    _require(
+        bool_ok=bool(np.all(np.isfinite(arr_value))),
+        str_message="interpolant evaluation overflows binary64 at the requested points",
+    )
+    return np.asarray(arr_value)
+
+
+@type_checker
+def _blend_segment(
+    arr_t: NDArray[np.float64],
+    *,
+    arr_y0: ArrayLike,
+    arr_y1: ArrayLike,
+) -> NDArray[np.float64]:
+    """Evaluate the chord at weight ``t``.
+
+    Inside the segment the two-weight form returns both ordinates exactly. Outside it those
+    weights are large and cancel, so the ordinate difference is used while it is finite.
+    """
+    with np.errstate(over="ignore", invalid="ignore"):
+        arr_delta = np.subtract(arr_y1, arr_y0)
+        arr_outside = ((arr_t < 0.0) | (arr_t > 1.0)) & np.isfinite(arr_delta)
+        return np.asarray(
+            np.where(
+                arr_outside,
+                np.add(arr_y0, arr_t * arr_delta),
+                np.multiply(arr_y0, 1.0 - arr_t) + np.multiply(arr_y1, arr_t),
+            )
+        )
+
+
+@type_checker
+def _is_past_midpoint(float_q: float, *, float_low: float, float_high: float) -> bool:
+    """Return whether ``float_q`` is strictly closer to ``float_high``, in exact arithmetic."""
+    return 2 * Fraction(float_q) > Fraction(float_low) + Fraction(float_high)
+
+
+@type_checker
 def _span_exponent(arr_x: NDArray[np.float64]) -> int:
     """Return the base-2 exponent of the knot span, 1025 when the span itself overflows."""
     with np.errstate(over="ignore"):
@@ -255,7 +296,9 @@ def linear_interpolation(
     arr_t = _quotient_of_differences(
         arr_q, arr_b=arr_x_f[arr_i], arr_c=arr_x_f[arr_i + 1], arr_d=arr_x_f[arr_i]
     )
-    return np.asarray(arr_y_f[arr_i] * (1.0 - arr_t) + arr_y_f[arr_i + 1] * arr_t)
+    return _require_finite_result(
+        _blend_segment(arr_t, arr_y0=arr_y_f[arr_i], arr_y1=arr_y_f[arr_i + 1])
+    )
 
 
 @type_checker
@@ -293,12 +336,15 @@ def nearest_interpolation(
     arr_x_f, arr_y_f = _validate_sorted_knots(arr_x, arr_y=arr_y)
     arr_q = _apply_extrapolation(arr_x_f, arr_x_new=arr_x_new, str_extrapolation=str_extrapolation)
     arr_i = _segment_index(arr_x_f, arr_q=arr_q)
-    with np.errstate(over="ignore"):
-        arr_below, arr_above = arr_q - arr_x_f[arr_i], arr_x_f[arr_i + 1] - arr_q
-    arr_upper = np.where(
-        arr_below == arr_above,
-        arr_q > arr_x_f[arr_i] * 0.5 + arr_x_f[arr_i + 1] * 0.5,
-        arr_below > arr_above,
+    fn_closer_to_upper = np.frompyfunc(
+        lambda float_q, float_low, float_high: _is_past_midpoint(
+            float_q, float_low=float_low, float_high=float_high
+        ),
+        3,
+        1,
+    )
+    arr_upper = np.asarray(
+        fn_closer_to_upper(arr_q, arr_x_f[arr_i], arr_x_f[arr_i + 1]), dtype=bool
     )
     return np.asarray(arr_y_f[arr_i + arr_upper.astype(int)])
 
@@ -349,7 +395,7 @@ def lagrange_interpolation(
             arr_column, arr_b=arr_others, arr_c=arr_x_f[int_j], arr_d=arr_others
         )
         arr_total += arr_y_f[int_j] * np.prod(arr_ratio, axis=1)
-    return arr_total.reshape(arr_q.shape)
+    return _require_finite_result(arr_total.reshape(arr_q.shape))
 
 
 @type_checker
@@ -438,7 +484,7 @@ def newton_interpolation(
     arr_value = np.full(arr_v.shape, arr_coef[-1])
     for int_k in range(arr_u.size - 2, -1, -1):
         arr_value = arr_value * (arr_v - arr_u[int_k]) + arr_coef[int_k]
-    return np.asarray(arr_value)
+    return _require_finite_result(arr_value)
 
 
 @type_checker
@@ -720,4 +766,4 @@ def cubic_spline(
     )
     fn_evaluate = _SPLINE_DERIVATIVE[int_derivative]
     arr_scaled = fn_evaluate(arr_u, arr_y=arr_y_f, arr_m=arr_m, arr_q=arr_v)
-    return np.asarray(np.ldexp(arr_scaled, -int_exponent * int_derivative))
+    return _require_finite_result(np.ldexp(arr_scaled, -int_exponent * int_derivative))

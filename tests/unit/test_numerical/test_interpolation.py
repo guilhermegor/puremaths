@@ -722,6 +722,65 @@ def test_cubic_spline_huge_ordinate_differences_raise() -> None:
         cubic_spline([0.0, 2.0, 4.0], arr_y=[-1e308, 1e308, -1e308], arr_x_new=2.0)
 
 
+@pytest.mark.parametrize(
+    ("float_top", "float_expected"),
+    [(1.0, 1.0), (1.0 + 2.0**-52, 1.0 + 1e17 * 2.0**-52)],
+    ids=["flat", "near-flat"],
+)
+def test_linear_interpolation_far_extrapolation_does_not_cancel(
+    *, float_top: float, float_expected: float
+) -> None:
+    """Far from the knots the two large weights must not cancel the ordinates away.
+
+    Parameters
+    ----------
+    float_top : float
+        Ordinate of the upper knot.
+    float_expected : float
+        Value of the line at 1e17.
+    """
+    arr_out = linear_interpolation(
+        [0.0, 1.0], arr_y=[1.0, float_top], arr_x_new=1e17, str_extrapolation="extrapolate"
+    )
+    assert arr_out == pytest.approx(float_expected)
+
+
+@pytest.mark.parametrize(
+    ("fn_method", "dict_policy"),
+    [
+        (linear_interpolation, {"str_extrapolation": "extrapolate"}),
+        (lagrange_interpolation, {}),
+        (newton_interpolation, {}),
+        (cubic_spline, {"str_extrapolation": "extrapolate"}),
+    ],
+    ids=["linear", "lagrange", "newton", "spline"],
+)
+def test_query_overflowing_the_evaluation_raises(
+    *, fn_method: Callable[..., object], dict_policy: dict[str, str]
+) -> None:
+    """A query so far from tiny knots that the arithmetic overflows never returns NaN.
+
+    Parameters
+    ----------
+    fn_method : Callable[..., object]
+        An interpolation function.
+    dict_policy : dict[str, str]
+        Arguments that allow extrapolation.
+    """
+    with pytest.raises(ValueError, match="overflow"):
+        fn_method([0.0, 1e-300], arr_y=[1.0, 1.0], arr_x_new=1e10, **dict_policy)
+
+
+def test_nearest_interpolation_resolves_a_midpoint_that_rounds() -> None:
+    """The query is just past the exact midpoint although the rounded midpoint equals it."""
+    arr_out = nearest_interpolation(
+        [6.246707962225081, 3357.7881114270253],
+        arr_y=[0.0, 1.0],
+        arr_x_new=1682.0174096946253,
+    )
+    assert arr_out == 1.0
+
+
 def test_nearest_interpolation_picks_closer_knot_when_midpoint_rounds_up() -> None:
     """With knots 3 ulp apart, the point 2 ulp above the lower one is nearer the upper."""
     float_ulp = 2.0**-52
