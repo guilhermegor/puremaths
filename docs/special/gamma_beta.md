@@ -55,7 +55,9 @@ All seven public functions return approximations, so they are `float64`, not `De
   $Q$ is computed directly from the fraction in its tail, so $Q(1, 30) = e^{-30}$ keeps its
   relative precision instead of cancelling against 1.
 - **I_x(a, b)**: Lentz continued fraction, used directly when $x < (a+1)/(a+b+2)$ and through
-  the symmetry $I_x(a,b) = 1 - I_{1-x}(b,a)$ otherwise, so the fraction always converges fast.
+  the symmetry $I_x(a,b) = 1 - I_{1-x}(b,a)$ otherwise, so the fraction converges fast for moderate shapes. On the swapped side the
+  error is absolute only: for a tiny $b$ the subtraction cancels, and $I_{0.95}(0.5, 10^{-20})$,
+  about $4.4\cdot 10^{-20}$, returns $0.0$.
   Absolute error is about $10^{-14}$ in the closed-form tests; the sweep bounds are listed above.
 
 Every argument after the first is keyword-only (`beta(2.0, float_b=3.0)`), which is the

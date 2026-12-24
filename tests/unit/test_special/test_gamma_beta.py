@@ -144,7 +144,7 @@ def test_incomplete_gamma_lower_plus_upper_is_one(
 def test_upper_incomplete_gamma_keeps_tail_precision() -> None:
     """Q(1, 30) = e^-30, which 1 - P would cancel away."""
     assert regularized_upper_incomplete_gamma(1.0, float_x=30.0) == pytest.approx(
-        math.exp(-30.0), rel=1e-10
+        math.exp(-30.0), rel=1e-10, abs=0.0
     )
 
 
@@ -288,7 +288,7 @@ def test_incomplete_gamma_large_shape_matches_normal_limit() -> None:
 def test_upper_incomplete_gamma_tail_with_larger_shape() -> None:
     """Q(2, 40) = e^-40 (1 + 40) in closed form."""
     assert regularized_upper_incomplete_gamma(2.0, float_x=40.0) == pytest.approx(
-        41.0 * math.exp(-40.0), rel=1e-10
+        41.0 * math.exp(-40.0), rel=1e-10, abs=0.0
     )
 
 
@@ -417,13 +417,13 @@ def test_numpy_scalar_arguments_are_accepted(
 
 
 def test_incomplete_beta_unresolvable_complement_raises_runtime_error() -> None:
-    """When 1 - x rounds to 1 on the swapped side, refuse instead of returning a wrong value."""
+    """A shape of 1e21, where 1 - x would round to 1, is refused by the shape limit."""
     with pytest.raises(RuntimeError, match="cannot resolve"):
         regularized_incomplete_beta(1.0, float_b=1e21, float_x=1e-20)
 
 
 def test_incomplete_gamma_shape_beyond_unit_spacing_raises_runtime_error() -> None:
-    """At a = x = 1e16, a + 1 rounds to a, and the answer is RuntimeError, not a zero divide."""
+    """A shape of 1e16, where a + 1 would round to a, is refused by the shape limit."""
     with pytest.raises(RuntimeError, match="cannot resolve"):
         regularized_lower_incomplete_gamma(1e16, float_x=1e16)
 
@@ -520,7 +520,7 @@ def test_beta_shape_above_limit_is_refused_not_wrong(fn_call: Callable[..., floa
 @pytest.mark.parametrize("float_b", [1.0, 1e3, 1e10])
 def test_beta_up_to_the_limit_matches_within_documented_error(float_b: float) -> None:
     """B(1, b) = 1 / b."""
-    assert beta(1.0, float_b=float_b) == pytest.approx(1.0 / float_b, rel=6e-5)
+    assert beta(1.0, float_b=float_b) == pytest.approx(1.0 / float_b, rel=6e-5, abs=0.0)
 
 
 @pytest.mark.parametrize(
@@ -639,3 +639,23 @@ def test_incomplete_gamma_shape_above_gamma_limit_is_refused(float_x: float) -> 
     """Above 1e8 the whole line is refused, not only the part that would not converge."""
     with pytest.raises(RuntimeError, match="cannot resolve shapes above 1e\\+08"):
         regularized_lower_incomplete_gamma(1.01e8, float_x=float_x)
+
+
+@pytest.mark.parametrize(
+    ("float_a", "float_b", "float_x", "float_expected"),
+    [
+        (10000.0, 10000.0, 0.4964645544791005, 0.1586613031239534),
+        (10000.0, 10000.0, 0.5017677227604498, 0.6914564103168834),
+        (10000.0, 10000.0, 0.507070891041799, 0.9772512180706426),
+        (1000000.0, 2000000.0, 0.3330611678517183, 0.15865528754090324),
+        (1000000.0, 2000000.0, 0.3334694160741408, 0.691498353152783),
+        (1000000.0, 2000000.0, 0.3338776642965633, 0.9772278398134261),
+    ],
+)
+def test_incomplete_beta_two_large_shapes_near_mean_match(
+    float_a: float, *, float_b: float, float_x: float, float_expected: float
+) -> None:
+    """I_x near the mean by mpmath 1.4.1 quadrature of the density at 50 digits."""
+    assert regularized_incomplete_beta(float_a, float_b=float_b, float_x=float_x) == pytest.approx(
+        float_expected, abs=1e-8
+    )

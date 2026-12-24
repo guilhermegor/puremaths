@@ -636,7 +636,8 @@ _BETA_BY_REGION: tuple[_BetaRegion, ...] = (
 def regularized_incomplete_beta(float_a: float, *, float_b: float, float_x: float) -> float:
     """Return ``I_x(a, b) = B(x; a, b) / B(a, b)``, the regularized incomplete beta.
 
-    The continued fraction converges fast for ``x < (a + 1) / (a + b + 2)``; otherwise the
+    For moderate shapes the continued fraction converges fast for
+    ``x < (a + 1) / (a + b + 2)``; otherwise the
     symmetry ``I_x(a, b) = 1 - I_(1-x)(b, a)`` swaps the arguments, as in [1]_.
 
     Parameters
@@ -653,7 +654,9 @@ def regularized_incomplete_beta(float_a: float, *, float_b: float, float_x: floa
     float
         I_x(a, b) in [0, 1], absolute error about 1e-14 for moderate shapes; it grows with
         ``a`` and ``b`` (observed up to 3e-5 near 1e10, bound 1e-4). Shapes above 1e10 are
-        refused.
+        refused. The error is absolute: on the swapped side ``1 - I_(1-x)(b, a)`` cancels,
+        so a tiny ``b`` can lose all relative precision, as ``I_0.95(0.5, 1e-20)``, about
+        4.4e-20, returns ``0.0``.
 
     Raises
     ------
