@@ -5,6 +5,7 @@ polynomials), ``scipy.integrate`` as an independent implementation, and exact ra
 arithmetic (``fractions``) where uneven spacing makes floating-point oracles unreliable.
 """
 
+import contextlib
 from fractions import Fraction
 import functools
 import math
@@ -290,7 +291,7 @@ def test_adaptive_simpson_resolves_or_rejects_a_peak(int_seed: int) -> None:
 
 @pytest.mark.parametrize("int_seed", range(10))
 def test_adaptive_simpson_raises_at_a_jump(int_seed: int) -> None:
-    """A jump never meets the tolerance, so no value is returned.
+    """At the default tolerance a jump is not accepted, so no value is returned.
 
     Parameters
     ----------
@@ -471,3 +472,213 @@ def test_function_rules_reject_bad_options(*, fn_rule: object, dict_options: dic
     """
     with pytest.raises(ValueError, match="must"):
         fn_rule(math.exp, low=0, high=1, **dict_options)
+
+
+def _returned(fn_rule: object, **dict_call: object) -> list:
+    """Return ``[result]``, or ``[]`` when the rule refuses with a documented error."""
+    list_result = []
+    with contextlib.suppress(ValueError, ArithmeticError):
+        list_result.append(fn_rule(**dict_call))
+    return list_result
+
+
+def _keep(array_x: np.ndarray, *, array_y: np.ndarray) -> None:
+    """Leave the samples valid."""
+
+
+def _spoil_value(_array_x: np.ndarray, *, array_y: np.ndarray) -> None:
+    """Put a NaN in the values."""
+    array_y[0] = math.nan
+
+
+def _spoil_point(array_x: np.ndarray, *, array_y: np.ndarray) -> None:
+    """Put an infinity in the points."""
+    array_x[0] = math.inf
+
+
+def _repeat_point(array_x: np.ndarray, *, array_y: np.ndarray) -> None:
+    """Repeat the last point."""
+    array_x[-1] = array_x[-2]
+
+
+def _turn_back(array_x: np.ndarray, *, array_y: np.ndarray) -> None:
+    """Send the last point behind the first."""
+    array_x[-1] = 2 * array_x[0] - array_x[1]
+
+
+TUPLE_SPOIL = (_keep,) * 6 + (_spoil_value, _spoil_point, _repeat_point, _turn_back)
+
+
+def _wild_samples(int_seed: int) -> tuple[np.ndarray, np.ndarray]:
+    """Return samples at any scale from 1e-100 to 1e100, sometimes invalid."""
+    cls_rng = np.random.default_rng(seed=int_seed)
+    int_points = int(cls_rng.integers(2, 10))
+    float_width, float_height = 10 ** cls_rng.uniform(-100, 100, 2)
+    array_steps = np.concatenate([[0.0], cls_rng.uniform(0.1, 1.0, int_points - 1)])
+    array_x = cls_rng.choice([1.0, -1.0]) * float_width * np.cumsum(array_steps)
+    array_y = float_height * cls_rng.uniform(-1, 1, int_points)
+    TUPLE_SPOIL[cls_rng.integers(len(TUPLE_SPOIL))](array_x, array_y=array_y)
+    return array_x, array_y
+
+
+def _sampled_ratios(fn_rule: object, *, fn_oracle: object, int_seed: int) -> list[float]:
+    """Return the disagreement over the stated tolerance, or ``[]`` for a refused case."""
+    array_x, array_y = _wild_samples(int_seed)
+    return [
+        float(np.max(np.abs(result - fn_oracle(array_y, x=array_x))))
+        / float(1e-10 * np.ptp(array_x) * np.abs(array_y).max())
+        for result in _returned(fn_rule, y=array_y, x=array_x)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("fn_rule", "fn_oracle"),
+    [
+        (trapezoid, integrate.trapezoid),
+        (cumulative_trapezoid, integrate.cumulative_trapezoid),
+        (simpson, integrate.simpson),
+    ],
+    ids=["trapezoid", "cumulative_trapezoid", "simpson"],
+)
+def test_sampled_rules_raise_or_agree_with_scipy(*, fn_rule: object, fn_oracle: object) -> None:
+    """A call raises, or agrees with scipy within 1e-10 of span times largest value.
+
+    Parameters
+    ----------
+    fn_rule : object
+        The integration rule under test.
+    fn_oracle : object
+        The scipy rule.
+    """
+    list_ratio = [
+        ratio
+        for int_seed in range(500)
+        for ratio in _sampled_ratios(fn_rule, fn_oracle=fn_oracle, int_seed=int_seed)
+    ]
+    assert 250 <= sum(ratio <= 1 for ratio in list_ratio) == len(list_ratio)
+
+
+def _gauss_ratios(int_seed: int) -> list[float]:
+    """Return the disagreement with ``fixed_quad`` over the stated tolerance."""
+    cls_rng = np.random.default_rng(seed=int_seed)
+    func, low, high = _smooth(int_seed)
+    float_scale = float(cls_rng.choice([10 ** cls_rng.uniform(-200, 200), 1e308, math.nan]))
+    int_points = int(cls_rng.integers(1, 100))
+    fn_scaled = lambda x: float_scale * func(x)  # noqa: E731
+    return [
+        abs(result - integrate.fixed_quad(np.vectorize(fn_scaled), low, high, n=int_points)[0])
+        / (1e-11 * float_scale * abs(high - low) * 30)
+        for result in _returned(
+            gauss_legendre, func=fn_scaled, low=low, high=high, points=int_points
+        )
+    ]
+
+
+def test_gauss_legendre_raises_or_agrees_with_scipy() -> None:
+    """A call raises, or agrees with ``fixed_quad`` to 1e-11 of the integrand's size."""
+    list_ratio = [ratio for int_seed in range(300) for ratio in _gauss_ratios(int_seed)]
+    assert 100 <= sum(ratio <= 1 for ratio in list_ratio) == len(list_ratio)
+
+
+def _smooth_case(cls_rng: np.random.Generator) -> tuple:
+    """Return a smooth integrand with its limits and no break points."""
+    func, low, high = _smooth(int(cls_rng.integers(10_000)))
+    return func, low, high, None
+
+
+def _end_singular_value(x: float, *, power: float) -> float:
+    """Return ``x**power``, and 0 at the origin."""
+    return float(x != 0) and x**power
+
+
+def _end_case(cls_rng: np.random.Generator) -> tuple:
+    """Return a power with an unbounded value or slope at the origin."""
+    func = functools.partial(_end_singular_value, power=float(cls_rng.uniform(-0.2, 2)))
+    return func, 0.0, 1.0, None
+
+
+def _cusp_case(cls_rng: np.random.Generator) -> tuple:
+    """Return ``|x - c|**p``, with a cusp inside the interval."""
+    center, power = float(cls_rng.uniform()), float(cls_rng.uniform(0.25, 1))
+    return (lambda x: abs(x - center) ** power), 0.0, 1.0, [center]
+
+
+def _jump_case(cls_rng: np.random.Generator) -> tuple:
+    """Return a step function."""
+    center = float(cls_rng.uniform())
+    return (lambda x: float(x > center)), 0.0, 1.0, [center]
+
+
+def _peak_case(cls_rng: np.random.Generator) -> tuple:
+    """Return a Gaussian peak no narrower than 1/32 of the interval."""
+    center, width = float(cls_rng.uniform()), float(10 ** cls_rng.uniform(-1.5, 0))
+    return (lambda x: math.exp(-(((x - center) / width) ** 2))), 0.0, 1.0, [center]
+
+
+def _adaptive_ratios(fn_case: object, *, int_seed: int, float_factor: float) -> list[float]:
+    """Return the disagreement with ``quad`` over ``float_factor * tol``."""
+    cls_rng = np.random.default_rng(seed=int_seed)
+    func, low, high, list_break = fn_case(cls_rng)
+    float_tol = float(10 ** cls_rng.uniform(-10, -2))
+    return [
+        abs(
+            result
+            - integrate.quad(
+                func, low, high, points=list_break, epsabs=1e-13, epsrel=1e-13, limit=200
+            )[0]
+        )
+        / (float_factor * float_tol)
+        for result in _returned(adaptive_simpson, func=func, low=low, high=high, tol=float_tol)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("fn_case", "float_factor", "int_min"),
+    [
+        (_smooth_case, 2, 190),
+        (_peak_case, 2, 190),
+        (_end_case, 2, 150),
+        (_cusp_case, 30, 100),
+        (_jump_case, 30, 5),
+    ],
+    ids=["smooth", "peak", "end-singularity", "cusp", "jump"],
+)
+def test_adaptive_simpson_raises_or_agrees_with_scipy(
+    *, fn_case: object, float_factor: float, int_min: int
+) -> None:
+    """A call raises, or agrees with ``quad`` within a stated multiple of ``tol``.
+
+    Parameters
+    ----------
+    fn_case : object
+        Builder of one random integrand.
+    float_factor : float
+        Allowed multiple of ``tol``.
+    int_min : int
+        Fewest cases, of 200, that must return a value.
+    """
+    list_ratio = [
+        ratio
+        for int_seed in range(200)
+        for ratio in _adaptive_ratios(fn_case, int_seed=int_seed, float_factor=float_factor)
+    ]
+    assert int_min <= sum(ratio <= 1 for ratio in list_ratio) == len(list_ratio)
+
+
+@pytest.mark.parametrize("fn_rule", TUPLE_FUNCTION)
+def test_function_rules_accept_numpy_scalars(fn_rule: object) -> None:
+    """``np.float64`` limits are floats and integrate like them.
+
+    Parameters
+    ----------
+    fn_rule : object
+        The integration rule under test.
+    """
+    float_got = fn_rule(math.exp, low=np.float64(0), high=np.float64(1))
+    assert float_got == fn_rule(math.exp, low=0, high=1)
+
+
+def test_adaptive_simpson_accepts_a_numpy_tolerance() -> None:
+    """A ``np.float64`` tolerance is a float too."""
+    float_got = adaptive_simpson(math.exp, low=0, high=1, tol=np.float64(1e-8))
+    assert float_got == pytest.approx(math.e - 1, abs=1e-8, rel=0)

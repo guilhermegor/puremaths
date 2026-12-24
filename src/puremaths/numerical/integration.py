@@ -126,8 +126,9 @@ def trapezoid(y: ArrayLike, *, x: ArrayLike | None = None, dx: float | None = No
     ----------
     .. [1] NIST. *Digital Library of Mathematical Functions*. Sec. 3.5(i), eq. 3.5.2.
        Available at: https://dlmf.nist.gov/3.5.i. Accessed: 24 Dec. 2026.
-    .. [2] TRAPEZOIDAL rule. In: *Wikipedia*. Section "Non-uniform grid". Available at:
-       https://en.wikipedia.org/wiki/Trapezoidal_rule. Accessed: 24 Dec. 2026.
+    .. [2] MØRKEN, K. *Numerical Algorithms and Digital Representation*. Lecture notes.
+       Oslo: University of Oslo, 2017. Sec. 12.3.2. Available at:
+       https://www.uio.no/studier/emner/matnat/math/MAT-INF1100/h21/kompendiet/matinf1100.pdf
     """
     array_y, array_h = _sampled(y, x=x, dx=dx, min_points=2)
     return _total(_trapezoids(array_y, array_h=array_h))
@@ -169,8 +170,9 @@ def cumulative_trapezoid(
     ----------
     .. [1] NIST. *Digital Library of Mathematical Functions*. Sec. 3.5(i), eq. 3.5.2.
        Available at: https://dlmf.nist.gov/3.5.i. Accessed: 24 Dec. 2026.
-    .. [2] TRAPEZOIDAL rule. In: *Wikipedia*. Section "Non-uniform grid". Available at:
-       https://en.wikipedia.org/wiki/Trapezoidal_rule. Accessed: 24 Dec. 2026.
+    .. [2] MØRKEN, K. *Numerical Algorithms and Digital Representation*. Lecture notes.
+       Oslo: University of Oslo, 2017. Sec. 12.3.2. Available at:
+       https://www.uio.no/studier/emner/matnat/math/MAT-INF1100/h21/kompendiet/matinf1100.pdf
     """
     array_y, array_h = _sampled(y, x=x, dx=dx, min_points=2)
     list_terms = _trapezoids(array_y, array_h=array_h).tolist()
@@ -213,11 +215,17 @@ def _last_interval(
 def simpson(y: ArrayLike, *, x: ArrayLike | None = None, dx: float | None = None) -> float:
     r"""Integrate samples by the composite Simpson rule [1]_ [2]_.
 
-    A parabola is fitted to each consecutive pair of intervals. With an **odd** number of
+    A parabola is fitted to each consecutive pair of intervals [2]_; for uneven spacing it
+    is the parabola through the same three samples. With an **odd** number of
     points the pairs cover the data: the result is exact for quadratics, and for cubics when
     the spacing is even. With an **even** number of points one interval is left over; it is
-    integrated under the parabola through the last three samples [2]_, which keeps exactness
+    integrated under the parabola through the last three samples, which keeps exactness
     for quadratics but not for cubics.
+
+    ``scipy.integrate.simpson`` 1.16 applies the same correction. This function differs by
+    design: it raises for 2 points (SciPy uses the trapezoid), for repeated or unordered
+    ``x`` and for NaN or infinity (SciPy accepts them), and it keeps constant data exact
+    on very uneven spacing.
 
     Very uneven neighbouring intervals amplify noise in ``y`` (and rounding) by about the
     ratio of their widths.
@@ -248,9 +256,9 @@ def simpson(y: ArrayLike, *, x: ArrayLike | None = None, dx: float | None = None
     ----------
     .. [1] NIST. *Digital Library of Mathematical Functions*. Sec. 3.5(ii), eq. 3.5.7.
        Available at: https://dlmf.nist.gov/3.5.ii. Accessed: 24 Dec. 2026.
-    .. [2] SIMPSON'S rule. In: *Wikipedia*. Section "Composite Simpson's rule for
-       irregularly spaced data". Available at:
-       https://en.wikipedia.org/wiki/Simpson%27s_rule. Accessed: 24 Dec. 2026.
+    .. [2] MØRKEN, K. *Numerical Algorithms and Digital Representation*. Lecture notes.
+       Oslo: University of Oslo, 2017. Sec. 12.3.3. Available at:
+       https://www.uio.no/studier/emner/matnat/math/MAT-INF1100/h21/kompendiet/matinf1100.pdf
     """
     array_y, array_h = _sampled(y, x=x, dx=dx, min_points=3)
     with np.errstate(over="ignore", invalid="ignore"):
@@ -355,9 +363,9 @@ def gauss_legendre(
     ----------
     .. [1] NIST. *Digital Library of Mathematical Functions*. Sec. 3.5(v), eq. 3.5.21.
        Available at: https://dlmf.nist.gov/3.5.v. Accessed: 24 Dec. 2026.
-    .. [2] GAUSS-LEGENDRE quadrature. In: *Wikipedia*. Available at:
-       https://en.wikipedia.org/wiki/Gauss%E2%80%93Legendre_quadrature. Accessed:
-       24 Dec. 2026.
+    .. [2] JOHANSSON, F.; MEZZAROBBA, M. Fast and rigorous arbitrary-precision
+       computation of Gauss-Legendre quadrature nodes and weights. *arXiv:1802.03948*.
+       Sec. 1, eq. (3) and (4). Available at: https://arxiv.org/abs/1802.03948.
     .. [3] NIST. *Digital Library of Mathematical Functions*. Sec. 18.9(i), eq. 18.9.1 and
        table 18.9.1. Available at: https://dlmf.nist.gov/18.9. Accessed: 24 Dec. 2026.
     .. [4] NIST. *Digital Library of Mathematical Functions*. Sec. 18.9(iii), eq. 18.9.17.
@@ -494,15 +502,24 @@ def adaptive_simpson(
 
     An interval is accepted when the areas of its halves, :math:`S_l + S_r`, differ from its
     own area :math:`S` by at most :math:`15\,\varepsilon`, and then contributes
-    :math:`S_l + S_r + (S_l + S_r - S)/15`. Each bisection halves :math:`\varepsilon`, which
-    starts at ``tol``.
+    :math:`S_l + S_r + (S_l + S_r - S)/15`, one extrapolation step [1]_. The 15 comes from
+    the error of Simpson's rule being of order :math:`h^4` [2]_: halving :math:`h` divides
+    it by 16. Each bisection halves :math:`\varepsilon`, which starts at ``tol``.
 
-    ``tol`` is an **absolute** error target for an estimate, not a proven bound. ``func`` is
-    sampled at 65 points at least; a feature that falls between samples (a peak much narrower
-    than ``(high - low) / 64``, or an oscillation in step with the samples) goes unseen.
-    When the target cannot be reached, for example at a jump, the function raises instead of
-    returning. Rounding sets a floor: ``tol`` below about :math:`2.2 \times 10^{-16} \int |f|`
-    raises, so scale ``tol`` with the size of the integral.
+    ``tol`` is an **absolute** target for an error *estimate*, not a bound. No adaptive rule
+    is foolproof [1]_, and these results can be wrong **without an error**:
+
+    - a peak narrower than about ``(high - low) / 32`` can miss ``tol``, and one much
+      narrower than the sample spacing ``(high - low) / 64`` can be missed entirely;
+    - an oscillation in step with the samples is not seen: ``sin(64 pi x)**2`` on
+      ``[0, 1]`` gives 0 instead of 0.5;
+    - with a cusp, kink or jump inside the interval the error can exceed ``tol`` by more
+      than 10 times. Split the interval there.
+
+    A singularity at an end needs ``func`` to return a finite value there; the call then
+    often raises. When ``tol`` cannot be reached the function raises instead of returning.
+    Rounding sets a floor: ``tol`` below about :math:`2.2 \times 10^{-16} \int |f|` raises,
+    so scale ``tol`` with the size of the integral.
 
     Parameters
     ----------
@@ -532,11 +549,16 @@ def adaptive_simpson(
 
     References
     ----------
-    .. [1] ADAPTIVE Simpson's method. In: *Wikipedia*. Available at:
-       https://en.wikipedia.org/wiki/Adaptive_Simpson%27s_method. Accessed: 24 Dec. 2026.
+    .. [1] GANDER, W.; GAUTSCHI, W. Adaptive quadrature: revisited. *BIT Numerical
+       Mathematics*, v. 40, n. 1, p. 84-101, 2000. Sec. 1 and 3.
+       https://doi.org/10.1023/A:1022318402393
+    .. [2] NIST. *Digital Library of Mathematical Functions*. Sec. 3.5(ii), eq. 3.5.8.
+       Available at: https://dlmf.nist.gov/3.5.ii. Accessed: 24 Dec. 2026.
     """
     _check_limits(low=low, high=high)
-    _require(math.isfinite(tol) and tol > 0, message=f"tol must be positive and finite: {tol}")
+    _require(
+        bool(math.isfinite(tol) and tol > 0), message=f"tol must be positive and finite: {tol}"
+    )
     if low == high:
         return 0.0
     float_low, float_high = min(low, high), max(low, high)

@@ -52,6 +52,16 @@ parabola through the last three samples, the same correction `scipy.integrate.si
 The result stays exact for quadratics, but not for cubics. With uneven spacing, odd counts are
 also exact only up to quadratics.
 
+The correction is the same as SciPy's (1.16), so both agree on valid data. The differences
+are by design:
+
+| Input | `puremaths` | `scipy.integrate.simpson` |
+|---|---|---|
+| 2 points | raises | trapezoidal rule |
+| repeated or unordered `x` | raises | accepts it |
+| NaN or infinity | raises | returns NaN |
+| `y = [1, 1, 1]`, `x = [0, 1e-17, 1]` | 1.0 | 0.333... |
+
 The parabola is written as the straight-line area minus a bend term built from width *ratios*,
 so constant data integrates exactly even when neighbouring intervals differ by 17 orders of
 magnitude. Noise in `y` is still amplified by about the ratio of the widths.
@@ -68,10 +78,21 @@ magnitude. Noise in `y` is still amplified by about the ratio of the widths.
 
 - `gauss_legendre` gives no error estimate. A jump, a kink, a singularity or a sharp peak can
   make it far off without any warning.
-- `adaptive_simpson` estimates the error from samples. A peak much narrower than
-  $(b-a)/64$, or an oscillation in step with the samples, goes unseen.
+- `adaptive_simpson` estimates the error from samples, so `tol` is a target, not a bound.
+  It can be wrong **without raising**:
+
+| Integrand | What happens |
+|---|---|
+| Peak much narrower than $(b-a)/64$ | missed entirely, a value near 0 is returned |
+| Peak narrower than about $(b-a)/32$ | the error can exceed `tol` |
+| Oscillation in step with the samples, such as $\sin^2 64\pi x$ on $[0, 1]$ | 0, not 0.5 |
+| Cusp, kink or jump inside the interval | the error can exceed `tol` by more than 10 times |
+
+- Split the interval at a known cusp or jump, and at a narrow peak, and add the parts.
+- A singularity at an end needs a function that returns a finite value there. The call then
+  often raises; in the seeded tests an accepted result was within `2 * tol`.
 - `tol` is absolute. It cannot be met below about $2.2 \times 10^{-16} \int |f|$, and then
-  the call raises. It also raises at a jump: split the interval there and add the two parts.
+  the call raises.
 
 ## Usage
 
