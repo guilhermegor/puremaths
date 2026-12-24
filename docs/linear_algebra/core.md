@@ -32,9 +32,10 @@ $\theta = 2\,\operatorname{atan2}(\|\hat a - \hat b\|, \|\hat a + \hat b\|)$, wi
   `inverse`; `matrix_rank` uses the same default tolerance, overridable.
 - **Guards.** Non-square input, shape mismatches, zero vectors in `angle_between` and a
   Minkowski order below 1 raise `ValueError`, as do NaN, infinite or empty vector inputs.
-- **Range.** `solve` scales by a power of two, and `determinant` and `matrix_rank` do so near
-  the float64 limit, so the elimination cannot overflow. A `solve`, `inverse` or `matrix_power` result beyond float64
-  raises `OverflowError`; `determinant` returns `±inf`.
+- **Range.** `solve`, `determinant` and `matrix_rank` scale by a power of two where needed, so
+  the elimination cannot overflow. An `add`, `scalar_multiply`, `matrix_multiply`, `solve`,
+  `inverse` or `matrix_power` result beyond float64 raises `OverflowError`; `determinant` returns
+  `±inf`.
 
 ## Usage
 
@@ -45,7 +46,7 @@ $\theta = 2\,\operatorname{atan2}(\|\hat a - \hat b\|, \|\hat a + \hat b\|)$, wi
 ## Use cases
 
 - Solving normal equations or the Newton step of a multivariate root finder.
-- Checking whether a covariance matrix is invertible (`matrix_rank`, `determinant`).
+- Checking whether a covariance matrix is invertible (`matrix_rank`).
 - Similarity between feature vectors (`angle_between`, `euclidean_distance`).
 - Iterating a transition matrix (`matrix_power`).
 

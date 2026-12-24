@@ -9,6 +9,7 @@ from puremaths.linear_algebra.core import (
     determinant,
     distance,
     inverse,
+    matrix_multiply,
     matrix_power,
     matrix_rank,
     scalar_multiply,
@@ -110,7 +111,7 @@ def test_distance_rejects_infinite_entry() -> None:
 
 
 def test_solve_near_the_float_limit_is_correct() -> None:
-    """Elimination would overflow to inf and give x = (1e-308, 0); the answer is (0, 1e-308)."""
+    """Elimination would overflow to inf and give x = (1e-308, 0); the answer is (0, 1)."""
     np.testing.assert_allclose(
         solve(LIST_HUGE, arr_constants=[1e308, 1e308]), [0.0, 1.0], atol=1e-15
     )
@@ -258,3 +259,40 @@ def test_dense_system_matches_numpy_oracle(*, fn_ours: object, fn_oracle: object
         The same quantity from numpy.linalg.
     """
     np.testing.assert_allclose(fn_ours(), fn_oracle(), rtol=1e-10)
+
+
+def test_determinant_keeps_tiny_entry_beside_huge_one() -> None:
+    """1e308 * 1e-300 is 1e8, not 0 from scaling the small entry away."""
+    assert determinant([[1e308, 0.0], [0.0, 1e-300]]) == pytest.approx(1e8)
+
+
+def test_matrix_rank_keeps_tiny_pivot_beside_huge_one() -> None:
+    """Both pivots exceed an explicit zero tolerance."""
+    assert matrix_rank([[1e308, 0.0], [0.0, 1e-300]], float_tolerance=0.0) == 2
+
+
+def test_solve_keeps_tiny_constant_beside_huge_one() -> None:
+    """The identity system returns b unchanged across the whole float range."""
+    np.testing.assert_allclose(
+        solve(np.eye(2), arr_constants=[1e308, 1e-300]), [1e308, 1e-300], rtol=1e-15
+    )
+
+
+@pytest.mark.parametrize(
+    "fn_call",
+    [
+        lambda: add([1e308], arr_right=[1e308]),
+        lambda: scalar_multiply([1e308], float_scalar=10.0),
+        lambda: matrix_multiply([[1e200, 1e200]], arr_right=[[1e200], [-1e200]]),
+    ],
+)
+def test_elementary_operations_raise_on_overflow(*, fn_call: object) -> None:
+    """No silent inf or NaN from finite input.
+
+    Parameters
+    ----------
+    fn_call : object
+        The overflowing call.
+    """
+    with pytest.raises(OverflowError):
+        fn_call()

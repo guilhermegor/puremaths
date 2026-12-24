@@ -24,7 +24,7 @@ from puremaths._internal.utils.typing import type_checker
 
 
 _INT_MATRIX_NDIM = 2
-_INT_SAFE_EXPONENT = 900
+_INT_MAX_EXPONENT = 1023
 
 
 @type_checker
@@ -95,13 +95,14 @@ def _binary_exponent(arr_input: NDArray[np.float64]) -> int:
 
 
 @type_checker
-def _overflow_exponent(arr_input: NDArray[np.float64]) -> int:
-    """Return the power of two to divide out, only when elimination could overflow.
+def _safe_exponent(arr_input: NDArray[np.float64], *, int_growth: int) -> int:
+    """Return the power of two to divide out before elimination.
 
-    Smaller matrices are left alone, so their tiny entries cannot underflow. The threshold
-    leaves ``2**124`` of room for pivot growth.
+    Tiny arrays are scaled up, which is exact. Large ones are scaled down only as far as
+    ``int_growth`` doublings require, so their small entries do not underflow.
     """
-    return max(_binary_exponent(arr_input) - _INT_SAFE_EXPONENT, 0)
+    int_exponent = _binary_exponent(arr_input)
+    return min(int_exponent, 0) + max(int_exponent + int_growth - _INT_MAX_EXPONENT, 0)
 
 
 @type_checker
@@ -278,11 +279,16 @@ def add(arr_left: ArrayLike, *, arr_right: ArrayLike) -> NDArray[np.float64]:
     ------
     ValueError
         If the shapes differ or an entry is not finite.
+    OverflowError
+        If the sum exceeds the float64 range.
     """
     arr_a, arr_b = _finite(arr_left), _finite(arr_right)
     if arr_a.shape != arr_b.shape:
         raise ValueError(f"shapes differ: {arr_a.shape} and {arr_b.shape}")
-    return arr_a + arr_b
+    with np.errstate(over="ignore"):
+        arr_out = arr_a + arr_b
+    _require_in_range(arr_out, str_name="sum")
+    return arr_out
 
 
 @type_checker
@@ -305,8 +311,13 @@ def scalar_multiply(arr_input: ArrayLike, *, float_scalar: float) -> NDArray[np.
     ------
     ValueError
         If an entry or the factor is not finite.
+    OverflowError
+        If the product exceeds the float64 range.
     """
-    return _finite(arr_input) * _finite(float_scalar)
+    with np.errstate(over="ignore"):
+        arr_out = _finite(arr_input) * _finite(float_scalar)
+    _require_in_range(arr_out, str_name="scalar product")
+    return arr_out
 
 
 @type_checker
@@ -380,10 +391,15 @@ def matrix_multiply(arr_left: ArrayLike, *, arr_right: ArrayLike) -> NDArray[np.
     ------
     ValueError
         If either input is not 2-D or not finite, or the inner dimensions differ.
+    OverflowError
+        If the product, or an intermediate sum, exceeds the float64 range.
     """
     arr_a, arr_b = _matrix(arr_left), _matrix(arr_right)
     _conformable(arr_a, arr_right=arr_b)
-    return _product(arr_a, arr_right=arr_b)
+    with np.errstate(over="ignore", invalid="ignore"):
+        arr_out = _product(arr_a, arr_right=arr_b)
+    _require_in_range(arr_out, str_name="matrix product")
+    return arr_out
 
 
 @type_checker
@@ -454,7 +470,7 @@ def determinant(arr_matrix: ArrayLike) -> float:
     Notes
     -----
     Product of the LU pivots, as in [1]_. The pivot product is kept as mantissa and
-    exponent, and a matrix near the float64 limit is scaled by a power of two first.
+    exponent, and a matrix near either float64 limit is scaled by a power of two first.
 
     References
     ----------
@@ -462,7 +478,7 @@ def determinant(arr_matrix: ArrayLike) -> float:
        Baltimore: Johns Hopkins University Press, 2013. ISBN 978-1-4214-0794-4. Chap. 3.
     """
     arr_a = _square(arr_matrix)
-    int_scale = _overflow_exponent(arr_a)
+    int_scale = _safe_exponent(arr_a, int_growth=arr_a.shape[0])
     arr_lu, _, int_sign = _lu_decompose(np.ldexp(arr_a, -int_scale))
     arr_mantissas, arr_exponents = np.frexp(np.diag(arr_lu))
     float_mantissa, int_exponent = float(int_sign), int_scale * arr_a.shape[0]
@@ -502,8 +518,8 @@ def solve(arr_coefficients: ArrayLike, *, arr_constants: ArrayLike) -> NDArray[n
 
     Notes
     -----
-    LU with partial pivoting, as in [1]_. ``A`` and ``b`` are first scaled by powers of two,
-    so the factors cannot overflow.
+    LU with partial pivoting, as in [1]_. ``A``, and ``b`` when near a float64 limit, are
+    first scaled by powers of two, so the factors cannot overflow.
 
     References
     ----------
@@ -512,7 +528,8 @@ def solve(arr_coefficients: ArrayLike, *, arr_constants: ArrayLike) -> NDArray[n
     """
     arr_a = _square(arr_coefficients)
     arr_b = _constants(arr_a, arr_input=arr_constants)
-    int_scale_a, int_scale_b = _binary_exponent(arr_a), _binary_exponent(arr_b)
+    int_scale_a = _binary_exponent(arr_a)
+    int_scale_b = _safe_exponent(arr_b, int_growth=arr_a.shape[0])
     arr_scaled = np.ldexp(arr_a, -int_scale_a)
     arr_lu, arr_perm, _ = _lu_decompose(arr_scaled)
     if np.min(np.abs(np.diag(arr_lu))) <= _tolerance(arr_scaled):
@@ -591,13 +608,14 @@ def matrix_rank(arr_matrix: ArrayLike, *, float_tolerance: float | None = None) 
        Baltimore: Johns Hopkins University Press, 2013. ISBN 978-1-4214-0794-4.
     """
     arr_a = _matrix(arr_matrix)
-    int_scale = _overflow_exponent(arr_a)
+    int_scale = _safe_exponent(arr_a, int_growth=min(arr_a.shape))
     arr_work = np.ldexp(arr_a, -int_scale)
-    float_tol = (
-        _tolerance(arr_work)
-        if float_tolerance is None
-        else float(np.ldexp(_non_negative(float_tolerance), -int_scale))
-    )
+    with np.errstate(over="ignore"):
+        float_tol = (
+            _tolerance(arr_work)
+            if float_tolerance is None
+            else float(np.ldexp(_non_negative(float_tolerance), -int_scale))
+        )
     int_row = 0
     for int_col in range(arr_work.shape[1]):
         int_pivot = _pivot_row(arr_work, int_row=int_row, int_col=int_col, float_tol=float_tol)
@@ -623,7 +641,7 @@ def distance(arr_left: ArrayLike, *, arr_right: ArrayLike, float_order: float = 
     Returns
     -------
     float
-        ``(sum |a_i - b_i|^p)^(1/p)``.
+        ``(sum |a_i - b_i|^p)^(1/p)``; ``inf`` when it exceeds the float64 range.
 
     Raises
     ------
@@ -653,7 +671,7 @@ def euclidean_distance(arr_left: ArrayLike, *, arr_right: ArrayLike) -> float:
     Returns
     -------
     float
-        ``sqrt(sum (a_i - b_i)^2)``.
+        ``sqrt(sum (a_i - b_i)^2)``; ``inf`` when it exceeds the float64 range.
 
     Raises
     ------
