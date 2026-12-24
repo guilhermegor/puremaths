@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from puremaths.linear_algebra.core import (
+    _upscale_exponent,
     add,
     angle_between,
     determinant,
@@ -323,3 +324,16 @@ def test_scalar_inputs_give_a_scalar_array(*, fn_call: object, float_expected: f
         Its value.
     """
     assert fn_call() == np.asarray(float_expected)
+
+
+def test_large_order_is_not_scaled_down() -> None:
+    """The scale must not depend on the order: identity(2097) once had rank 0."""
+    assert _upscale_exponent(np.eye(2097)) == 0
+
+
+def test_solve_reports_pivot_growth_overflow() -> None:
+    """Wilkinson growth 2**1099 overflows; NaN pivots must not pass as a solution."""
+    arr_growth = np.eye(1100) - np.tril(np.ones((1100, 1100)), -1)
+    arr_growth[:, -1] = 1.0
+    with pytest.raises(OverflowError, match="elimination"):
+        solve(arr_growth, arr_constants=np.ones(1100))

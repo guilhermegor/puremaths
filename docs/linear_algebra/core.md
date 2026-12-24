@@ -40,12 +40,14 @@ $\theta = 2\,\operatorname{atan2}(\|\hat a - \hat b\|, \|\hat a + \hat b\|)$, wi
 - **Multiplier underflow.** Entries some $10^{308}$ apart can underflow an elimination
   multiplier to zero: `determinant([[1e300, 1e300], [1e-300, 0]])` returns 0 instead of $-1$.
 - **Determinant.** It has no singularity guard, so do not test singularity with
-  `determinant(A) == 0`. A large matrix with entries near the float64 limit is scaled down, and
-  its small entries can lose precision or become zero.
+  `determinant(A) == 0`.
+- **False overflow.** `solve` can raise `OverflowError` for a tiny $b$ with an ill-conditioned
+  $A$ although $x$ is representable.
 - **Guards.** Non-square input, shape mismatches, zero vectors in `angle_between` and a
   Minkowski order below 1 raise `ValueError`, as do NaN, infinite or empty vector inputs.
-- **Range.** `solve`, `determinant` and `matrix_rank` scale by a power of two where needed, so
-  the elimination cannot overflow. An `add`, `scalar_multiply`, `matrix_multiply`, `solve`,
+- **Range.** `solve`, `determinant` and `matrix_rank` scale by a power of two where needed. If
+  elimination still overflows they raise `OverflowError`. When a matrix is scaled down, entries
+  some $10^{308}$ below the largest can lose precision or become zero. An `add`, `scalar_multiply`, `matrix_multiply`, `solve`,
   `inverse` or `matrix_power` result beyond float64 raises `OverflowError`; `determinant` returns
   `±inf`.
 

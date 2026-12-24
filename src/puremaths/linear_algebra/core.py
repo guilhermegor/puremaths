@@ -24,7 +24,6 @@ from puremaths._internal.utils.typing import type_checker
 
 
 _INT_MATRIX_NDIM = 2
-_INT_MAX_EXPONENT = 1023
 
 
 @type_checker
@@ -95,14 +94,13 @@ def _binary_exponent(arr_input: NDArray[np.float64]) -> int:
 
 
 @type_checker
-def _safe_exponent(arr_input: NDArray[np.float64], *, int_growth: int) -> int:
-    """Return the power of two to divide out before elimination.
+def _upscale_exponent(arr_input: NDArray[np.float64]) -> int:
+    """Return the power of two that scales a tiny array up, and 0 for any other.
 
-    Tiny arrays are scaled up, which is exact. Large ones are scaled down only as far as
-    ``int_growth`` doublings require, so their small entries do not underflow.
+    Scaling up is exact. Nothing is scaled down unless elimination overflows, so ordinary
+    entries never approach the subnormal range.
     """
-    int_exponent = _binary_exponent(arr_input)
-    return min(int_exponent, 0) + max(int_exponent + int_growth - _INT_MAX_EXPONENT, 0)
+    return min(_binary_exponent(arr_input), 0)
 
 
 @type_checker
@@ -182,7 +180,7 @@ def _substitute_in_range(
     arr_lu: NDArray[np.float64], *, arr_rhs: NDArray[np.float64], int_scale_a: int
 ) -> NDArray[np.float64]:
     """Substitute keeping tiny constants; redo overflowed entries with ``b`` normalised."""
-    int_scale_b = _safe_exponent(arr_rhs, int_growth=arr_lu.shape[0])
+    int_scale_b = _upscale_exponent(arr_rhs)
     arr_x = _substitute(arr_lu, arr_rhs=arr_rhs, int_scale_a=int_scale_a, int_scale_b=int_scale_b)
     if np.all(np.isfinite(arr_x)):
         return arr_x
@@ -193,6 +191,21 @@ def _substitute_in_range(
         int_scale_b=_binary_exponent(arr_rhs),
     )
     return np.where(np.isfinite(arr_x), arr_x, arr_retry)
+
+
+@type_checker
+def _factor_in_range(
+    arr_matrix: NDArray[np.float64],
+) -> tuple[NDArray[np.float64], int, int]:
+    """Return the LU factors, the swap sign and the power of two divided out to stay finite."""
+    with np.errstate(over="ignore", invalid="ignore"):
+        int_scale = _upscale_exponent(arr_matrix)
+        arr_lu, _, int_sign = _lu_decompose(np.ldexp(arr_matrix, -int_scale))
+        if not np.all(np.isfinite(arr_lu)):
+            int_scale = _binary_exponent(arr_matrix)
+            arr_lu, _, int_sign = _lu_decompose(np.ldexp(arr_matrix, -int_scale))
+    _require_in_range(arr_lu, str_name="elimination")
+    return arr_lu, int_sign, int_scale
 
 
 @type_checker
@@ -244,6 +257,25 @@ def _eliminate(
     arr_work[int_row + 1 :] -= (
         arr_work[int_row + 1 :, int_col : int_col + 1] / arr_work[int_row, int_col]
     ) * arr_work[int_row : int_row + 1]
+
+
+@type_checker
+def _echelon(
+    arr_matrix: NDArray[np.float64], *, int_scale: int, float_tolerance: float | None
+) -> tuple[NDArray[np.float64], int]:
+    """Return an echelon form of ``arr_matrix * 2**-int_scale`` and its number of pivots."""
+    arr_work = np.ldexp(arr_matrix, -int_scale)
+    float_tol = (
+        _tolerance(arr_work)
+        if float_tolerance is None
+        else float(np.ldexp(_non_negative(float_tolerance), -int_scale))
+    )
+    int_row = 0
+    for int_col in range(arr_work.shape[1]):
+        int_pivot = _pivot_row(arr_work, int_row=int_row, int_col=int_col, float_tol=float_tol)
+        _eliminate(arr_work, int_row=int_row, int_col=int_col, int_pivot=int_pivot)
+        int_row += int_pivot is not None
+    return arr_work, int_row
 
 
 @type_checker
@@ -499,16 +531,19 @@ def determinant(arr_matrix: ArrayLike) -> float:
     ------
     ValueError
         If the matrix is not square or not finite.
+    OverflowError
+        If pivot growth exceeds the float64 range even after scaling.
 
     Notes
     -----
     Product of the LU pivots, as in [1]_. The pivot product is kept as mantissa and
-    exponent, and a matrix near either float64 limit is scaled by a power of two first.
+    exponent. A tiny matrix is scaled up by a power of two, and a matrix whose elimination
+    overflows is scaled down and factored again.
 
     An elimination multiplier below the float64 range underflows to zero, so entries some
     ``1e308`` apart can give a wrong result: ``[[1e300, 1e300], [1e-300, 0]]`` returns 0
-    instead of -1. A large matrix with entries near the float64 limit is scaled down further,
-    so its small entries can lose precision or become zero.
+    instead of -1. When a matrix has to be scaled down, entries some ``1e308`` below the
+    largest can lose precision or become zero.
 
     There is no singularity guard: rounding can leave a singular matrix with a small non-zero
     determinant, so do not test singularity with ``determinant(A) == 0``.
@@ -519,8 +554,7 @@ def determinant(arr_matrix: ArrayLike) -> float:
        Baltimore: Johns Hopkins University Press, 2013. ISBN 978-1-4214-0794-4. Chap. 3.
     """
     arr_a = _square(arr_matrix)
-    int_scale = _safe_exponent(arr_a, int_growth=arr_a.shape[0])
-    arr_lu, _, int_sign = _lu_decompose(np.ldexp(arr_a, -int_scale))
+    arr_lu, int_sign, int_scale = _factor_in_range(arr_a)
     arr_mantissas, arr_exponents = np.frexp(np.diag(arr_lu))
     float_mantissa, int_exponent = float(int_sign), int_scale * arr_a.shape[0]
     int_exponent += int(np.sum(arr_exponents))
@@ -555,12 +589,14 @@ def solve(arr_coefficients: ArrayLike, *, arr_constants: ArrayLike) -> NDArray[n
         If ``A`` is not square, ``b`` does not match, an entry is not finite, or ``A`` is
         singular within ``max(n) * eps * max|A|``.
     OverflowError
-        If the solution exceeds the float64 range.
+        If the solution or the elimination exceeds the float64 range. It can also be raised
+        falsely for a tiny ``b`` with an ill-conditioned ``A``: ``b`` is scaled up to about 1
+        and the intermediate solution overflows although ``x`` is representable.
 
     Notes
     -----
-    LU with partial pivoting, as in [1]_. ``A``, and ``b`` when near a float64 limit, are
-    first scaled by powers of two, so the factors cannot overflow.
+    LU with partial pivoting, as in [1]_. ``A`` is first scaled by a power of two to a largest
+    entry near 1, and a tiny ``b`` is scaled up.
 
     The singularity test is relative to the largest entry of ``A``, so a solvable but badly
     scaled system such as ``diag(1e20, 1)`` is rejected. Rescale rows and columns first:
@@ -579,7 +615,9 @@ def solve(arr_coefficients: ArrayLike, *, arr_constants: ArrayLike) -> NDArray[n
     arr_b = _constants(arr_a, arr_input=arr_constants)
     int_scale_a = _binary_exponent(arr_a)
     arr_scaled = np.ldexp(arr_a, -int_scale_a)
-    arr_lu, arr_perm, _ = _lu_decompose(arr_scaled)
+    with np.errstate(over="ignore", invalid="ignore"):
+        arr_lu, arr_perm, _ = _lu_decompose(arr_scaled)
+    _require_in_range(arr_lu, str_name="elimination")
     if np.min(np.abs(np.diag(arr_lu))) <= _tolerance(arr_scaled):
         raise ValueError("matrix is singular to working precision")
     arr_rhs = arr_b.reshape(arr_b.shape[0], -1)[arr_perm]
@@ -643,6 +681,8 @@ def matrix_rank(arr_matrix: ArrayLike, *, float_tolerance: float | None = None) 
     ------
     ValueError
         If the input is not 2-D or not finite, or the tolerance is negative or NaN.
+    OverflowError
+        If pivot growth exceeds the float64 range even after scaling.
 
     Notes
     -----
@@ -659,20 +699,16 @@ def matrix_rank(arr_matrix: ArrayLike, *, float_tolerance: float | None = None) 
        Baltimore: Johns Hopkins University Press, 2013. ISBN 978-1-4214-0794-4.
     """
     arr_a = _matrix(arr_matrix)
-    int_scale = _safe_exponent(arr_a, int_growth=min(arr_a.shape))
-    arr_work = np.ldexp(arr_a, -int_scale)
-    with np.errstate(over="ignore"):
-        float_tol = (
-            _tolerance(arr_work)
-            if float_tolerance is None
-            else float(np.ldexp(_non_negative(float_tolerance), -int_scale))
+    with np.errstate(over="ignore", invalid="ignore"):
+        arr_work, int_rank = _echelon(
+            arr_a, int_scale=_upscale_exponent(arr_a), float_tolerance=float_tolerance
         )
-    int_row = 0
-    for int_col in range(arr_work.shape[1]):
-        int_pivot = _pivot_row(arr_work, int_row=int_row, int_col=int_col, float_tol=float_tol)
-        _eliminate(arr_work, int_row=int_row, int_col=int_col, int_pivot=int_pivot)
-        int_row += int_pivot is not None
-    return int_row
+        if not np.all(np.isfinite(arr_work)):
+            arr_work, int_rank = _echelon(
+                arr_a, int_scale=_binary_exponent(arr_a), float_tolerance=float_tolerance
+            )
+    _require_in_range(arr_work, str_name="elimination")
+    return int_rank
 
 
 @type_checker
