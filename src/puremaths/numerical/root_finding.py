@@ -506,7 +506,7 @@ def brent(
 
     Notes
     -----
-    The algorithm follows Brent's zero finder [1]_.
+    A textbook variant of Brent's zero finder [1]_, without its minimum step.
 
     References
     ----------
@@ -594,7 +594,7 @@ def _checked_jacobian(
     jac: Callable[[NDArray[np.float64]], ArrayLike], *, x: NDArray[np.float64]
 ) -> NDArray[np.float64]:
     """Evaluate an analytic Jacobian and check it is ``n x n``."""
-    arr_jac = as_float_array(jac(x))
+    arr_jac = as_float_array(jac(x.copy()))
     _require_shape(arr_jac, shape=(x.size, x.size), name="jac(x)")
     return arr_jac
 
@@ -697,7 +697,7 @@ def newton_system(
     _check_options(tol=tol, max_iter=max_iter)
 
     def vector_func(x: NDArray[np.float64]) -> NDArray[np.float64]:
-        arr_f = as_float_array(func(x)).copy()
+        arr_f = as_float_array(func(x.copy())).copy()
         _require_shape(arr_f, shape=x.shape, name="func(x)")
         return arr_f
 

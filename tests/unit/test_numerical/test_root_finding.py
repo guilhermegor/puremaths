@@ -471,3 +471,27 @@ def test_newton_system_root_does_not_alias_the_start() -> None:
     """A start that is already the root is returned as a copy."""
     arr_x0 = np.array([1.0, 2.0])
     assert newton_system(lambda v: v - np.array([1.0, 2.0]), x0=arr_x0).root is not arr_x0
+
+
+def _doubled_in_place(v: np.ndarray) -> np.ndarray:
+    """``2v - 4``, computed by overwriting the argument."""
+    v *= 2.0
+    return v - 4.0
+
+
+def test_newton_system_survives_function_changing_its_argument() -> None:
+    """The solver's iterate is not the callback's to change; the root is 2."""
+    result = newton_system(_doubled_in_place, x0=[0.0], jac=lambda v: [[2.0]])
+    np.testing.assert_allclose(result.root, [2.0])
+
+
+def _jacobian_zeroing_its_argument(v: np.ndarray) -> list[list[float]]:
+    """Return the Jacobian of ``v - 2`` after overwriting the argument."""
+    v[:] = 0.0
+    return [[1.0]]
+
+
+def test_newton_system_survives_jacobian_changing_its_argument() -> None:
+    """A Jacobian that overwrites its argument does not move the iterate."""
+    result = newton_system(lambda v: v - 2.0, x0=[5.0], jac=_jacobian_zeroing_its_argument)
+    np.testing.assert_allclose(result.root, [2.0])
