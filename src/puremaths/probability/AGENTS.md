@@ -2,12 +2,10 @@
 
 Rules for this section only. Layers, errors, the numerical contract and sharing are in the
 [architecture page](../../../docs/architecture.md); parameter names are in
-[Naming parameters](../../../docs/contributing.md#naming-parameters). Items marked **proposed**
-await the owner (#75).
+[Naming parameters](../../../docs/contributing.md#naming-parameters).
 
 - One class per law, subclassing `DiscreteDistribution`, `FiniteDiscreteDistribution` or
-  `ContinuousDistribution`. These base classes, and the `support()`/`points()` split below, arrive
-  with PR #55.
+  `ContinuousDistribution`.
 - Method names follow SciPy (`pdf`, `pmf`, `cdf`, `ppf`, `sf`, `isf`, `rvs`); SciPy is the test
   oracle.
 - `support()` returns the two bounds. A finite discrete law lists its mass points in `points()`.

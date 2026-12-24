@@ -4,8 +4,8 @@ How `puremaths` is put together: the layers, the pattern of each part, errors, n
 how to add a module. Parameter names have their own page:
 [Naming parameters](contributing.md#naming-parameters).
 
-Two marks appear below. **Proposed** is not yet accepted by the owner. **Not yet in the code** is a
-rule that current or in-review code does not follow. Anything unmarked is decided.
+The owner accepted every rule here ([#75](https://github.com/guilhermegor/puremaths/issues/75)).
+**Not yet in the code** marks a rule that current or in-review code does not follow.
 
 ## Layers
 
@@ -23,12 +23,10 @@ below it. `_internal` is support code that every row may import.
 | 7 | `statistics.estimation` | parameter estimation |
 | 8 | `statistics.inference` | hypothesis tests |
 
-**Proposed:** rows 4 to 8. Today's graph is `linear_algebra` → `special`, `numerical` →
-`probability` → `statistics`, with `metrics` and `regression` still to be placed. With `statistics`
-as one layer below `regression`, the regression diagnostics
+`statistics` takes three rows. If it were one layer below `regression`, the regression diagnostics
 ([#38](https://github.com/guilhermegor/puremaths/issues/38)) and the stationarity tests
 ([#39](https://github.com/guilhermegor/puremaths/issues/39)) could not import the least-squares fit
-they are built on. Splitting `statistics` across two rows fixes that without moving a module.
+they are built on. Splitting it fixes that without moving a module.
 
 **Not yet in the code:** no check enforces the layers
 ([#52](https://github.com/guilhermegor/puremaths/issues/52)).
@@ -54,9 +52,8 @@ functions in `special`.
 
 ## Common shape per family
 
-**Proposed.** Functions that answer the same kind of question share names, parameters and result
-type, so one can replace another (that goal is decided; the shapes below are not). A function is the
-strategy, so no class is needed. Classes stay where there is state: distributions, fitted models,
+Functions that answer the same kind of question share names, parameters and result type, so one
+can replace another. A function is the strategy, so no class is needed. Classes stay where there is state: distributions, fitted models,
 generators. The data comes first and everything else is keyword-only. Result types are frozen
 dataclasses with no behaviour, defined beside the functions that return them.
 
@@ -136,13 +133,11 @@ class Distribution:
 
 Method names follow SciPy (`pdf`, `pmf`, `cdf`, `ppf`, `sf`, `isf`, `rvs`, `logpdf`).
 `support()` returns the two bounds, and `FiniteDiscreteDistribution` holds `points()` and the
-summation defaults. **Not yet in the code:** that split is in review
-([#55](https://github.com/guilhermegor/puremaths/pull/55)).
+summation defaults.
 
 ## Errors
 
-The package raises one standard set of errors. **Proposed** set: the three package errors subclass
-built-ins. An `except` clause on that base keeps working; one on a different built-in does not.
+The package raises one standard set of errors. The three package errors subclass built-ins. An `except` clause on that base keeps working; one on a different built-in does not.
 
 | Situation | Error | Base |
 |-----------|-------|------|
@@ -152,18 +147,18 @@ built-ins. An `except` clause on that base keeps working; one on a different bui
 | result not representable, or not accurate enough | `PrecisionError` | `ArithmeticError` |
 | a function returning a bare value did not converge | `ConvergenceError` | `RuntimeError` |
 
-- **Proposed:** a quadrature that misses its tolerance raises `PrecisionError`, not
+- A quadrature that misses its tolerance raises `PrecisionError`, not
   `ConvergenceError`, so `except ArithmeticError` keeps working.
-- **Proposed:** a solver that returns a result object does not raise on non-convergence: it returns
+- A solver that returns a result object does not raise on non-convergence: it returns
   `converged=False`, as the root finders and least squares already do.
-- **Proposed:** users import them from `puremaths.errors`, a folder whose `__init__.py` re-exports the classes
+- Users import them from `puremaths.errors`, a folder whose `__init__.py` re-exports the classes
   from `_internal`. The package root cannot hold an `errors.py` module beside its subpackages.
 - **Not yet in the code:** none of the three exists. `special` raises `RuntimeError` for shapes it
   cannot resolve and `OverflowError` for overflow; quadrature and differences raise
   `ArithmeticError`.
 
-What the proposal changes for `special` (in review, not on `main` or published, so no user is
-affected):
+What this changes for `special`. Release 0.1.0 raises the errors on the left, so the change is
+breaking and needs a minor version bump:
 
 | Raised today | Where | Becomes | Callers catch |
 |--------------|-------|---------|---------------|
@@ -176,14 +171,15 @@ Check inputs with guard clauses and early returns, not nested `if`s.
 
 ## Numerical contract
 
-**Proposed.** Inside the stated domain, the documented error holds, or a solver that returns a
+Inside the stated domain, the documented error holds, or a solver that returns a
 result object reports `converged=False`. Outside it, the call raises. A silent wrong value is never
 acceptable.
 
 - Every module page states its domain and its error, under *From formula to code*.
 - Every module has one property test: for generated input, the function raises, reports
   `converged=False`, or agrees with the oracle within the documented error. The test requires a
-  minimum number of calls that returned a value, so a function that always raises fails it.
+  minimum number of converged results compared with the oracle, so a function that always raises, or
+  always reports `converged=False`, fails it.
 - NaN input raises `ValueError`. Each function states whether it accepts infinity (`cdf(inf)` is
   well defined).
 
@@ -193,7 +189,7 @@ through as NaN.
 
 ## Sharing
 
-No algorithm is written twice. **Proposed** homes:
+No algorithm is written twice. Shared code lives here:
 
 | Used by | Home |
 |---------|------|
@@ -201,7 +197,7 @@ No algorithm is written twice. **Proposed** homes:
 | several modules of one section | a private module (`_name.py`) in that section |
 | several sections | `puremaths._internal` |
 
-**Proposed:** a real algorithm, such as a triangular solve, is public in the lowest layer that owns it and is
+A real algorithm, such as a triangular solve, is public in the lowest layer that owns it and is
 imported from there.
 
 **Not yet in the code:** `numerical` has its own linear solve and back substitution beside those of
@@ -210,8 +206,7 @@ option check.
 
 ## Adding a module
 
-The family shape, the errors and the property test below are **proposed**. Until they are
-accepted, raise the built-in errors and follow the closest existing module.
+Until `puremaths.errors` exists, raise the built-in in the **Base** column of [Errors](#errors).
 
 1. Pick the lowest layer that owns the question. A folder holds subpackages or modules, never both.
 2. Write `src/puremaths/<part>/<module>.py`: names from

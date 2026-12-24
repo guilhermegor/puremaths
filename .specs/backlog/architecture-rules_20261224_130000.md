@@ -2,5 +2,5 @@
 
 - [x] `docs/architecture.md`, naming section, section `AGENTS.md` files, #64 rule
 - [x] `src/**/AGENTS.md` excluded from the wheel
-- [ ] Owner accepts or changes the proposed items (listed in the PR body)
+- [x] Owner accepted the nine choices listed in the PR body (2026-12-24)
 - [ ] File the follow-up code issues listed in the PR body

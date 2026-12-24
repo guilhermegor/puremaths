@@ -31,8 +31,7 @@ interpreter, and refuses to delete the `.venv` it is running from.
 ## Naming parameters
 
 Every public parameter carries a type prefix. `array_x` is the independent data and `array_y` the
-dependent data, vector or matrix. That rule is decided. The other names in this section are
-**proposed**. See also the [architecture page](architecture.md).
+dependent data, vector or matrix. See also the [architecture page](architecture.md).
 
 | Parameter | Name |
 |-----------|------|
@@ -72,7 +71,7 @@ from the open branches. A parameter missing from a row already has its target na
 
 | Module | Today → target |
 |--------|----------------|
-| `special.gamma_beta` (in review) | no change |
+| `special.gamma_beta` | no change |
 | `numerical.interpolation` (in review) | `arr_x` → `array_x`; `arr_y` → `array_y`; `arr_x_new` → `array_x_new` |
 | `numerical.root_finding` (in review) | `func` → `fn_function`; `deriv` → `fn_derivative`; `jac` → `fn_jacobian`; `low`, `high` → `float_low`, `float_high`; `x0`, `x1` → `float_x0`, `float_x1`; `newton_system`'s `x0` → `array_x0`; `tol` → `float_tolerance`; `max_iter` → `int_max_iterations` |
 | `numerical.least_squares` (in review) | `model` → `fn_model`; `xdata` → `array_x`; `ydata` → `array_y`; `p0` → `array_parameters0`; `jac` → `fn_jacobian`; `tol` → `float_tolerance`; `max_iter` → `int_max_iterations`; `damping` → `float_damping` |
@@ -81,7 +80,7 @@ from the open branches. A parameter missing from a row already has its target na
 | `linear_algebra.core` (in review) | `arr_left`, `arr_right` → `array_left`, `array_right`; `arr_input` → `array_matrix`; `arr_matrix` → `array_matrix`; `arr_coefficients` → `array_coefficients`; `arr_constants` → `array_constants` |
 | `statistics.descriptive`: `central_tendency`, `dispersion`, `moments`, `quantiles` | `array_input` → `array_sample`; `array_returns` stays |
 | `statistics.descriptive.covariance` | `covariance` and `correlation`: `array_x`, `array_y` → `array_sample_1`, `array_sample_2` |
-| `probability.interface` (in review) | `x` → `float_x`; `q` → `float_q`; `k` → `int_order`; `confidence` → `float_confidence` |
+| `probability.interface` | `x` → `float_x`; `q` → `float_q`; `k` → `int_order`; `confidence` → `float_confidence` |
 
 ---
 
