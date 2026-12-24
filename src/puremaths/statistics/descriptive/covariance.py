@@ -140,8 +140,9 @@ def covariance(array_x: ArrayLike, *, array_y: ArrayLike, int_ddof: int = 1) -> 
     ValueError
         If the series differ in length or fail the checks of :func:`covariance_matrix`.
     """
-    array_pair = _stack_pair(array_x, array_y=array_y)
-    return float(covariance_matrix(array_pair, int_ddof=int_ddof)[0, 1])
+    array_pair = _as_observations(_stack_pair(array_x, array_y=array_y))
+    array_scaled, array_exponents = _scaled_covariance(array_pair, int_ddof=int_ddof)
+    return float(np.ldexp(array_scaled[0, 1], array_exponents.sum(axis=0)))
 
 
 @type_checker
