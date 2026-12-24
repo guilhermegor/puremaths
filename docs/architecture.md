@@ -71,15 +71,18 @@ def one_sample_t_test(array_sample: ArrayLike, *, float_mean: float) -> Hypothes
 `dict_critical_values` (empty when a p-value exists). The caller compares the p-value with
 a significance level, which is never stored in the result.
 
-- **Critical values only.** Anderson–Darling and KPSS publish tables. Where no published formula
-  gives a p-value, `float_p_value` is `None` and `dict_critical_values` maps level to value, so a
-  comparison with `None` fails loudly. Do not clip a p-value to the edge of a table.
+- **Critical values only.** Where no published formula gives a p-value, `float_p_value` is `None`
+  and `dict_critical_values` maps level to value, so a comparison with `None` fails loudly. Do not
+  clip a p-value to the edge of a table. KPSS is such a case. Kolmogorov–Smirnov with fitted
+  parameters may be another: outside the published approximation (normal law, p below 0.1) only a
+  bounded table was found.
 - **Which roadmap tests have a p-value**
   ([#37](https://github.com/guilhermegor/puremaths/issues/37) to
   [#39](https://github.com/guilhermegor/puremaths/issues/39); checked against reference
-  implementations, not the original papers). Of these, only KPSS has no formula there: its
-  [four-point table is interpolated](https://github.com/statsmodels/statsmodels/blob/v0.14.4/statsmodels/tsa/stattools.py), bounded to 0.01–0.10. The others can
-  compute one, with limits:
+  implementations, not the original papers). KPSS has no formula there, nor does
+  Kolmogorov–Smirnov for a fitted exponential law. The KPSS
+  [four-point table is interpolated](https://github.com/statsmodels/statsmodels/blob/v0.14.4/statsmodels/tsa/stattools.py),
+  bounded to 0.01–0.10. The others can compute one, with limits:
   - Anderson–Darling: [approximation](https://github.com/statsmodels/statsmodels/blob/v0.14.4/statsmodels/stats/_adnorm.py) for a normal law with estimated
     parameters; other laws not checked.
   - Kolmogorov–Smirnov: [exact or asymptotic](https://github.com/scipy/scipy/blob/v1.16.0/scipy/stats/_stats_py.py) for a fully specified law. With
@@ -95,7 +98,8 @@ a significance level, which is never stored in the result.
 
   The location and association tests
   ([#35](https://github.com/guilhermegor/puremaths/issues/35),
-  [#36](https://github.com/guilhermegor/puremaths/issues/36)) were not checked.
+  [#36](https://github.com/guilhermegor/puremaths/issues/36)) were not checked, and neither were
+  ANOVA and the joint F test of #38.
 - **Not every diagnostic is a test.** VIF and Cook's distance (#38) return their own values.
 - **Where the type lives.** Several modules of `inference` return it, so it goes in a private module
   of that folder, re-exported by the folder's `__init__.py`.
@@ -148,6 +152,8 @@ built-ins. An `except` clause on that base keeps working; one on a different bui
 | result not representable, or not accurate enough | `PrecisionError` | `ArithmeticError` |
 | a function returning a bare value did not converge | `ConvergenceError` | `RuntimeError` |
 
+- **Proposed:** a quadrature that misses its tolerance raises `PrecisionError`, not
+  `ConvergenceError`, so `except ArithmeticError` keeps working.
 - **Proposed:** a solver that returns a result object does not raise on non-convergence: it returns
   `converged=False`, as the root finders and least squares already do.
 - **Proposed:** users import them from `puremaths.errors`, a folder whose `__init__.py` re-exports the classes
@@ -176,7 +182,8 @@ acceptable.
 
 - Every module page states its domain and its error, under *From formula to code*.
 - Every module has one property test: for generated input, the function raises, reports
-  `converged=False`, or agrees with the oracle within the documented error.
+  `converged=False`, or agrees with the oracle within the documented error. The test requires a
+  minimum number of calls that returned a value, so a function that always raises fails it.
 - NaN input raises `ValueError`. Each function states whether it accepts infinity (`cdf(inf)` is
   well defined).
 
