@@ -1,8 +1,9 @@
 # Numerical methods
 
-Approximating methods written by hand: interpolation, root finding, and later quadrature, differentiation and optimization. Other layers call them when a closed form does not exist.
+Approximating methods written by hand: interpolation, root finding, least squares, and later quadrature, differentiation and optimization. Other layers call them when a closed form does not exist.
 
 | Page | Contents |
 |---|---|
 | [Interpolation](interpolation.md) | Linear, Lagrange, Newton divided differences, natural cubic spline |
 | [Root finding](root_finding.md) | Bisection, Newton–Raphson, secant, Brent, multivariate Newton |
+| [Nonlinear least squares](least_squares.md) | Gauss–Newton and Levenberg–Marquardt curve fitting |
