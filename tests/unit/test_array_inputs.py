@@ -195,6 +195,30 @@ def test_public_function_unordered_input_raises_type_error(
         _call(func, dict_values=dict_values)
 
 
+@pytest.mark.parametrize(
+    "value", [np.array(LIST_VECTOR, dtype=np.complex128), list(map(np.complex128, LIST_VECTOR))]
+)
+@pytest.mark.parametrize(("func", "str_parameter"), LIST_PARAMETERS)
+def test_public_function_complex_input_raises_type_error(
+    *, func: Callable[..., object], str_parameter: str, value: object
+) -> None:
+    """A complex input is refused by every array parameter.
+
+    Parameters
+    ----------
+    func : Callable[..., object]
+        Function under test.
+    str_parameter : str
+        Parameter given the complex value.
+    value : object
+        Complex array or list.
+    """
+    dict_values = dict.fromkeys(_array_parameters(func), LIST_VECTOR)
+    dict_values[str_parameter] = value
+    with pytest.raises(TypeError, match="complex values are not accepted"):
+        _call(func, dict_values=dict_values)
+
+
 ARRAY_DATA = np.arange(1.0, 201.0)
 DICT_ARGUMENTS = {
     "func": math.exp,
