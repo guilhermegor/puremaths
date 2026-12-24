@@ -7,3 +7,7 @@ Probability distributions behind one SciPy-style interface (`pdf`, `pmf`, `cdf`,
 | [Distribution](interface/distribution.md) | The base class and the generic defaults every distribution inherits |
 | [Discrete distribution](interface/discrete_distribution.md) | The base class for distributions with a pmf |
 | [Continuous distribution](interface/continuous_distribution.md) | The base class for distributions with a pdf |
+| [Uniform](continuous/uniform.md) | Every point of an interval equally likely |
+| [Student t](continuous/student_t.md) | Heavy tails: a mean with unknown variance |
+| [Chi-squared](continuous/chi_squared.md) | Sum of squared standard normals |
+| [F](continuous/f_distribution.md) | Ratio of two chi-squared variables |
