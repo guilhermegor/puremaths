@@ -73,6 +73,20 @@ a significance level, which is never stored in the result.
 - **Critical values only.** Anderson–Darling and KPSS publish tables. Where no published formula
   gives a p-value, `float_p_value` is `None` and `dict_critical_values` maps level to value, so a
   comparison with `None` fails loudly. Do not clip a p-value to the edge of a table.
+- **Which roadmap tests lack a p-value** (**proposed** reading of
+  [#35](https://github.com/guilhermegor/puremaths/issues/35) to
+  [#39](https://github.com/guilhermegor/puremaths/issues/39)). Only KPSS has no p-value formula in
+  the sources checked: statsmodels
+  [interpolates](https://github.com/statsmodels/statsmodels/blob/v0.14.4/statsmodels/tsa/stattools.py)
+  its four-point table, so the value is bounded to 0.01–0.10. The others can compute one:
+  Anderson–Darling for normality with estimated parameters by the
+  [approximation in statsmodels](https://github.com/statsmodels/statsmodels/blob/v0.14.4/statsmodels/stats/_adnorm.py)
+  (other target distributions were not checked); Shapiro–Wilk by Royston's approximation, as in
+  [SciPy](https://github.com/scipy/scipy/blob/v1.16.0/scipy/stats/_morestats.py); augmented
+  Dickey–Fuller by MacKinnon's approximation (same statsmodels file as KPSS); Durbin–Watson by an
+  exact or a normal approximation, as in
+  [lmtest](https://github.com/cran/lmtest/blob/master/R/dwtest.R), which needs the design matrix.
+  The remaining tests in those issues refer their statistic to a known distribution.
 - **Not every diagnostic is a test.** VIF and Cook's distance (#38) return their own values.
 - **Where the type lives.** Several modules of `inference` return it, so it goes in a private module
   of that folder, re-exported by the folder's `__init__.py`.
@@ -115,9 +129,7 @@ summation defaults. **Not yet in the code:** that split is in review
 ## Errors
 
 The package raises one standard set of errors. **Proposed** set: the three package errors subclass
-built-ins. An `except` clause on that base keeps working; one on a different built-in does not, so
-`except OverflowError` or `except RuntimeError` around `special` would stop catching. Nothing is
-released yet, so the break is accepted.
+built-ins. An `except` clause on that base keeps working; one on a different built-in does not.
 
 | Situation | Error | Base |
 |-----------|-------|------|
@@ -129,11 +141,21 @@ released yet, so the break is accepted.
 
 - **Proposed:** a solver that returns a result object does not raise on non-convergence: it returns
   `converged=False`, as the root finders and least squares already do.
-- Users import them from `puremaths.errors`, a folder whose `__init__.py` re-exports the classes
+- **Proposed:** users import them from `puremaths.errors`, a folder whose `__init__.py` re-exports the classes
   from `_internal`. The package root cannot hold an `errors.py` module beside its subpackages.
 - **Not yet in the code:** none of the three exists. `special` raises `RuntimeError` for shapes it
   cannot resolve and `OverflowError` for overflow; quadrature and differences raise
   `ArithmeticError`.
+
+What the proposal changes for `special` (in review, not on `main` or published, so no user is
+affected):
+
+| Raised today | Where | Becomes | Callers catch |
+|--------------|-------|---------|---------------|
+| `OverflowError` | `gamma`, `beta`: result beyond `float64`; `log_gamma`: its logarithm beyond it | `PrecisionError` | `PrecisionError` or `ArithmeticError`; `except OverflowError` stops catching |
+| `RuntimeError` | `log_beta`, `beta`, incomplete gamma and beta: shape too large to resolve | `DomainError` | `DomainError` or `ValueError`; `except RuntimeError` stops catching |
+| `RuntimeError` | incomplete gamma and beta: iteration limit reached | `ConvergenceError` | `except RuntimeError` keeps working |
+| `ValueError` | pole, non-finite or out-of-range argument | `ValueError` | no change |
 
 Check inputs with guard clauses and early returns, not nested `if`s.
 
