@@ -12,6 +12,8 @@ class Geometric(DiscreteDistribution):
 
     def __init__(self, float_p: float = 0.5) -> None:
         """Store the success probability, a fair coin by default."""
+        if not 0.0 < float_p < 1.0:
+            raise ValueError(f"float_p must be in (0, 1), got {float_p}")
         self._float_p = float_p
 
     def pmf(self, x: float) -> float:

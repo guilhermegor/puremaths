@@ -28,6 +28,10 @@ class Exponential(ContinuousDistribution):
             raise ValueError(f"q must be in [0, 1], got {q}")
         return math.inf if q == 0.0 else -math.log(q)
 
+    def hazard(self, x: float) -> float:
+        """Return the constant rate: ``pdf / sf`` is ``0 / 0`` once both underflow."""
+        return math.nan if math.isnan(x) else float(x >= 0.0)
+
     def _ppf(self, q: float) -> float:
         """Return the quantile; the public ``ppf`` has already checked ``q``."""
         return math.inf if q == 1.0 else -math.log1p(-q)
@@ -49,6 +53,7 @@ cls_exponential = Exponential()
 
 assert math.isclose(cls_exponential.hazard(2.0), 1.0)
 assert math.isclose(cls_exponential.hazard(40.0), 1.0)
+assert cls_exponential.hazard(800.0) == 1.0
 assert math.isclose(cls_exponential.logpdf(2.0), -2.0)
 assert math.isclose(cls_exponential.median(), math.log(2.0))
 assert math.isclose(cls_exponential.cumhazard(3.0), 3.0)

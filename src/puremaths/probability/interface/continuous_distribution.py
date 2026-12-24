@@ -40,9 +40,9 @@ class ContinuousDistribution(Distribution):
 
         The book calls it the failure rate, :math:`Z(t_0) = f(t_0) / R(t_0)` [1]_. Where the
         survival function is zero (at and beyond the upper bound) the result is ``inf``
-        instead of a ``ZeroDivisionError``. A cdf written as ``1 - exp(-x)`` rounds
-        ``sf`` to zero far out in the tail; a subclass overrides ``sf`` with its closed form to
-        keep the rate finite there.
+        instead of a ``ZeroDivisionError``. That is also what a tail too small to represent gives:
+        overriding ``sf`` with its closed form only moves that point further out, so a subclass
+        with a closed-form hazard rate overrides ``hazard`` itself.
 
         References
         ----------
