@@ -46,7 +46,7 @@ def _as_finite_array(arr_input: ArrayLike, *, str_name: str) -> NDArray[np.float
         bool_ok=not np.iscomplexobj(arr_raw),
         str_message=f"{str_name} must be real, not complex",
     )
-    arr_f = as_float_array(arr_raw)
+    arr_f = as_float_array(arr_input if arr_raw.dtype == object else arr_raw)
     _require(bool_ok=bool(np.all(np.isfinite(arr_f))), str_message=f"{str_name} must be finite")
     return arr_f
 

@@ -208,6 +208,12 @@ DICT_ARGUMENTS = {
     "derivative": 1,
     "error_order": 2,
     "bool_fisher": True,
+    "arr_x": ARRAY_DATA,
+    "arr_y": ARRAY_DATA**2,
+    "arr_x_new": ARRAY_DATA,
+    "int_derivative": 1,
+    "float_slope_start": 1.0,
+    "float_slope_end": 1.0,
 }
 DICT_CASTS = {float: (np.float64, np.float32), int: (np.int64, np.int8), bool: (np.bool_,)}
 DICT_INTEGRAL = {"x": 2, "h": 1, "float_q": 1}
