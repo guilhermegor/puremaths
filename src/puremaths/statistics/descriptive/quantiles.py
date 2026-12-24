@@ -59,7 +59,7 @@ def _locate(int_size: int, *, float_q: float, int_type: int) -> tuple[int, float
     float_position = int_size * float_q + DICT_OFFSET[int_type](float_q)
     int_j = math.floor(float_position + FLOAT_FUZZ)
     float_g = float_position - int_j
-    float_g *= abs(float_g) >= FLOAT_FUZZ
+    float_g *= float_g >= FLOAT_FUZZ
     return int_j, DICT_WEIGHT[int_type](float_g, int_j)
 
 

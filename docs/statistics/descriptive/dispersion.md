@@ -15,6 +15,7 @@ with $\lambda=0.94$ for daily data.
 ## From formula to code
 
 - `variance` uses Welford's one-pass update: with running mean $m_k$, $m_k=m_{k-1}+\delta/k$ and $M_k=M_{k-1}+\delta\,(x_k-m_k)$ where $\delta=x_k-m_{k-1}$. It never forms $\sum x^2-n\bar{x}^2$, so it does not cancel catastrophically: data near $10^9$ with spread 10 keeps full precision. O(n) time, O(1) extra space.
+- Before the update the sample is divided by a power of two, which is exact, and shifted by its first value. The standard deviation is therefore finite even when the variance is too large for a float.
 - `ddof` outside `0 <= ddof < n` raises `ValueError`.
 - `ewma_variance` returns the whole conditional-variance series (same length as the input); take `[-1]` for the latest forecast. The seed $r_0^2$ is a convention; other seeds differ only in the first few steps because the weight decays as $\lambda^t$.
 

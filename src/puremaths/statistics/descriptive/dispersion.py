@@ -22,6 +22,22 @@ def _welford_sum_of_squares(array_sample: NDArray[np.float64]) -> float:
 
 
 @type_checker
+def _scaled_variance(array_input: ArrayLike, *, int_ddof: int) -> tuple[float, int]:
+    """Return ``(v, e)`` such that the variance of the sample is ``v * 4**e``.
+
+    The sample is divided by ``2**e``, which is exact, so no square overflows, and then
+    shifted by its first value, so a large offset does not round the spread away.
+    """
+    array_sample = as_sample(array_input)
+    if int_ddof < 0 or array_sample.size <= int_ddof:
+        raise ValueError("need 0 <= int_ddof < number of observations")
+    int_exponent = math.frexp(float(np.abs(array_sample).max(axis=0)))[1]
+    array_scaled = np.ldexp(array_sample, -int_exponent)
+    float_sum = _welford_sum_of_squares(array_scaled - array_scaled[0])
+    return float(float_sum / (array_sample.size - int_ddof)), int_exponent
+
+
+@type_checker
 def variance(array_input: ArrayLike, *, int_ddof: int = 1) -> float:
     """Return the variance with Welford's one-pass update, stable under a large offset.
 
@@ -51,10 +67,8 @@ def variance(array_input: ArrayLike, *, int_ddof: int = 1) -> float:
     .. [1] WELFORD, B. P. Note on a method for calculating corrected sums of
        squares and products. *Technometrics*, v. 4, n. 3, p. 419-420, 1962.
     """
-    array_sample = as_sample(array_input)
-    if int_ddof < 0 or array_sample.size <= int_ddof:
-        raise ValueError("need 0 <= int_ddof < number of observations")
-    return _welford_sum_of_squares(array_sample) / (array_sample.size - int_ddof)
+    float_scaled, int_exponent = _scaled_variance(array_input, int_ddof=int_ddof)
+    return float(np.ldexp(float_scaled, 2 * int_exponent))
 
 
 @type_checker
@@ -78,7 +92,8 @@ def standard_deviation(array_input: ArrayLike, *, int_ddof: int = 1) -> float:
     ValueError
         If the sample is invalid, ``int_ddof`` is negative, or ``n <= int_ddof``.
     """
-    return math.sqrt(variance(array_input, int_ddof=int_ddof))
+    float_scaled, int_exponent = _scaled_variance(array_input, int_ddof=int_ddof)
+    return float(np.ldexp(math.sqrt(float_scaled), int_exponent))
 
 
 @type_checker
@@ -123,11 +138,9 @@ def ewma_variance(array_returns: ArrayLike, *, float_decay: float = 0.94) -> NDA
     """
     array_sample = as_sample(array_returns)
     _check_decay(float_decay)
-    array_squares = array_sample**2
-    array_variance = np.empty_like(array_squares)
-    array_variance[0] = array_squares[0]
-    for int_t in range(1, array_squares.size):
-        array_variance[int_t] = (
-            float_decay * array_variance[int_t - 1] + (1.0 - float_decay) * array_squares[int_t]
-        )
+    array_weighted = (1.0 - float_decay) * array_sample * array_sample
+    array_variance = np.empty_like(array_sample)
+    array_variance[0] = array_sample[0] ** 2
+    for int_t in range(1, array_sample.size):
+        array_variance[int_t] = float_decay * array_variance[int_t - 1] + array_weighted[int_t]
     return array_variance

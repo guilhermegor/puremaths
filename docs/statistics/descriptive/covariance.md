@@ -11,7 +11,8 @@ For a data matrix $X$ with observations in rows, the covariance matrix is $\Sigm
 ## From formula to code
 
 - Orientation is observations in rows, variables in columns (the pandas convention), the transpose of `numpy.cov`'s default.
-- One centred matrix product gives the whole matrix: O(n p^2) time, O(n p) space.
+- Each column is divided by a power of two, which is exact, and shifted by its first value before the mean is taken, so huge values do not overflow and a large offset does not round the spread away.
+- The matrix is built one column at a time from elementwise products and sums: O(n p^2) time, O(n p + p^2) space.
 - The correlation clips to $[-1,1]$ against rounding and sets the diagonal to exactly 1. A constant column raises `ValueError`.
 - `covariance` and `correlation` of two series are the off-diagonal entry of the 2-column matrix; their second argument is keyword-only (`array_y=`), and unequal lengths raise `ValueError`.
 

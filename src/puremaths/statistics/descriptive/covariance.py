@@ -39,6 +39,28 @@ def _stack_pair(array_x: ArrayLike, *, array_y: ArrayLike) -> NDArray[np.float64
 
 
 @type_checker
+def _scaled_covariance(
+    array_observations: NDArray[np.float64], *, int_ddof: int
+) -> tuple[NDArray[np.float64], NDArray[np.int32]]:
+    """Return ``(c, e)`` with the covariance of columns ``j, k`` as ``c[j, k] * 2**(e_j+e_k)``.
+
+    Each column is divided by ``2**e_j``, which is exact, so no product overflows, and then
+    shifted by its first value before the mean, so a large offset does not round the spread away.
+    """
+    int_n = array_observations.shape[0]
+    if int_ddof < 0 or int_n <= int_ddof:
+        raise ValueError("need 0 <= int_ddof < number of observations")
+    array_exponents = np.frexp(np.abs(array_observations).max(axis=0))[1]
+    array_shifted = np.ldexp(array_observations, -array_exponents)
+    array_shifted -= array_shifted[0]
+    array_centred = array_shifted - array_shifted.sum(axis=0) / int_n
+    array_products = np.array(
+        [(array_centred * array_column[:, None]).sum(axis=0) for array_column in array_centred.T]
+    )
+    return array_products / (int_n - int_ddof), array_exponents
+
+
+@type_checker
 def covariance_matrix(array_data: ArrayLike, *, int_ddof: int = 1) -> NDArray[np.float64]:
     """Return the covariance matrix of the columns of ``array_data``.
 
@@ -60,12 +82,10 @@ def covariance_matrix(array_data: ArrayLike, *, int_ddof: int = 1) -> NDArray[np
     ValueError
         If the data is not a finite 2-D array of at least two rows, or ``n <= int_ddof``.
     """
-    array_observations = _as_observations(array_data)
-    int_n = array_observations.shape[0]
-    if int_ddof < 0 or int_n <= int_ddof:
-        raise ValueError("need 0 <= int_ddof < number of observations")
-    array_centred = array_observations - array_observations.sum(axis=0) / int_n
-    return array_centred.T @ array_centred / (int_n - int_ddof)
+    array_scaled, array_exponents = _scaled_covariance(
+        _as_observations(array_data), int_ddof=int_ddof
+    )
+    return np.ldexp(array_scaled, array_exponents[:, None] + array_exponents)
 
 
 @type_checker
@@ -90,8 +110,7 @@ def correlation_matrix(array_data: ArrayLike) -> NDArray[np.float64]:
     array_observations = _as_observations(array_data)
     if (array_observations == array_observations[0]).all(axis=0).any():
         raise ValueError("correlation is undefined for a constant column")
-    array_exponents = np.frexp(np.abs(array_observations).max(axis=0))[1]
-    array_cov = covariance_matrix(np.ldexp(array_observations, -array_exponents))
+    array_cov = _scaled_covariance(array_observations, int_ddof=1)[0]
     array_std = np.sqrt(np.diag(array_cov))
     array_corr = np.clip(array_cov / np.outer(array_std, array_std), -1.0, 1.0)
     np.fill_diagonal(array_corr, 1.0)

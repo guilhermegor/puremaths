@@ -18,7 +18,7 @@ $$B=\frac{Q_3+Q_1-2Q_2}{Q_3-Q_1}\in[-1,1].$$
 
 ## From formula to code
 
-- Central moments are computed in two passes with exactly summed terms (`math.fsum`), O(n) time.
+- Central moments are computed in two passes with exactly summed terms (`math.fsum`), O(n) time. The sample is first divided by a power of two and shifted by its first value, which changes neither statistic and keeps nearly equal observations symmetric.
 - `str_estimator` selects `"g"` (default), `"G"` (needs $n\ge3$ for skewness, $n\ge4$ for kurtosis) or `"b"`; the factors live in dictionaries, so the valid names are their keys. `bool_fisher=False` adds 3 to the kurtosis.
 - A constant sample has $m_2=0$ and an undefined shape; it raises `ValueError` rather than returning NaN, as does too small a sample or an unknown estimator.
 - `bowley_skewness` takes the three quartiles from `quantile` (Hyndman-Fan type 7 by default, `int_type` to change it) and raises when $Q_3=Q_1$.
@@ -39,7 +39,8 @@ Checking returns for fat tails before trusting a normal model, spotting asymmetr
 |---|---|---|
 | Describing the sample itself | `"g"` (default) | Plain moment ratios, matches `scipy.stats` with `bias=True` |
 | Estimating a population value from a small sample | `"G"` | Bias-corrected for normal data, matches `bias=False` |
-| Minimum mean squared error under normality | `"b"` | Joanes and Gill's alternative |
+| Minimum mean squared error under normality, skewness | `"b"` | Smallest error of the three |
+| Minimum mean squared error under normality, kurtosis | `"g"` | Smallest error of the three |
 | Comparing to a normal | Fisher (default) | A normal gives 0 |
 | Heavy outliers | `bowley_skewness` | Depends only on quartiles |
 

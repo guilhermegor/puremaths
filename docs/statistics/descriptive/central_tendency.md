@@ -15,7 +15,7 @@ For positive data $H\le G\le\bar{x}$, with equality only when all values are equ
 - The arithmetic mean sums with `math.fsum`, which is exactly rounded, so ten copies of `0.1` average to exactly `0.1`.
 - The geometric mean is $\exp\big(\tfrac1n\sum\ln x_i\big)$: the product itself overflows for long samples. Zero or negative values raise `ValueError`, and likewise for the harmonic mean.
 - The median uses three-way quickselect on a copy: pick the middle element as pivot, keep only the side holding the wanted rank. O(n) on average, O(n) extra space; a middle pivot keeps sorted and reversed inputs linear. Adversarial inputs can degrade it to O(n^2) time; the loop is iterative, so they never raise `RecursionError`.
-- The mode comes from `numpy.unique` counts, O(n log n); ties resolve to the smallest value.
+- The mode tallies the values in a dictionary, O(n) on average; ties resolve to the smallest value.
 - Every input goes through one check: non-empty, one-dimensional, finite.
 
 ## Usage

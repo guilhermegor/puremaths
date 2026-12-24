@@ -1,5 +1,6 @@
 """Measures of location: arithmetic, geometric and harmonic means, median and mode."""
 
+from collections import Counter
 import math
 
 import numpy as np
@@ -37,14 +38,15 @@ def arithmetic_mean(array_input: ArrayLike) -> float:
 
     Notes
     -----
-    When the exact sum overflows, each term is divided by ``n`` first: the mean of finite
-    values is always finite, at the cost of one rounding per term.
+    When the exact sum overflows, the terms are divided by the largest magnitude, averaged and
+    scaled back: the mean of finite values is always finite, at the cost of one rounding per term.
     """
     array_sample = as_sample(array_input)
     try:
         return math.fsum(array_sample) / array_sample.size
     except OverflowError:
-        return math.fsum(array_sample / array_sample.size)
+        float_scale = float(np.abs(array_sample).max(axis=0))
+        return float_scale * (math.fsum(array_sample / float_scale) / array_sample.size)
 
 
 @type_checker
@@ -129,7 +131,9 @@ def median(array_input: ArrayLike) -> float:
     return (
         float_upper
         if array_sample.size % 2
-        else (select_kth(array_sample, int_k=array_sample.size // 2 - 1) + float_upper) / 2.0
+        else arithmetic_mean(
+            [select_kth(array_sample, int_k=array_sample.size // 2 - 1), float_upper]
+        )
     )
 
 
@@ -152,5 +156,8 @@ def mode(array_input: ArrayLike) -> float:
     ValueError
         If the sample is empty, not one-dimensional or not finite.
     """
-    array_values, array_counts = np.unique(as_sample(array_input), return_counts=True)
-    return float(array_values[np.argmax(array_counts)])
+    dict_counts = Counter(as_sample(array_input).tolist())
+    int_highest = max(dict_counts.values())
+    return min(
+        float_value for float_value, int_count in dict_counts.items() if int_count == int_highest
+    )

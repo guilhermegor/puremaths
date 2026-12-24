@@ -55,19 +55,19 @@ def _require_min_size(array_sample: NDArray[np.float64], *, int_min_size: int) -
 def _scale_varying_sample(
     array_input: ArrayLike, *, dict_min_size: dict[str, int], str_estimator: str
 ) -> NDArray[np.float64]:
-    """Return the checked sample divided by the power of two just above its largest value.
+    """Return the checked sample, divided by a power of two and shifted by its first value.
 
-    Skewness and kurtosis are scale-invariant, and a power of two divides exactly, so the
-    division changes neither, down to the last bit. It keeps ``m2`` of ``[1e-200, 2e-200]``
-    from underflowing to zero and the fourth powers of ``1e200`` from overflowing. After it,
-    the largest magnitude lies in ``[0.5, 1)`` and another value differs from it by at least
-    one ulp of 0.5, so ``m2 > 0`` for every sample that is not constant.
+    Skewness and kurtosis ignore scale and offset. A power of two divides exactly; it keeps
+    ``m2`` of ``[1e-200, 2e-200]`` from underflowing to zero and the fourth powers of ``1e200``
+    from overflowing. The shift keeps the mean of nearly equal observations from rounding onto
+    one of them.
     """
     _check_estimator(str_estimator, dict_min_size=dict_min_size)
     array_sample = as_sample(array_input)
     _require_min_size(array_sample, int_min_size=dict_min_size[str_estimator])
     _require_varying(array_sample)
-    return np.ldexp(array_sample, -np.frexp(np.abs(array_sample).max())[1])
+    array_scaled = np.ldexp(array_sample, -np.frexp(np.abs(array_sample).max())[1])
+    return array_scaled - array_scaled[0]
 
 
 @type_checker
@@ -198,4 +198,8 @@ def bowley_skewness(array_input: ArrayLike, *, int_type: int = 7) -> float:
     float_q3 = quantile(array_input, float_q=0.75, int_type=int_type)
     if float_q3 == float_q1:
         raise ValueError("the quartiles coincide, so Bowley skewness is undefined")
+    int_exponent = math.frexp(max(abs(float_q1), abs(float_q3)))[1]
+    float_q1, float_q2, float_q3 = (
+        math.ldexp(float_value, -int_exponent) for float_value in (float_q1, float_q2, float_q3)
+    )
     return (float_q3 + float_q1 - 2.0 * float_q2) / (float_q3 - float_q1)

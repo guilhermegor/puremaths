@@ -33,7 +33,7 @@ Quartiles and interquartile range, value-at-risk as an empirical quantile of ret
 |---|---|---|
 | General purpose | type 7 | Linear interpolation, the common default |
 | Match Minitab or SPSS | type 6 | $p(n+1)$ position |
-| Value must be an observed value | types 1-3 | No interpolation |
+| Value must be an observed value | type 1 or 3 | Type 2 averages two observations on a CDF step |
 | Approximately median-unbiased | type 8 | Recommended by Hyndman and Fan |
 
 ## API reference
