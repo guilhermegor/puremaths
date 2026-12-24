@@ -11,6 +11,8 @@ Branch `feat/17-linear-algebra-core`.
 
 ## Open
 
+- [ ] `solve` can raise a false `OverflowError` when `b` is tiny and `A` is ill-conditioned: `b`
+      is scaled up to 1 before substitution, and the retry uses the same scale.
 - [ ] Owner decision: equilibrate in `solve`, or give it a tolerance argument, so badly scaled
       solvable systems are not rejected as singular.
 - [ ] Ban `numpy.dot`/`numpy.matmul` repo-wide once no other subpackage needs them.

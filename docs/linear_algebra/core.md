@@ -31,12 +31,17 @@ $\theta = 2\,\operatorname{atan2}(\|\hat a - \hat b\|, \|\hat a + \hat b\|)$, wi
   pivot is at most $\max(n)\cdot\varepsilon\cdot\max|a|$ is reported as singular by `solve` and
   `inverse`; `matrix_rank` uses the same default tolerance, overridable.
 - **Limits of the singularity test.** It is relative to the largest entry, so a solvable but
-  badly scaled system such as `diag(1e20, 1)` is rejected: divide each equation (row of $A$ and
-  of $b$) by its largest magnitude first. Pivots can also miss near rank deficiency (a 60x60
+  badly scaled system such as `diag(1e20, 1)` is rejected. Rescale rows and columns first:
+  divide each equation (row of $A$ and of $b$) by its largest magnitude, then each column of $A$
+  by its largest magnitude, and divide each computed unknown by its column's factor. Rows alone
+  are not enough for `[[1e20, 1], [1e20, 2]]`. Pivots can also miss near rank deficiency (a 60x60
   unit upper triangular matrix with $-1$ above the diagonal has all pivots 1), so neither
   `solve` nor `matrix_rank` is a reliable test of near singularity.
 - **Multiplier underflow.** Entries some $10^{308}$ apart can underflow an elimination
   multiplier to zero: `determinant([[1e300, 1e300], [1e-300, 0]])` returns 0 instead of $-1$.
+- **Determinant.** It has no singularity guard, so do not test singularity with
+  `determinant(A) == 0`. A large matrix with entries near the float64 limit is scaled down, and
+  its small entries can lose precision or become zero.
 - **Guards.** Non-square input, shape mismatches, zero vectors in `angle_between` and a
   Minkowski order below 1 raise `ValueError`, as do NaN, infinite or empty vector inputs.
 - **Range.** `solve`, `determinant` and `matrix_rank` scale by a power of two where needed, so

@@ -507,7 +507,11 @@ def determinant(arr_matrix: ArrayLike) -> float:
 
     An elimination multiplier below the float64 range underflows to zero, so entries some
     ``1e308`` apart can give a wrong result: ``[[1e300, 1e300], [1e-300, 0]]`` returns 0
-    instead of -1.
+    instead of -1. A large matrix with entries near the float64 limit is scaled down further,
+    so its small entries can lose precision or become zero.
+
+    There is no singularity guard: rounding can leave a singular matrix with a small non-zero
+    determinant, so do not test singularity with ``determinant(A) == 0``.
 
     References
     ----------
@@ -559,10 +563,12 @@ def solve(arr_coefficients: ArrayLike, *, arr_constants: ArrayLike) -> NDArray[n
     first scaled by powers of two, so the factors cannot overflow.
 
     The singularity test is relative to the largest entry of ``A``, so a solvable but badly
-    scaled system such as ``diag(1e20, 1)`` is rejected. Divide each equation (row of ``A``
-    and of ``b``) by its largest magnitude first. The test can also miss a nearly singular
-    matrix whose pivots are all large. An elimination multiplier below the float64 range
-    underflows to zero, which loses that row operation.
+    scaled system such as ``diag(1e20, 1)`` is rejected. Rescale rows and columns first:
+    divide each equation (row of ``A`` and of ``b``) by its largest magnitude, then each
+    column of ``A`` by its largest magnitude, and divide each computed unknown by its column's
+    factor. Rows alone are not enough for ``[[1e20, 1], [1e20, 2]]``. The test can also miss a
+    nearly singular matrix whose pivots are all large. An elimination multiplier below the
+    float64 range underflows to zero, which loses that row operation.
 
     References
     ----------
