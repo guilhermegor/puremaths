@@ -9,6 +9,7 @@ import math
 from puremaths._internal.utils.probability_checks import (
     check_finite_support,
     check_nonempty_support,
+    check_probability,
 )
 from puremaths.probability.interface.discrete_distribution import DiscreteDistribution
 
@@ -123,7 +124,7 @@ class FiniteDiscreteDistribution(DiscreteDistribution):
         """Return the cumulative sum of the mass at every point ``<= x``.
 
         ``F(a) = sum(P(x_i) for x_i <= a)``, eq. 2.5 of [1]_. It reads the same sorted
-        running sum as ``ppf``, so ``ppf(cdf(x))`` returns a point ``x`` itself.
+        running sum as ``ppf``, so ``ppf(cdf(x))`` returns ``x`` if its mass changes the cdf.
 
         Raises
         ------
@@ -143,12 +144,40 @@ class FiniteDiscreteDistribution(DiscreteDistribution):
         int_below = bisect_right(list_point, x)
         return 0.0 if int_below == 0 else self._cumulative(list_point)[int_below - 1]
 
+    def isf(self, q: float) -> float:
+        """Return the smallest point whose ``sf`` is at most ``q``.
+
+        ``ppf(1 - q)`` would skip a whole point when ``1 - q`` rounds up past a step, so this
+        compares ``1 - cdf``, the value ``sf`` returns. A subclass that overrides ``sf`` or
+        ``cdf`` overrides this with it.
+
+        Parameters
+        ----------
+        q : float
+            A probability in ``[0, 1]``.
+
+        Raises
+        ------
+        ValueError
+            If ``q`` is outside ``[0, 1]``, or there are no points, or one is not finite.
+        """
+        check_probability(q, str_name="q")
+        list_point = self._sorted_points(str_method="isf")
+        return next(
+            (
+                x
+                for x, c in zip(list_point, self._cumulative(list_point), strict=True)
+                if 1.0 - c <= q
+            ),
+            list_point[-1],
+        )
+
     def _ppf(self, q: float) -> float:
         """Return the smallest point whose ``cdf`` is at least ``q``.
 
         ``ppf(0)`` is the first point. SciPy returns ``lower - 1`` for its integer
         laws, a sentinel with no meaning on any set of points, so the two differ at ``q = 0``.
-        The running sum can end a hair under 1, so ``q = 1`` falls through to the last point.
+        Masses that do not reach 1 let ``q`` fall through to the last point.
 
         Parameters
         ----------
@@ -202,7 +231,11 @@ class FiniteDiscreteDistribution(DiscreteDistribution):
         """Return the running sum of the mass over the sorted ``list_point``.
 
         ``cdf`` and ``ppf`` both read this list, so they can never disagree by an ulp. Each
-        prefix is summed exactly and capped at 1, so ``sf`` is never negative.
+        prefix is summed exactly and capped at 1, so ``sf`` is never negative. When the total
+        is 1 up to rounding, every prefix that already holds all of it is exactly 1.
         """
-        iter_exact = accumulate(map(Fraction, map(self.pmf, list_point)))
-        return [min(float(c), 1.0) for c in iter_exact]
+        list_exact = list(accumulate(map(Fraction, map(self.pmf, list_point))))
+        bool_unit = math.isclose(float(list_exact[-1]), 1.0, rel_tol=1e-12)
+        return [
+            1.0 if bool_unit and c == list_exact[-1] else min(float(c), 1.0) for c in list_exact
+        ]

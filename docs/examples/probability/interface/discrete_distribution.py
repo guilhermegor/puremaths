@@ -12,11 +12,11 @@ class Geometric(DiscreteDistribution):
 
     def pmf(self, x: float) -> float:
         """Return ``P(X = x)``."""
-        return 0.5**x if x >= 1.0 and x == math.floor(x) else 0.0
+        return 0.5**x if x >= 1.0 and x % 1.0 == 0.0 else 0.0
 
     def cdf(self, x: float) -> float:
         """Return ``P(X <= x)``."""
-        return 1.0 - 0.5 ** math.floor(x) if x >= 1.0 else 0.0
+        return 1.0 - 0.5 ** math.floor(x) if 1.0 <= x < math.inf else float(x >= 1.0)
 
     def _ppf(self, q: float) -> float:
         """Return the quantile; the public ``ppf`` has already checked ``q``."""
@@ -39,6 +39,8 @@ cls_geometric = Geometric()
 
 assert cls_geometric.support() == (1.0, math.inf)
 assert cls_geometric.cdf(2.0) == 0.75
+assert cls_geometric.cdf(math.inf) == 1.0
+assert cls_geometric.pmf(math.inf) == 0.0
 assert cls_geometric.median() == 1.0
 assert cls_geometric.interval(0.5) == (1.0, 2.0)
 assert math.isclose(cls_geometric.logpmf(2.0), math.log(0.25))

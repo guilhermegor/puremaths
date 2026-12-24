@@ -55,11 +55,11 @@ class ToyGeometric(DiscreteDistribution):
 
     def pmf(self, x: float) -> float:
         """Return ``0.5**x`` at the positive integers."""
-        return 0.5**x if x >= 1.0 and x == math.floor(x) else 0.0
+        return 0.5**x if x >= 1.0 and x % 1.0 == 0.0 else 0.0
 
     def cdf(self, x: float) -> float:
         """Return ``1 - 0.5**floor(x)``."""
-        return 1.0 - 0.5 ** math.floor(x) if x >= 1.0 else 0.0
+        return 1.0 - 0.5 ** math.floor(x) if 1.0 <= x < math.inf else float(x >= 1.0)
 
     def _ppf(self, q: float) -> float:
         """Return ``ceil(log(1 - q) / log(0.5))``, at least 1."""
@@ -121,11 +121,11 @@ def toy_geometric() -> ToyGeometric:
 @pytest.fixture
 def class_geometric_without_var() -> type[DiscreteDistribution]:
     """Return an infinite law that leaves ``var`` unwritten."""
-    set_name = ("pmf", "cdf", "_ppf", "mean", "support")
+    tuple_name = ("pmf", "cdf", "_ppf", "mean", "support")
     return type(
         "NoVar",
         (DiscreteDistribution,),
-        {str_name: vars(ToyGeometric)[str_name] for str_name in set_name},
+        {str_name: vars(ToyGeometric)[str_name] for str_name in tuple_name},
     )
 
 
@@ -194,6 +194,18 @@ def tiny_spread_discrete() -> PointMass:
 def rare_event_discrete() -> PointMass:
     """Return a two-point law with one mass of 1e-200."""
     return PointMass({0.0: 1.0, 1.0: 1e-200})
+
+
+@pytest.fixture
+def two_point_discrete() -> PointMass:
+    """Return masses 0.3 and 0.7, where ``1 - 0.7`` rounds above 0.3."""
+    return PointMass({1.0: 0.3, 2.0: 0.7})
+
+
+@pytest.fixture
+def short_sum_discrete() -> PointMass:
+    """Return 49 masses of 1/49, whose exact float sum rounds below 1, and a zero mass."""
+    return PointMass({**{float(i): 1 / 49 for i in range(49)}, 49.0: 0.0})
 
 
 @pytest.fixture

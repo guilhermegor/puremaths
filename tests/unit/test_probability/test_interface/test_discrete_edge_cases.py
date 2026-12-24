@@ -160,3 +160,22 @@ def test_entropy_of_a_negative_mass_raises(
     """A negative probability is a bug upstream, as in ``logpmf``."""
     with pytest.raises(ValueError, match="domain|positive"):
         negative_mass_discrete.entropy()
+
+
+def test_isf_inverts_sf_at_a_step(two_point_discrete: FiniteDiscreteDistribution) -> None:
+    """``sf(1)`` is 0.7, so ``isf(0.7)`` is 1 and not the next point."""
+    assert two_point_discrete.isf(two_point_discrete.sf(1.0)) == 1.0
+
+
+def test_cdf_at_the_last_point_reaches_one(
+    short_sum_discrete: FiniteDiscreteDistribution,
+) -> None:
+    """A normalised law leaves no survival mass at its last point."""
+    assert short_sum_discrete.cdf(48.0) == 1.0
+
+
+def test_ppf_of_one_skips_a_trailing_zero_mass(
+    short_sum_discrete: FiniteDiscreteDistribution,
+) -> None:
+    """The quantile of 1 is the last point that carries mass."""
+    assert short_sum_discrete.ppf(1.0) == 48.0
