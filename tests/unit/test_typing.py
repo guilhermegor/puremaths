@@ -106,6 +106,12 @@ def test_int_is_accepted_for_float() -> None:
     assert _scale(1) == 1
 
 
+def test_str_is_rejected_for_float() -> None:
+    """A plain-class check still refuses a string where ``float`` is annotated."""
+    with pytest.raises(TypeError, match="violates type hint float"):
+        _scale("1.0")  # type: ignore[arg-type]
+
+
 def test_bool_is_rejected_for_int() -> None:
     """A bool is not accepted where ``int`` is annotated."""
     with pytest.raises(TypeError):

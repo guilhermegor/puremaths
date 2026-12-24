@@ -6,7 +6,9 @@ each member of a union (``date | datetime``, ``str | None``) and the origin clas
 generic alias (``list[int]`` checks ``list``). ``Literal`` values, container elements,
 string-forward annotations and classes ``isinstance`` rejects (a ``TypedDict``, a Protocol
 not marked ``runtime_checkable``) are left to mypy. Such a class, like ``Any``, becomes
-``object``, so a union holding one accepts any value. Annotations resolve on the first call,
+``object``, so a union holding one accepts any value. So does every class of
+``numpy._typing``: those protocols serve static typing, and at runtime ``_NestedSequence``
+refuses a tuple. Annotations resolve on the first call,
 so a class defined later in the module works and a name imported only under
 ``TYPE_CHECKING`` skips that one parameter's check instead of failing the import.
 """
@@ -150,6 +152,10 @@ def _class_name(cls_expected: type) -> str:
 def _plain_class(hint: object) -> type:
     """Return the annotation when it is a plain class, else ``object`` (always satisfied).
 
+    The private typing classes behind ``numpy.typing`` also become ``object``. Where
+    ``ArrayLike`` is a plain union (Python 3.11) they would reject a tuple; later versions
+    make it a type alias, which is not checked either.
+
     Parameters
     ----------
     hint : object
@@ -161,7 +167,10 @@ def _plain_class(hint: object) -> type:
         The class to check against.
     """
     cls_found = hint if isinstance(hint, type) and hint is not Any else get_origin(hint)
-    return _usable_class(cls_found) if isinstance(cls_found, type) else object
+    if not isinstance(cls_found, type):
+        return object
+    bool_numpy_typing = cls_found.__module__.startswith("numpy._typing")
+    return object if bool_numpy_typing else _usable_class(cls_found)
 
 
 def _expected_classes(hint: object) -> tuple[type, ...]:
