@@ -7,3 +7,5 @@ Approximating methods written by hand: interpolation, root finding, differentiat
 | [Interpolation](interpolation.md) | Linear, Lagrange, Newton divided differences, natural cubic spline |
 | [Root finding](root_finding.md) | Bisection, Newton–Raphson, secant, Brent, multivariate Newton |
 | [Differentiation](differentiation.md) | Forward, backward, central and second differences, Richardson extrapolation |
+| [Sequences](sequences.md) | Fibonacci numbers by fast doubling |
+| [Series](series.md) | Taylor polynomial coefficients by finite differences |

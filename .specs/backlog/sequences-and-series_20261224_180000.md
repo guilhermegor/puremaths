@@ -9,7 +9,8 @@ Branch `feat/31-sequences-and-series`.
 
 ## Open
 
-- [ ] Study pages, examples, index and nav (last commit), then the PR.
+- [x] Study pages, examples, index and nav.
+- [ ] Open the PR (held while macOS runners are scarce).
 
 ## Decisions
 
