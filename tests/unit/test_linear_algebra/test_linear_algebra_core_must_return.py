@@ -120,6 +120,15 @@ def test_gaussian_kernel_returns_the_value(*, fn_ours: object, fn_oracle: object
 
 
 def test_subnormal_kernel_entries_raise_instead_of_returning() -> None:
-    """Known limit: a subnormal entry gives a subnormal multiplier, which is refused."""
+    """Known limit: a subnormal entry gives a subnormal multiplier, which is refused.
+
+    The subnormal entries are set to an exact power of two: the last bit of ``np.exp`` differs
+    between math libraries and would change which refusal is raised.
+    """
+    arr_kernel = np.where(
+        (ARR_RAW_KERNEL > 0.0) & (ARR_RAW_KERNEL < FLOAT_SMALLEST_NORMAL),
+        2.0**-1040,
+        ARR_RAW_KERNEL,
+    )
     with pytest.raises(OverflowError, match="multiplier"):
-        solve(ARR_RAW_KERNEL, arr_constants=np.cos(ARR_POINTS))
+        solve(arr_kernel, arr_constants=np.cos(ARR_POINTS))
