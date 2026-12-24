@@ -120,7 +120,7 @@ def _drive(
     while int_count < max_iter and not converged(state):
         state = step(state)
         int_count += 1
-    return state, int_count, converged(state)
+    return state, int_count, bool(converged(state))
 
 
 class _Bracket(NamedTuple):
@@ -238,13 +238,19 @@ def _central_slope(func: Callable[[float], float]) -> Callable[[float], float]:
 
 
 @type_checker
+def _require_slope(slope: float, *, x: float) -> None:
+    """Raise on a zero or infinite slope: the first cannot step, the second fakes a zero step."""
+    if slope == 0 or math.isinf(slope):
+        raise ValueError(f"derivative or secant slope is {slope} at x={x}; cannot step")
+
+
+@type_checker
 def _newton_step(
     func: Callable[[float], float], *, slope: Callable[[float], float], point: _Point
 ) -> _Point:
     """Move to the zero of the tangent line at ``point``."""
     float_d = slope(point.x)
-    if float_d == 0:
-        raise ValueError(f"derivative is zero at x={point.x}; Newton cannot step")
+    _require_slope(float_d, x=point.x)
     float_x = point.x - point.fx / float_d
     return _Point(float_x, func(float_x), abs(float_x - point.x))
 
@@ -286,7 +292,7 @@ def newton_raphson(
     Raises
     ------
     ValueError
-        If the derivative is zero at an iterate, or the options are invalid.
+        If the derivative is zero or infinite at an iterate, or the options are invalid.
 
     Notes
     -----
@@ -306,7 +312,7 @@ def newton_raphson(
         state=_Point(float(x0), func(float(x0)), math.inf),
         max_iter=max_iter,
     )
-    return RootResult(point.x, int_iter, bool_ok)
+    return RootResult(float(point.x), int_iter, bool_ok)
 
 
 class _Chord(NamedTuple):
@@ -321,8 +327,7 @@ class _Chord(NamedTuple):
 def _secant_step(func: Callable[[float], float], *, chord: _Chord) -> _Chord:
     """Move to the zero of the line through the last two iterates."""
     float_run = chord.fx - chord.f_prev
-    if float_run == 0:
-        raise ValueError(f"secant slope is zero between x={chord.x_prev} and x={chord.x}")
+    _require_slope(float_run, x=chord.x)
     float_x = chord.x - chord.fx * (chord.x - chord.x_prev) / float_run
     return _Chord(chord.x, chord.fx, float_x, func(float_x), abs(float_x - chord.x))
 
@@ -372,7 +377,8 @@ def secant(
     Raises
     ------
     ValueError
-        If the starts are not distinct, a chord is flat, or the options are invalid.
+        If the starts are not distinct, a chord is flat or infinitely steep, or the
+        options are invalid.
 
     Notes
     -----
@@ -393,7 +399,7 @@ def secant(
         state=_secant_start(func, x0=float(x0), x1=float(x1)),
         max_iter=max_iter,
     )
-    return RootResult(chord.x, int_iter, bool_ok)
+    return RootResult(float(chord.x), int_iter, bool_ok)
 
 
 class _Brent(NamedTuple):
@@ -521,7 +527,7 @@ def brent(
         state=start,
         max_iter=max_iter,
     )
-    return RootResult(state.b, int_iter, bool_ok)
+    return RootResult(float(state.b), int_iter, bool_ok)
 
 
 class _Vector(NamedTuple):

@@ -370,3 +370,21 @@ def test_newton_system_badly_scaled_equation_is_not_singular() -> None:
         jac=lambda v: [[1e-17, 0.0], [0.0, 1.0]],
     )
     np.testing.assert_allclose(result.root, [1.0, 1.0])
+
+
+def test_secant_infinite_value_is_not_a_root() -> None:
+    """``f(1000)`` overflows to inf; the zero step it would give is not convergence."""
+    with np.errstate(over="ignore"), pytest.raises(ValueError, match="slope"):
+        secant(_exp_gap, x0=1000.0, x1=0.0)
+
+
+def test_newton_infinite_derivative_is_not_a_root() -> None:
+    """An infinite derivative gives a zero step at a point that is no root."""
+    with pytest.raises(ValueError, match="slope"):
+        newton_raphson(lambda x: x - 1, x0=3.0, deriv=lambda x: float("inf"))
+
+
+@pytest.mark.parametrize("solver", LIST_SOLVERS)
+def test_scalar_solvers_return_builtin_flag_for_numpy_function(solver: Callable) -> None:
+    """``converged`` is a ``bool`` even when the function returns ``np.float64``."""
+    assert solver(_exp_gap, low=0.0, high=1.0).converged is True
