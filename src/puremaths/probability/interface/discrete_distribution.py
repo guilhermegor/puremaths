@@ -119,7 +119,7 @@ class DiscreteDistribution(Distribution):
            System Technical Journal*, v. 27, n. 3, p. 379-423, 1948.
         """
         list_point = self._finite_points(str_method="entropy")
-        return -math.fsum(p * math.log(p) for p in map(self.pmf, list_point) if p > 0.0)
+        return -math.fsum(p * math.log(p) for p in map(self.pmf, list_point) if p != 0.0)
 
     def cdf(self, x: float) -> float:
         """Return the cumulative sum of the mass at every support point ``<= x``.
@@ -140,6 +140,8 @@ class DiscreteDistribution(Distribution):
            Chap. 2, Sec. 2.1.4, p. 41.
         """
         list_point = self._finite_points(str_method="cdf")
+        if math.isnan(x):
+            return math.nan
         int_below = bisect_right(list_point, x)
         return 0.0 if int_below == 0 else self._cumulative(list_point)[int_below - 1]
 
@@ -160,7 +162,7 @@ class DiscreteDistribution(Distribution):
         ValueError
             If the support is empty or not finite.
         """
-        list_point = self._finite_points(str_method="ppf")
+        list_point = self._finite_points(str_method="_ppf")
         return next(
             (x for x, c in zip(list_point, self._cumulative(list_point), strict=True) if c >= q),
             list_point[-1],

@@ -39,8 +39,8 @@ class ContinuousDistribution(Distribution):
         """Return the hazard rate ``pdf(x) / sf(x)``, the failure rate of reliability.
 
         The book calls it the failure rate, :math:`Z(t_0) = f(t_0) / R(t_0)` [1]_. Where the
-        survival function is zero (at and beyond the upper bound) the result is ``inf``, as in
-        SciPy, instead of a ``ZeroDivisionError``. A cdf written as ``1 - exp(-x)`` rounds
+        survival function is zero (at and beyond the upper bound) the result is ``inf``
+        instead of a ``ZeroDivisionError``. A cdf written as ``1 - exp(-x)`` rounds
         ``sf`` to zero far out in the tail; a subclass overrides ``sf`` with its closed form to
         keep the rate finite there.
 

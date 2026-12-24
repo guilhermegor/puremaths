@@ -149,6 +149,18 @@ def rare_event_discrete() -> PointMass:
 
 
 @pytest.fixture
+def nan_mass_discrete() -> PointMass:
+    """Return a law with a NaN mass."""
+    return PointMass({1.0: 1.0, 2.0: float("nan")})
+
+
+@pytest.fixture
+def negative_mass_discrete() -> PointMass:
+    """Return a law with a negative mass."""
+    return PointMass({1.0: 1.5, 2.0: -0.5})
+
+
+@pytest.fixture
 def zero_mass_discrete() -> PointMass:
     """Return a law with one certain point and one zero-mass point."""
     return PointMass({1.0: 1.0, 2.0: 0.0})

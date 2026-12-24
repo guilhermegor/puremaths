@@ -48,7 +48,7 @@ def test_support_is_the_pair_of_bounds(toy_uniform: ContinuousDistribution) -> N
 def test_hazard_where_the_survival_function_is_zero_is_infinite(
     toy_uniform: ContinuousDistribution, *, x: float
 ) -> None:
-    """At and beyond the upper bound the failure rate is ``inf``, as in SciPy."""
+    """At and beyond the upper bound the failure rate is ``inf``."""
     assert toy_uniform.hazard(x) == math.inf
 
 

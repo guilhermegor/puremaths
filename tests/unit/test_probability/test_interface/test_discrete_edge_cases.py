@@ -71,8 +71,8 @@ def test_summation_defaults_refuse_an_infinite_support(
 def test_median_refuses_an_infinite_support_naming_ppf(
     infinite_discrete: DiscreteDistribution,
 ) -> None:
-    """``median`` is ``ppf(0.5)``, so ``ppf`` is the method to override."""
-    with pytest.raises(ValueError, match="ppf"):
+    """``median`` is ``ppf(0.5)``, so ``_ppf`` is the method to override."""
+    with pytest.raises(ValueError, match="override _ppf"):
         infinite_discrete.median()
 
 
@@ -140,3 +140,21 @@ def test_raw_moment_skips_a_zero_mass_point(
 ) -> None:
     """``E[X**2]`` is that of the certain point alone."""
     assert far_zero_mass_discrete.moment(2) == 1.0
+
+
+def test_cdf_of_nan_is_nan(toy_discrete: DiscreteDistribution) -> None:
+    """NaN stays NaN instead of passing for a point above the support."""
+    assert math.isnan(toy_discrete.cdf(math.nan))
+
+
+def test_entropy_of_a_nan_mass_is_nan(nan_mass_discrete: DiscreteDistribution) -> None:
+    """A NaN mass is not silently dropped from the sum."""
+    assert math.isnan(nan_mass_discrete.entropy())
+
+
+def test_entropy_of_a_negative_mass_raises(
+    negative_mass_discrete: DiscreteDistribution,
+) -> None:
+    """A negative probability is a bug upstream, as in ``logpmf``."""
+    with pytest.raises(ValueError, match="domain|positive"):
+        negative_mass_discrete.entropy()

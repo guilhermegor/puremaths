@@ -100,6 +100,9 @@ class Distribution(metaclass=ABCTypeCheckerMeta):
     def isf(self, q: float) -> float:
         """Return the inverse survival function ``ppf(1 - q)``.
 
+        ``1 - q`` rounds to 1 for ``q`` below about 1e-16, so a subclass that overrides
+        ``sf`` to keep its tail exact overrides ``isf`` with it.
+
         Parameters
         ----------
         q : float
