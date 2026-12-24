@@ -687,3 +687,45 @@ def test_nearest_interpolation_upper_knot_returns_its_own_ordinate() -> None:
         [float_low, float_high], arr_y=[0.0, 1.0], arr_x_new=float_high
     )
     assert arr_out == 1.0
+
+
+@pytest.mark.parametrize("float_h", [1e70, 1e-70], ids=["wide", "narrow"])
+def test_newton_interpolation_many_knots_keeps_the_last_coefficient(*, float_h: float) -> None:
+    """A degree-5 coefficient of order h^-5 must neither underflow nor overflow.
+
+    Parameters
+    ----------
+    float_h : float
+        Knot spacing.
+    """
+    list_x = [int_i * float_h for int_i in range(6)]
+    arr_out = newton_interpolation(list_x, arr_y=[0, 0, 0, 0, 0, 1], arr_x_new=list_x[-1])
+    assert arr_out == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize("fn_method", [newton_interpolation, cubic_spline])
+def test_unrepresentable_coefficients_raise(*, fn_method: Callable[..., object]) -> None:
+    """Clustered knots whose coefficients overflow are rejected, never returned as NaN.
+
+    Parameters
+    ----------
+    fn_method : Callable[..., object]
+        A function that solves for coefficients.
+    """
+    with pytest.raises(ValueError, match="overflow"):
+        fn_method([0.0, 1e-200, 2e-200, 1.0], arr_y=[0.0, 1.0, 0.0, 0.0], arr_x_new=5e-201)
+
+
+def test_cubic_spline_huge_ordinate_differences_raise() -> None:
+    """Slopes between ordinates of opposite huge sign overflow the moment system."""
+    with pytest.raises(ValueError, match="overflow"):
+        cubic_spline([0.0, 2.0, 4.0], arr_y=[-1e308, 1e308, -1e308], arr_x_new=2.0)
+
+
+def test_nearest_interpolation_picks_closer_knot_when_midpoint_rounds_up() -> None:
+    """With knots 3 ulp apart, the point 2 ulp above the lower one is nearer the upper."""
+    float_ulp = 2.0**-52
+    arr_out = nearest_interpolation(
+        [1.0, 1.0 + 3 * float_ulp], arr_y=[0.0, 1.0], arr_x_new=1.0 + 2 * float_ulp
+    )
+    assert arr_out == 1.0

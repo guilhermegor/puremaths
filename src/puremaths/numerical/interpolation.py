@@ -173,13 +173,20 @@ def _quotient_of_differences(
 
 
 @type_checker
-def _rescale_abscissae(
-    arr_x: NDArray[np.float64], *, arr_q: NDArray[np.float64]
-) -> tuple[NDArray[np.float64], NDArray[np.float64], int]:
-    """Divide knots and queries by a power of two when the knot span is extreme.
+def _span_exponent(arr_x: NDArray[np.float64]) -> int:
+    """Return the base-2 exponent of the knot span, 1025 when the span itself overflows."""
+    with np.errstate(over="ignore"):
+        float_span = float(np.max(arr_x) - np.min(arr_x))
+    return int(np.frexp(float_span)[1]) if np.isfinite(float_span) else 1025
 
-    Keeps the widths, and the ``h`` powers built from them, inside the binary64 range. A span
-    within the safe range is left untouched (exponent 0).
+
+@type_checker
+def _rescale_abscissae(
+    arr_x: NDArray[np.float64], *, arr_q: NDArray[np.float64], int_exponent: int
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Divide knots and queries by ``2**int_exponent``.
+
+    Keeps the widths, and the ``h`` powers built from them, inside the binary64 range.
 
     Parameters
     ----------
@@ -187,28 +194,25 @@ def _rescale_abscissae(
         Distinct knot abscissae.
     arr_q : NDArray[np.float64]
         Query points.
+    int_exponent : int
+        Base-2 exponent to divide out.
 
     Returns
     -------
-    tuple[NDArray[np.float64], NDArray[np.float64], int]
-        The scaled knots, the scaled queries and the base-2 exponent divided out.
+    tuple[NDArray[np.float64], NDArray[np.float64]]
+        The scaled knots and the scaled queries.
 
     Raises
     ------
     ValueError
         If two scaled knots are closer than the smallest normal float, so ``1 / h`` overflows.
     """
-    with np.errstate(over="ignore"):
-        float_span = float(np.max(arr_x) - np.min(arr_x))
-    int_exponent = int(np.frexp(float_span)[1]) if np.isfinite(float_span) else 1025
-    if abs(int_exponent) <= _SAFE_SPAN_EXPONENT:
-        int_exponent = 0
     arr_u = np.ldexp(arr_x, -int_exponent)
     _require(
         bool_ok=bool(np.min(np.diff(np.sort(arr_u))) >= np.finfo(np.float64).tiny),
         str_message="arr_x spacing is too small relative to the knot span",
     )
-    return arr_u, np.asarray(np.ldexp(arr_q, -int_exponent)), int_exponent
+    return arr_u, np.asarray(np.ldexp(arr_q, -int_exponent))
 
 
 @type_checker
@@ -289,8 +293,12 @@ def nearest_interpolation(
     arr_x_f, arr_y_f = _validate_sorted_knots(arr_x, arr_y=arr_y)
     arr_q = _apply_extrapolation(arr_x_f, arr_x_new=arr_x_new, str_extrapolation=str_extrapolation)
     arr_i = _segment_index(arr_x_f, arr_q=arr_q)
-    arr_upper = (arr_q > arr_x_f[arr_i] * 0.5 + arr_x_f[arr_i + 1] * 0.5) | (
-        arr_q == arr_x_f[arr_i + 1]
+    with np.errstate(over="ignore"):
+        arr_below, arr_above = arr_q - arr_x_f[arr_i], arr_x_f[arr_i + 1] - arr_q
+    arr_upper = np.where(
+        arr_below == arr_above,
+        arr_q > arr_x_f[arr_i] * 0.5 + arr_x_f[arr_i + 1] * 0.5,
+        arr_below > arr_above,
     )
     return np.asarray(arr_y_f[arr_i + arr_upper.astype(int)])
 
@@ -365,7 +373,7 @@ def newton_divided_differences(arr_x: ArrayLike, *, arr_y: ArrayLike) -> NDArray
     Raises
     ------
     ValueError
-        On malformed knots.
+        On malformed knots, or a coefficient that overflows binary64.
 
     References
     ----------
@@ -381,6 +389,10 @@ def newton_divided_differences(arr_x: ArrayLike, *, arr_y: ArrayLike) -> NDArray
             arr_c=arr_x_f[int_j:],
             arr_d=arr_x_f[:-int_j],
         )
+    _require(
+        bool_ok=bool(np.all(np.isfinite(arr_coef))),
+        str_message="divided differences overflow binary64 for these knots and ordinates",
+    )
     return arr_coef
 
 
@@ -419,7 +431,9 @@ def newton_interpolation(
     """
     arr_x_f, arr_y_f = _validate_distinct_knots(arr_x, arr_y=arr_y)
     arr_q = _as_finite_array(arr_x_new, str_name="arr_x_new")
-    arr_u, arr_v, _ = _rescale_abscissae(arr_x_f, arr_q=arr_q)
+    arr_u, arr_v = _rescale_abscissae(
+        arr_x_f, arr_q=arr_q, int_exponent=_span_exponent(arr_x_f) - 2
+    )
     arr_coef = newton_divided_differences(arr_u, arr_y=arr_y_f)
     arr_value = np.full(arr_v.shape, arr_coef[-1])
     for int_k in range(arr_u.size - 2, -1, -1):
@@ -551,9 +565,14 @@ def _spline_second_derivatives(
         list_system=list_system,
         tuple_end_slopes=tuple_end_slopes,
     )
-    return _solve_tridiagonal(
+    arr_m = _solve_tridiagonal(
         arr_lower=arr_lower, arr_diag=arr_diag, arr_upper=arr_upper, arr_rhs=arr_rhs
     )
+    _require(
+        bool_ok=bool(np.all(np.isfinite(arr_m))),
+        str_message="spline moments overflow binary64 for these knots and ordinates",
+    )
+    return arr_m
 
 
 @type_checker
@@ -686,7 +705,10 @@ def cubic_spline(
         or bool(np.isfinite([float_slope_start, float_slope_end]).all()),
         str_message="clamped end slopes must be finite",
     )
-    arr_u, arr_v, int_exponent = _rescale_abscissae(arr_x_f, arr_q=arr_q)
+    int_exponent = _span_exponent(arr_x_f)
+    if abs(int_exponent) <= _SAFE_SPAN_EXPONENT:
+        int_exponent = 0
+    arr_u, arr_v = _rescale_abscissae(arr_x_f, arr_q=arr_q, int_exponent=int_exponent)
     arr_m = _spline_second_derivatives(
         arr_u,
         arr_y=arr_y_f,
