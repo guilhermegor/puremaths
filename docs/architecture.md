@@ -9,8 +9,8 @@ The owner accepted every rule here ([#75](https://github.com/guilhermegor/purema
 
 ## Layers
 
-A part may import any part above it in this table, directly or not, and never one in its own row or
-below it. `_internal` is support code that every row may import.
+A part may import any part in a lower-numbered row, directly or not, and never one in its own row
+or in a higher-numbered one. `_internal` is support code that every row may import.
 
 | Row | Part | Holds |
 |-----|------|-------|
@@ -69,8 +69,9 @@ def one_sample_t_test(array_sample: ArrayLike, *, float_mean: float) -> Hypothes
 a significance level, which is never stored in the result.
 
 - **Critical values only.** Where no published formula gives a p-value, `float_p_value` is `None`
-  and `dict_critical_values` maps level to value, so a comparison with `None` fails loudly. Do not
-  clip a p-value to the edge of a table. KPSS is such a case. Kolmogorov–Smirnov with fitted
+  and `dict_critical_values` maps the significance level, a `float` such as `0.05`, to its value,
+  so a comparison with `None` fails loudly. A table alone is not a formula: neither interpolate a
+  p-value from one nor clip it to its edge. KPSS is such a case. Kolmogorov–Smirnov with fitted
   parameters may be another: outside the published approximation (normal law, p below 0.1) only a
   bounded table was found.
 - **Which roadmap tests have a p-value**
@@ -80,23 +81,25 @@ a significance level, which is never stored in the result.
   Kolmogorov–Smirnov for a fitted exponential law. The KPSS
   [four-point table is interpolated](https://github.com/statsmodels/statsmodels/blob/v0.14.4/statsmodels/tsa/stattools.py),
   bounded to 0.01–0.10. The others can compute one, with limits:
-  - Anderson–Darling: [approximation](https://github.com/statsmodels/statsmodels/blob/v0.14.4/statsmodels/stats/_adnorm.py) for a normal law with estimated
-    parameters; other laws not checked.
-  - Kolmogorov–Smirnov: [exact or asymptotic](https://github.com/scipy/scipy/blob/v1.16.0/scipy/stats/_stats_py.py) for a fully specified law. With
-    fitted parameters, [Lilliefors](https://github.com/statsmodels/statsmodels/blob/v0.14.4/statsmodels/stats/_lilliefors.py) covers normal (table or
-    approximation) and exponential (table), bounded to 0.001–0.99; other laws not checked.
-  - [Shapiro–Wilk](https://github.com/scipy/scipy/blob/v1.16.0/scipy/stats/_morestats.py) (Royston): may be inaccurate above 5000 observations.
-  - [D'Agostino K²](https://github.com/scipy/scipy/blob/v1.16.0/scipy/stats/_stats_py.py): the kurtosis part is valid only above 20 observations.
-  - Benford: [chi-square](https://github.com/scipy/scipy/blob/v1.16.0/scipy/stats/_stats_py.py), expected counts of at least 5.
-  - Augmented Dickey–Fuller: [MacKinnon's approximation](https://github.com/statsmodels/statsmodels/blob/v0.14.4/statsmodels/tsa/adfvalues.py), asymptotic.
-  - Durbin–Watson: [exact or normal approximation](https://github.com/cran/lmtest/blob/1a5c1de8629e650226091ee3c0be33f0b8a42b33/R/dwtest.R), assumes normal errors and
-    needs the design matrix.
-  - Breusch–Godfrey and Breusch–Pagan: [chi-square or F](https://github.com/statsmodels/statsmodels/blob/v0.14.4/statsmodels/stats/diagnostic.py).
 
-  The location and association tests
-  ([#35](https://github.com/guilhermegor/puremaths/issues/35),
-  [#36](https://github.com/guilhermegor/puremaths/issues/36)) were not checked, and neither were
-  ANOVA and the joint F test of #38.
+    - Anderson–Darling: [approximation](https://github.com/statsmodels/statsmodels/blob/v0.14.4/statsmodels/stats/_adnorm.py) for a normal law with estimated
+      parameters; other laws not checked.
+    - Kolmogorov–Smirnov: [exact or asymptotic](https://github.com/scipy/scipy/blob/v1.16.0/scipy/stats/_stats_py.py) for a fully specified law. With
+      fitted parameters, [Lilliefors](https://github.com/statsmodels/statsmodels/blob/v0.14.4/statsmodels/stats/_lilliefors.py) covers normal (table or
+      approximation) and exponential (table), bounded to 0.001–0.99; other laws not checked.
+    - [Shapiro–Wilk](https://github.com/scipy/scipy/blob/v1.16.0/scipy/stats/_morestats.py) (Royston): may be inaccurate above 5000 observations.
+    - [D'Agostino K²](https://github.com/scipy/scipy/blob/v1.16.0/scipy/stats/_stats_py.py): the kurtosis part is valid only above 20 observations.
+    - Benford: [chi-square](https://github.com/scipy/scipy/blob/v1.16.0/scipy/stats/_stats_py.py), expected counts of at least 5.
+    - Augmented Dickey–Fuller: [MacKinnon's approximation](https://github.com/statsmodels/statsmodels/blob/v0.14.4/statsmodels/tsa/adfvalues.py), asymptotic.
+    - Durbin–Watson: [exact or normal approximation](https://github.com/cran/lmtest/blob/1a5c1de8629e650226091ee3c0be33f0b8a42b33/R/dwtest.R), assumes normal errors and
+      needs the design matrix.
+    - Breusch–Godfrey and Breusch–Pagan: [chi-square or F](https://github.com/statsmodels/statsmodels/blob/v0.14.4/statsmodels/stats/diagnostic.py).
+
+    The location and association tests
+    ([#35](https://github.com/guilhermegor/puremaths/issues/35),
+    [#36](https://github.com/guilhermegor/puremaths/issues/36)) were not checked, and neither were
+    ANOVA and the joint F test of #38.
+
 - **Not every diagnostic is a test.** VIF and Cook's distance (#38) return their own values.
 - **Where the type lives.** Several modules of `inference` return it, so it goes in a private module
   of that folder, re-exported by the folder's `__init__.py`.
@@ -184,7 +187,8 @@ acceptable.
   well defined).
 
 **Not yet in the code:** most pages state no domain; the property test is not everywhere, and
-`hypothesis` is not yet a development dependency on `main`; the distribution interface lets NaN
+`hypothesis` is not yet a development dependency (the first PR whose test needs it adds it); the
+distribution interface lets NaN
 through as NaN.
 
 ## Sharing
@@ -197,7 +201,7 @@ No algorithm is written twice. Shared code lives here:
 | several modules of one section | a private module (`_name.py`) in that section |
 | several sections | `puremaths._internal` |
 
-A real algorithm, such as a triangular solve, is public in the lowest layer that owns it and is
+A real algorithm, such as a triangular solve, is public in the lowest-numbered row that owns it and is
 imported from there.
 
 **Not yet in the code:** `numerical` has its own linear solve and back substitution beside those of
@@ -208,7 +212,7 @@ option check.
 
 Until `puremaths.errors` exists, raise the built-in in the **Base** column of [Errors](#errors).
 
-1. Pick the lowest layer that owns the question. A folder holds subpackages or modules, never both.
+1. Pick the lowest-numbered row that owns the question. A folder holds subpackages or modules, never both.
 2. Write `src/puremaths/<part>/<module>.py`: names from
    [Naming parameters](contributing.md#naming-parameters), vector input through
    `as_float_array`, the family shape above, the errors above, `References` for every source.

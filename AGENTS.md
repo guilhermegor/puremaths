@@ -104,7 +104,8 @@ shadows Python's `statistics` once pytest puts `tests/unit` on `sys.path`.
   its **own** `_`-prefixed file (`_base_reader.py`) — never share a module with a public
   class.
 - **Result types are exempt from that rule.** A frozen dataclass that only carries a result,
-  with no behaviour of its own, lives in the module of the functions that return it (#64).
+  with no behaviour of its own, lives in the module of the functions that return it (#64). When several modules of a folder
+  return it, it lives in a private module of that folder, re-exported by its `__init__.py`.
 - **Separate I/O from logic**: pure functions in the core, side effects at the edges.
 - Reach for a class only when there is **state + lifecycle**, **interface conformance**, or
   **dependency injection** — otherwise a module of functions is the right shape.

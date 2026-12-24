@@ -42,7 +42,7 @@ dependent data, vector or matrix. See also the [architecture page](architecture.
 | a data matrix, one row per observation | `array_data` |
 | matrix algebra: one matrix; two operands | `array_matrix`; `array_left`, `array_right` |
 | a linear system | `array_coefficients`, `array_constants` |
-| interpolation or evaluation query points | `array_x_new` |
+| interpolation query points (`predict` takes `array_x`) | `array_x_new` |
 | a callable | `fn_function`, `fn_derivative`, `fn_jacobian`, `fn_model` |
 | a point; a bracket | `float_x`; `float_low`, `float_high` |
 | start values | `float_x0`, `float_x1`, `array_x0`, `array_parameters0` |
@@ -66,7 +66,9 @@ def median(array_sample: ArrayLike) -> float:
 
 ### Current names and targets
 
-The rename is not done yet. Modules marked *in review* are not on `main`; their names are read
+The rename is not done yet. It breaks calls that pass these names, so the modules already released
+change together in one minor version before 1.0.0, listed in its release notes and without a
+deprecation period. Modules marked *in review* are not on `main`; their names are read
 from the open branches. A parameter missing from a row already has its target name.
 
 | Module | Today → target |
