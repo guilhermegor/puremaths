@@ -15,5 +15,7 @@ for the interpolation (#54) and quadrature (#19) work become redundant: remove t
 ## Decisions
 
 - A zero imaginary part is still refused: the dtype decides, not the values.
-- A list mixing bools and strings (`[True, "1"]`) now raises `ValueError`: the input is read
-  once, so NumPy turns the bool into the string `"True"`.
+- A list holding strings is read a second time as an object array: the inferred string
+  dtype would turn a `float16`, a bool or a complex number into text.
+
+Completed — kept as a record.

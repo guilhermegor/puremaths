@@ -56,5 +56,7 @@ def as_float_array(array_input: ArrayLike) -> NDArray[np.float64]:
             f"{str_type} is not accepted as an array input: it has no defined element order; "
             "pass a list, tuple, range or ndarray (for a dict, pass list(d.values()) explicitly)"
         )
-    array_raw = np.asarray(array_input)
+    array_read = np.asarray(array_input)
+    bool_text = array_read.dtype.kind in "US"
+    array_raw = np.asarray(array_input, dtype=object) if bool_text else array_read
     return array_raw if array_raw.dtype == np.float64 else _cast_real(array_raw)
