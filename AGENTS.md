@@ -82,7 +82,8 @@ may import `special` or `linear_algebra`), never one beside or above it: `specia
 subpackage, only the NumPy container and `_internal`, so multivariate Newton in `numerical` and
 covariance matrices in `statistics` can use its solvers. `regression` (#30) and `metrics` (#21)
 are on the roadmap but not created yet; each takes its place in this graph in the PR that
-creates it.
+creates it. The [architecture page](docs/architecture.md) holds the layers, patterns, errors and
+numerical contract, and proposes a finer order (#75, not yet accepted).
 
 **A package holds subpackages or modules, never both** (besides `__init__.py`);
 `tests/unit/test_package_layout.py` enforces it. **No flat re-exports:** a parent package's
@@ -102,6 +103,8 @@ shadows Python's `statistics` once pytest puts `tests/unit` on `sys.path`.
   prefer **module-level functions** over a utility class. A private/shared base class gets
   its **own** `_`-prefixed file (`_base_reader.py`) — never share a module with a public
   class.
+- **Result types are exempt from that rule.** A frozen dataclass that only carries a result,
+  with no behaviour of its own, lives in the module of the functions that return it (#64).
 - **Separate I/O from logic**: pure functions in the core, side effects at the edges.
 - Reach for a class only when there is **state + lifecycle**, **interface conformance**, or
   **dependency injection** — otherwise a module of functions is the right shape.

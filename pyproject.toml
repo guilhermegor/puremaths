@@ -10,7 +10,7 @@ documentation = "https://guilhermegor.github.io/puremaths/"
 repository = "https://github.com/guilhermegor/puremaths"
 keywords = ["puremaths", "python", "library"]
 packages = [{ include = "puremaths", from = "src" }]
-exclude = ["src/**/CLAUDE.md"]
+exclude = ["src/**/CLAUDE.md", "src/**/AGENTS.md"]
 package-mode = true
 classifiers = [
     "Programming Language :: Python :: 3",
