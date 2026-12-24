@@ -4,38 +4,40 @@ import math
 
 import pytest
 
-from puremaths.probability.interface.discrete_distribution import DiscreteDistribution
+from puremaths.probability.interface.finite_discrete_distribution import (
+    FiniteDiscreteDistribution,
+)
 
 
-def test_cdf_below_support_is_a_float(toy_discrete: DiscreteDistribution) -> None:
+def test_cdf_below_support_is_a_float(toy_discrete: FiniteDiscreteDistribution) -> None:
     """An empty sum is ``0.0``, not the int ``0``."""
     assert isinstance(toy_discrete.cdf(0.5), float)
 
 
 @pytest.mark.parametrize("x", [0.1, 0.2, 0.3, 0.4])
 def test_ppf_inverts_cdf_on_an_unsorted_support(
-    unsorted_discrete: DiscreteDistribution, *, x: float
+    unsorted_discrete: FiniteDiscreteDistribution, *, x: float
 ) -> None:
     """``cdf`` and ``ppf`` accumulate in the same sorted order, so they round-trip exactly."""
     assert unsorted_discrete.ppf(unsorted_discrete.cdf(x)) == x
 
 
 def test_ppf_inverts_cdf_where_listed_order_sums_differently(
-    ulp_discrete: DiscreteDistribution,
+    ulp_discrete: FiniteDiscreteDistribution,
 ) -> None:
     """Measured: summing in listed order made ``ppf(cdf(3.791))`` return the next point."""
     assert ulp_discrete.ppf(ulp_discrete.cdf(3.791)) == 3.791
 
 
 def test_var_of_a_repeated_point_is_never_negative(
-    near_degenerate_discrete: DiscreteDistribution,
+    near_degenerate_discrete: FiniteDiscreteDistribution,
 ) -> None:
     """The central second moment cannot dip below zero the way ``E[X**2] - mu**2`` does."""
     assert near_degenerate_discrete.var() >= 0.0
 
 
 def test_std_of_a_repeated_point_does_not_raise(
-    near_degenerate_discrete: DiscreteDistribution,
+    near_degenerate_discrete: FiniteDiscreteDistribution,
 ) -> None:
     """``sqrt`` of the variance is defined for a near-degenerate law."""
     assert near_degenerate_discrete.std() == pytest.approx(0.0, abs=1e-5)
@@ -43,7 +45,7 @@ def test_std_of_a_repeated_point_does_not_raise(
 
 @pytest.mark.parametrize("name", ["skewness", "kurtosis"])
 def test_shape_statistics_of_a_degenerate_law_raise(
-    degenerate_discrete: DiscreteDistribution, *, name: str
+    degenerate_discrete: FiniteDiscreteDistribution, *, name: str
 ) -> None:
     """A zero variance has no standardised moment: a documented ``ValueError``."""
     with pytest.raises(ValueError, match="variance"):
@@ -52,7 +54,7 @@ def test_shape_statistics_of_a_degenerate_law_raise(
 
 @pytest.mark.parametrize("name", ["mean", "var", "entropy", "median"])
 def test_summation_defaults_of_an_empty_support_raise(
-    empty_discrete: DiscreteDistribution, *, name: str
+    empty_discrete: FiniteDiscreteDistribution, *, name: str
 ) -> None:
     """An empty support is a clear ``ValueError``, never an ``IndexError``."""
     with pytest.raises(ValueError, match="empty"):
@@ -61,7 +63,7 @@ def test_summation_defaults_of_an_empty_support_raise(
 
 @pytest.mark.parametrize("name", ["mean", "var", "entropy", "skewness", "kurtosis"])
 def test_summation_defaults_refuse_an_infinite_support(
-    infinite_discrete: DiscreteDistribution, *, name: str
+    infinite_discrete: FiniteDiscreteDistribution, *, name: str
 ) -> None:
     """The error names the method to override."""
     with pytest.raises(ValueError, match=name):
@@ -69,49 +71,49 @@ def test_summation_defaults_refuse_an_infinite_support(
 
 
 def test_median_refuses_an_infinite_support_naming_ppf(
-    infinite_discrete: DiscreteDistribution,
+    infinite_discrete: FiniteDiscreteDistribution,
 ) -> None:
     """``median`` is ``ppf(0.5)``, so ``_ppf`` is the method to override."""
     with pytest.raises(ValueError, match="override _ppf"):
         infinite_discrete.median()
 
 
-def test_cdf_refuses_an_infinite_support(infinite_discrete: DiscreteDistribution) -> None:
+def test_cdf_refuses_an_infinite_support(infinite_discrete: FiniteDiscreteDistribution) -> None:
     """``cdf`` is a summation default too."""
     with pytest.raises(ValueError, match="cdf"):
         infinite_discrete.cdf(1.0)
 
 
-def test_ppf_of_zero_is_the_first_support_point(toy_discrete: DiscreteDistribution) -> None:
+def test_ppf_of_zero_is_the_first_support_point(toy_discrete: FiniteDiscreteDistribution) -> None:
     """Deliberate divergence from SciPy, whose discrete ``ppf(0)`` is ``lower - 1``."""
     assert toy_discrete.ppf(0.0) == 1.0
 
 
-def test_isf_reports_the_callers_probability(toy_discrete: DiscreteDistribution) -> None:
+def test_isf_reports_the_callers_probability(toy_discrete: FiniteDiscreteDistribution) -> None:
     """``isf(-0.1)`` complains about ``-0.1``, not about ``1.1``."""
     with pytest.raises(ValueError, match=r"-0\.1"):
         toy_discrete.isf(-0.1)
 
 
-def test_entropy_ignores_zero_mass_points(zero_mass_discrete: DiscreteDistribution) -> None:
+def test_entropy_ignores_zero_mass_points(zero_mass_discrete: FiniteDiscreteDistribution) -> None:
     """``0 * log(0)`` is taken as 0."""
     assert zero_mass_discrete.entropy() == pytest.approx(0.0)
 
 
-def test_cdf_never_exceeds_one(twenty_point_discrete: DiscreteDistribution) -> None:
+def test_cdf_never_exceeds_one(twenty_point_discrete: FiniteDiscreteDistribution) -> None:
     """Twenty masses of 0.05 accumulate to exactly 1, so ``sf`` is never negative."""
     assert twenty_point_discrete.cdf(19.0) == 1.0
 
 
 def test_logsf_at_the_last_point_is_negative_infinity(
-    twenty_point_discrete: DiscreteDistribution,
+    twenty_point_discrete: FiniteDiscreteDistribution,
 ) -> None:
     """A cdf of exactly 1 leaves no survival mass."""
     assert twenty_point_discrete.logsf(19.0) == -math.inf
 
 
 def test_ppf_inverts_the_cdf_at_the_last_point(
-    twenty_point_discrete: DiscreteDistribution,
+    twenty_point_discrete: FiniteDiscreteDistribution,
 ) -> None:
     """The public ``ppf`` accepts what ``cdf`` returns."""
     assert twenty_point_discrete.ppf(twenty_point_discrete.cdf(19.0)) == 19.0
@@ -119,41 +121,41 @@ def test_ppf_inverts_the_cdf_at_the_last_point(
 
 @pytest.mark.parametrize(("name", "expected"), [("mean", 1.0), ("var", 0.0)])
 def test_zero_mass_points_are_never_raised_to_a_power(
-    far_zero_mass_discrete: DiscreteDistribution, *, name: str, expected: float
+    far_zero_mass_discrete: FiniteDiscreteDistribution, *, name: str, expected: float
 ) -> None:
     """``1e200**2`` overflows, and its mass is zero."""
     assert getattr(far_zero_mass_discrete, name)() == expected
 
 
-def test_kurtosis_of_a_tiny_spread(tiny_spread_discrete: DiscreteDistribution) -> None:
+def test_kurtosis_of_a_tiny_spread(tiny_spread_discrete: FiniteDiscreteDistribution) -> None:
     """Two equal masses have excess kurtosis -2 at any scale."""
     assert tiny_spread_discrete.kurtosis() == pytest.approx(-2.0)
 
 
-def test_kurtosis_of_a_rare_event(rare_event_discrete: DiscreteDistribution) -> None:
+def test_kurtosis_of_a_rare_event(rare_event_discrete: FiniteDiscreteDistribution) -> None:
     """A mass ``p = 1e-200`` has kurtosis ``1 / p``, though ``z**4`` alone overflows."""
     assert rare_event_discrete.kurtosis() == pytest.approx(1e200)
 
 
 def test_raw_moment_skips_a_zero_mass_point(
-    far_zero_mass_discrete: DiscreteDistribution,
+    far_zero_mass_discrete: FiniteDiscreteDistribution,
 ) -> None:
     """``E[X**2]`` is that of the certain point alone."""
     assert far_zero_mass_discrete.moment(2) == 1.0
 
 
-def test_cdf_of_nan_is_nan(toy_discrete: DiscreteDistribution) -> None:
+def test_cdf_of_nan_is_nan(toy_discrete: FiniteDiscreteDistribution) -> None:
     """NaN stays NaN instead of passing for a point above the support."""
     assert math.isnan(toy_discrete.cdf(math.nan))
 
 
-def test_entropy_of_a_nan_mass_is_nan(nan_mass_discrete: DiscreteDistribution) -> None:
+def test_entropy_of_a_nan_mass_is_nan(nan_mass_discrete: FiniteDiscreteDistribution) -> None:
     """A NaN mass is not silently dropped from the sum."""
     assert math.isnan(nan_mass_discrete.entropy())
 
 
 def test_entropy_of_a_negative_mass_raises(
-    negative_mass_discrete: DiscreteDistribution,
+    negative_mass_discrete: FiniteDiscreteDistribution,
 ) -> None:
     """A negative probability is a bug upstream, as in ``logpmf``."""
     with pytest.raises(ValueError, match="domain|positive"):

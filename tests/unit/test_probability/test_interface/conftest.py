@@ -8,24 +8,27 @@ import pytest
 
 from puremaths.probability.interface.continuous_distribution import ContinuousDistribution
 from puremaths.probability.interface.discrete_distribution import DiscreteDistribution
+from puremaths.probability.interface.finite_discrete_distribution import (
+    FiniteDiscreteDistribution,
+)
 
 
 DICT_MASS = {1.0: 0.2, 2.0: 0.3, 3.0: 0.5}
 
 
-class ToyDiscrete(DiscreteDistribution):
-    """A three-point law with masses 0.2, 0.3 and 0.5, implementing ``pmf`` and ``support``."""
+class ToyDiscrete(FiniteDiscreteDistribution):
+    """A three-point law with masses 0.2, 0.3 and 0.5, implementing ``pmf`` and ``points``."""
 
     def pmf(self, x: float) -> float:
         """Return the mass at ``x``, zero off the support."""
         return DICT_MASS.get(x, 0.0)
 
-    def support(self) -> tuple[float, ...]:
-        """Return the three support points."""
+    def points(self) -> tuple[float, ...]:
+        """Return the three points."""
         return tuple(DICT_MASS)
 
 
-class PointMass(DiscreteDistribution):
+class PointMass(FiniteDiscreteDistribution):
     """A discrete law built from a ``{point: mass}`` dict, in the dict's own order."""
 
     def __init__(self, dict_mass: dict[float, float]) -> None:
@@ -42,9 +45,37 @@ class PointMass(DiscreteDistribution):
         """Return the mass at ``x``, zero off the support."""
         return self._dict_mass.get(x, 0.0)
 
-    def support(self) -> tuple[float, ...]:
+    def points(self) -> tuple[float, ...]:
         """Return the points in insertion order."""
         return tuple(self._dict_mass)
+
+
+class ToyGeometric(DiscreteDistribution):
+    """Trials up to the first success of a fair coin: infinitely many points, closed forms."""
+
+    def pmf(self, x: float) -> float:
+        """Return ``0.5**x`` at the positive integers."""
+        return 0.5**x if x >= 1.0 and x == math.floor(x) else 0.0
+
+    def cdf(self, x: float) -> float:
+        """Return ``1 - 0.5**floor(x)``."""
+        return 1.0 - 0.5 ** math.floor(x) if x >= 1.0 else 0.0
+
+    def _ppf(self, q: float) -> float:
+        """Return ``ceil(log(1 - q) / log(0.5))``, at least 1."""
+        return math.inf if q == 1.0 else max(1.0, float(math.ceil(math.log1p(-q) / math.log(0.5))))
+
+    def mean(self) -> float:
+        """Return the mean, 2."""
+        return 2.0
+
+    def var(self) -> float:
+        """Return the variance, 2."""
+        return 2.0
+
+    def support(self) -> tuple[float, float]:
+        """Return the bounds ``(1, inf)``."""
+        return (1.0, math.inf)
 
 
 class ToyUniform(ContinuousDistribution):
@@ -82,6 +113,23 @@ def toy_discrete() -> ToyDiscrete:
 
 
 @pytest.fixture
+def toy_geometric() -> ToyGeometric:
+    """Return the infinite law."""
+    return ToyGeometric()
+
+
+@pytest.fixture
+def class_geometric_without_var() -> type[DiscreteDistribution]:
+    """Return an infinite law that leaves ``var`` unwritten."""
+    set_name = ("pmf", "cdf", "_ppf", "mean", "support")
+    return type(
+        "NoVar",
+        (DiscreteDistribution,),
+        {str_name: vars(ToyGeometric)[str_name] for str_name in set_name},
+    )
+
+
+@pytest.fixture
 def toy_uniform() -> ToyUniform:
     """Return the uniform law on ``[0, 2]``."""
     return ToyUniform()
@@ -101,13 +149,13 @@ def degenerate_discrete() -> PointMass:
 
 @pytest.fixture
 def empty_discrete() -> PointMass:
-    """Return a law with no support at all."""
+    """Return a law with no points at all."""
     return PointMass({})
 
 
 @pytest.fixture
 def infinite_discrete() -> PointMass:
-    """Return a law whose support lists an infinite bound."""
+    """Return a law whose points list an infinity."""
     return PointMass({0.0: 0.5, float("inf"): 0.5})
 
 

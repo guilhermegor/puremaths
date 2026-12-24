@@ -82,12 +82,12 @@ def check_probability(
 
 @type_checker
 def check_nonempty_support(tuple_support: tuple[float, ...], *, str_method: str) -> None:
-    """Raise ``ValueError`` when a discrete law has no support points.
+    """Raise ``ValueError`` when a finite discrete law has no points.
 
     Parameters
     ----------
     tuple_support : tuple[float, ...]
-        The support points.
+        The law's points.
     str_method : str
         The summation default that needs them, named in the error message.
 
@@ -97,20 +97,19 @@ def check_nonempty_support(tuple_support: tuple[float, ...], *, str_method: str)
         If ``tuple_support`` is empty.
     """
     if not tuple_support:
-        raise ValueError(f"{str_method}() needs a non-empty support, got an empty one")
+        raise ValueError(f"{str_method}() needs a non-empty support, got no points")
 
 
 @type_checker
 def check_finite_support(tuple_support: tuple[float, ...], *, str_method: str) -> None:
-    """Raise ``ValueError`` when a support point is infinite or NaN.
+    """Raise ``ValueError`` when a point of a finite law is infinite or NaN.
 
-    Summation over the listed points is only the law's moment when the points are all of its
-    atoms, which an infinite support cannot be.
+    A sum over such a point is meaningless, and NaN would also break the sorting.
 
     Parameters
     ----------
     tuple_support : tuple[float, ...]
-        The support points.
+        The law's points.
     str_method : str
         The summation default to override with a closed form, named in the error message.
 
@@ -121,6 +120,6 @@ def check_finite_support(tuple_support: tuple[float, ...], *, str_method: str) -
     """
     if not all(map(math.isfinite, tuple_support)):
         raise ValueError(
-            f"{str_method}() sums over a finite support and this one is not finite: "
-            f"override {str_method}() with its closed form"
+            f"{str_method}() sums over finite points and one is not finite: for infinitely "
+            f"many, subclass DiscreteDistribution and override {str_method}()"
         )

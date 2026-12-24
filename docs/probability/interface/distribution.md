@@ -24,7 +24,7 @@ The class uses the Template Method: `mean`, `var`, `cdf`, `support` and `_ppf` a
 - `std` is `sqrt(var)`.
 - A zero probability gives `-inf` from the log methods; a negative one is a bug upstream and raises `ValueError`, and NaN stays NaN.
 - `ppf` is itself a Template Method: the public `ppf` validates $q \in [0, 1]$ once for every distribution and calls the subclass's `_ppf`. `isf` validates its own $q$ first, so the error names the value the caller gave, and `interval` rejects a confidence outside $(0, 1)$.
-- `support` returns a tuple: the points for a discrete law, the two bounds for a continuous one.
+- `support` returns the two bounds `(lower, upper)` for every law, with `-inf` or `inf` where unbounded, as SciPy does.
 - Arguments are plain `float`, since these values approximate real numbers rather than decimal quantities.
 
 ## Usage

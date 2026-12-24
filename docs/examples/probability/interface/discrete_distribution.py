@@ -1,4 +1,4 @@
-"""Give a pmf and a support; the moments, cdf and quantiles come from summation."""
+"""A law on infinitely many points writes its closed forms: trials to the first success."""
 
 # ruff: noqa: PLR6301
 
@@ -7,25 +7,38 @@ import math
 from puremaths.probability.interface import DiscreteDistribution
 
 
-class ThreePoint(DiscreteDistribution):
-    """Masses 0.2, 0.3 and 0.5 at the points 1, 2 and 3."""
+class Geometric(DiscreteDistribution):
+    """The geometric law of a fair coin, on 1, 2, 3, ..."""
 
     def pmf(self, x: float) -> float:
         """Return ``P(X = x)``."""
-        return {1.0: 0.2, 2.0: 0.3, 3.0: 0.5}.get(x, 0.0)
+        return 0.5**x if x >= 1.0 and x == math.floor(x) else 0.0
 
-    def support(self) -> tuple[float, ...]:
-        """Return the support points."""
-        return (1.0, 2.0, 3.0)
+    def cdf(self, x: float) -> float:
+        """Return ``P(X <= x)``."""
+        return 1.0 - 0.5 ** math.floor(x) if x >= 1.0 else 0.0
+
+    def _ppf(self, q: float) -> float:
+        """Return the quantile; the public ``ppf`` has already checked ``q``."""
+        return math.inf if q == 1.0 else max(1.0, float(math.ceil(math.log1p(-q) / math.log(0.5))))
+
+    def mean(self) -> float:
+        """Return the mean."""
+        return 2.0
+
+    def var(self) -> float:
+        """Return the variance."""
+        return 2.0
+
+    def support(self) -> tuple[float, float]:
+        """Return the bounds."""
+        return (1.0, math.inf)
 
 
-cls_three_point = ThreePoint()
+cls_geometric = Geometric()
 
-assert math.isclose(cls_three_point.mean(), 2.3)
-assert math.isclose(cls_three_point.var(), 0.61)
-assert math.isclose(cls_three_point.cdf(2.0), 0.5)
-assert cls_three_point.ppf(0.51) == 3.0
-assert cls_three_point.median() == 2.0
-assert math.isclose(cls_three_point.entropy(), 1.0296530140645737)
-assert math.isclose(cls_three_point.skewness(), -0.5793144075652319)
-assert cls_three_point.ppf(0.0) == 1.0
+assert cls_geometric.support() == (1.0, math.inf)
+assert cls_geometric.cdf(2.0) == 0.75
+assert cls_geometric.median() == 1.0
+assert cls_geometric.interval(0.5) == (1.0, 2.0)
+assert math.isclose(cls_geometric.logpmf(2.0), math.log(0.25))

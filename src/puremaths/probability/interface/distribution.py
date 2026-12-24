@@ -57,8 +57,8 @@ class Distribution(metaclass=ABCTypeCheckerMeta):
         """
 
     @abstractmethod
-    def support(self) -> tuple[float, ...]:
-        """Return the support: the points of a discrete law, the two bounds of a continuous one."""
+    def support(self) -> tuple[float, float]:
+        """Return the bounds ``(lower, upper)``, ``-inf`` or ``inf`` where unbounded."""
 
     def ppf(self, q: float) -> float:
         """Return the quantile function, the inverse of ``cdf``.
