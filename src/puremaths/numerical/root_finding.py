@@ -69,9 +69,11 @@ class VectorRootResult(metaclass=TypeChecker):
 
 @type_checker
 def _check_options(*, tol: float, max_iter: int) -> None:
-    """Reject a non-positive tolerance or iteration budget."""
-    if not tol > 0 or max_iter < 1:
-        raise ValueError(f"tol must be positive and max_iter at least 1, got {tol}, {max_iter}")
+    """Reject a tolerance that is not positive and finite, or an empty iteration budget."""
+    if not 0 < tol < math.inf or max_iter < 1:
+        raise ValueError(
+            f"tol must be positive and finite and max_iter at least 1, got {tol}, {max_iter}"
+        )
 
 
 @type_checker
@@ -205,7 +207,7 @@ def bisection(
     ------
     ValueError
         If ``func(low)`` and ``func(high)`` share a strict sign, ``func`` returns NaN, an
-        end is not finite, or the options are invalid.
+        end is not finite, ``tol`` is not positive and finite, or ``max_iter`` is below 1.
 
     Notes
     -----
@@ -229,6 +231,13 @@ def bisection(
         max_iter=max_iter,
     )
     return RootResult(_bisect_root(bracket), int_iter, bool_ok)
+
+
+@type_checker
+def _open_done(x: float, *, fx: float, step: float, tol: float) -> bool:
+    """Stop on a small step or an exact zero, only where ``x`` and ``fx`` are both finite."""
+    bool_finite = math.isfinite(x) and math.isfinite(fx)
+    return bool(bool_finite and (step <= _slack(tol, x=x) or fx == 0))
 
 
 class _Point(NamedTuple):
@@ -317,12 +326,14 @@ def newton_raphson(
     Returns
     -------
     RootResult
-        Root, iteration count and convergence flag.
+        Root, iteration count and convergence flag, which is ``False`` when ``func`` is not
+        finite at the root.
 
     Raises
     ------
     ValueError
-        If the derivative is zero or infinite at an iterate, or the options are invalid.
+        If the derivative is zero or infinite at an iterate, ``tol`` is not positive and
+        finite, or ``max_iter`` is below 1.
 
     Notes
     -----
@@ -338,7 +349,7 @@ def newton_raphson(
     slope = deriv if deriv is not None else _central_slope(func)
     point, int_iter, bool_ok = _drive(
         lambda p: _newton_step(func, slope=slope, point=p),
-        converged=lambda p: math.isfinite(p.x) and (p.step <= _slack(tol, x=p.x) or p.fx == 0),
+        converged=lambda p: _open_done(p.x, fx=p.fx, step=p.step, tol=tol),
         state=_Point(float(x0), func(float(x0)), math.inf),
         max_iter=max_iter,
     )
@@ -402,13 +413,14 @@ def secant(
     Returns
     -------
     RootResult
-        Root, iteration count and convergence flag.
+        Root, iteration count and convergence flag, which is ``False`` when ``func`` is not
+        finite at the root.
 
     Raises
     ------
     ValueError
-        If the starts are not distinct, a chord is flat or infinitely steep, or the
-        options are invalid.
+        If the starts are not distinct, a chord is flat or infinitely steep, ``tol`` is not
+        positive and finite, or ``max_iter`` is below 1.
 
     Notes
     -----
@@ -425,7 +437,7 @@ def secant(
         raise ValueError("the two starting points must be distinct")
     chord, int_iter, bool_ok = _drive(
         lambda c: _secant_step(func, chord=c),
-        converged=lambda c: math.isfinite(c.x) and (c.step <= _slack(tol, x=c.x) or c.fx == 0),
+        converged=lambda c: _open_done(c.x, fx=c.fx, step=c.step, tol=tol),
         state=_secant_start(func, x0=float(x0), x1=float(x1)),
         max_iter=max_iter,
     )
@@ -545,7 +557,7 @@ def brent(
     ------
     ValueError
         If ``func(low)`` and ``func(high)`` share a strict sign, ``func`` returns NaN, an
-        end is not finite, or the options are invalid.
+        end is not finite, ``tol`` is not positive and finite, or ``max_iter`` is below 1.
 
     Notes
     -----
@@ -698,7 +710,7 @@ def _vector_done(state: _Vector, *, tol: float) -> bool:
     """Stop when every step component is within its own tolerance, or ``F`` is zero."""
     arr_slack = tol + INT_ULP_FACTOR * sys.float_info.epsilon * np.abs(state.x)
     bool_done = (state.step <= arr_slack).all() or not np.any(state.fx)
-    return bool(np.isfinite(state.x).all() and bool_done)
+    return bool(np.isfinite(state.x).all() and np.isfinite(state.fx).all() and bool_done)
 
 
 @type_checker
@@ -732,13 +744,14 @@ def newton_system(
     Returns
     -------
     VectorRootResult
-        Root vector, iteration count and convergence flag.
+        Root vector, iteration count and convergence flag, which is ``False`` when ``func`` is
+        not finite at the root.
 
     Raises
     ------
     ValueError
         If the Jacobian is singular, ``x0``, ``func(x)`` or ``jac(x)`` has the wrong shape,
-        or the options are invalid.
+        ``tol`` is not positive and finite, or ``max_iter`` is below 1.
 
     Notes
     -----

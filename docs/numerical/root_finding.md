@@ -41,6 +41,8 @@ whose root is $r \approx 8.5274\%$.
   exactly a root is accepted; a NaN value or an infinite end raises. Newton raises on a zero or infinite
   derivative; secant on a flat or infinitely steep chord.
 - Running out of `max_iter` does not raise: `converged` is `False` and the last iterate is returned.
+- `tol` must be positive and finite. The open solvers never report `converged` where `f` is not
+  finite.
 - `converged` is a test on the step (or bracket), not on the residual. Newton and secant can
   report it far from a root when a step is tiny, as for `1/x` from `1e-13`; check `f(root)`
   when that matters.

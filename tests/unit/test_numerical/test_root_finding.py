@@ -54,20 +54,24 @@ def _cubic(x: float) -> float:
     return x**3 - 2 * x - 5
 
 
-def _solve_bisection(func: Callable, *, low: float, high: float) -> RootResult:
-    return bisection(func, low=low, high=high)
+def _solve_bisection(func: Callable, *, low: float, high: float, tol: float = 1e-12) -> RootResult:
+    return bisection(func, low=low, high=high, tol=tol)
 
 
-def _solve_brent(func: Callable, *, low: float, high: float) -> RootResult:
-    return brent(func, low=low, high=high)
+def _solve_brent(func: Callable, *, low: float, high: float, tol: float = 1e-12) -> RootResult:
+    return brent(func, low=low, high=high, tol=tol)
 
 
-def _solve_newton(func: Callable, *, low: float, high: float) -> RootResult:
-    return newton_raphson(func, x0=0.5 * (low + high))
+def _solve_newton(func: Callable, *, low: float, high: float, tol: float = 1e-12) -> RootResult:
+    return newton_raphson(func, x0=0.5 * (low + high), tol=tol)
 
 
-def _solve_secant(func: Callable, *, low: float, high: float) -> RootResult:
-    return secant(func, x0=low, x1=high)
+def _solve_secant(func: Callable, *, low: float, high: float, tol: float = 1e-12) -> RootResult:
+    return secant(func, x0=low, x1=high, tol=tol)
+
+
+def _solve_system(func: Callable, *, low: float, high: float, tol: float) -> object:
+    return newton_system(lambda v: [func(v[0])], x0=[low], tol=tol)
 
 
 LIST_SOLVERS = [_solve_bisection, _solve_brent, _solve_newton, _solve_secant]
@@ -576,3 +580,44 @@ def test_bracketing_solvers_reject_infinite_end(solver: Callable) -> None:
     """``exp(-inf)`` is zero, but minus infinity is not a root."""
     with pytest.raises(ValueError, match="finite"):
         solver(math.exp, low=float("-inf"), high=0.0)
+
+
+@pytest.mark.parametrize(
+    ("func", "deriv", "x0"),
+    [
+        (lambda x: np.log(x) + 40, lambda x: 1 / x, 1e-14),
+        (lambda x: np.sqrt(x) + 1, lambda x: 0.5 / np.sqrt(x), 1e-26),
+    ],
+    ids=["log", "sqrt_without_root"],
+)
+def test_newton_is_not_converged_outside_the_domain(
+    *, func: Callable, deriv: Callable, x0: float
+) -> None:
+    """A step below ``tol`` that leaves the domain lands where ``func`` is NaN."""
+    with np.errstate(invalid="ignore"):
+        result = newton_raphson(func, x0=x0, deriv=deriv)
+    assert result.converged is False
+
+
+def test_newton_system_is_not_converged_outside_the_domain() -> None:
+    """The vector solver requires a finite value too."""
+    with np.errstate(invalid="ignore"):
+        result = newton_system(
+            lambda v: np.log(v) + 40, x0=[1e-14], jac=lambda v: [[1 / v[0]]], max_iter=1
+        )
+    assert result.converged is False
+
+
+def test_secant_is_not_converged_where_the_value_is_nan() -> None:
+    """A tiny secant step past the domain edge at 1 is not convergence."""
+    result = secant(
+        lambda x: 1e13 * (x - 1) + 1 if x >= 1 else float("nan"), x0=2.0, x1=1.0, max_iter=1
+    )
+    assert result.converged is False
+
+
+@pytest.mark.parametrize("solver", LIST_SOLVERS + [_solve_system])
+def test_infinite_tolerance_raises(solver: Callable) -> None:
+    """An infinite tolerance would accept the starting point."""
+    with pytest.raises(ValueError, match="tol"):
+        solver(_square_gap, low=1.0, high=2.0, tol=math.inf)
