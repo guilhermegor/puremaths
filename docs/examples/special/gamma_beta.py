@@ -14,7 +14,7 @@ from puremaths.special.gamma_beta import (
 
 assert abs(gamma(5.0) - 24.0) < 1e-12
 assert abs(gamma(0.5) - math.sqrt(math.pi)) < 1e-12
-assert abs(log_gamma(100.0) - math.lgamma(100.0)) < 1e-12
+assert math.isclose(log_gamma(100.0), math.lgamma(100.0), rel_tol=1e-12)
 assert abs(beta(2.0, float_b=3.0) - 1.0 / 12.0) < 1e-12
 
 float_p = regularized_lower_incomplete_gamma(1.0, float_x=2.0)

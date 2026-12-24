@@ -30,20 +30,24 @@ All seven public functions return approximations, so they are `float64`, not `De
 - **Log-gamma**: the Lanczos approximation with $g=7$ and nine coefficients, valid for
   $x \ge 1/2$. For $x < 1/2$ the reflection formula
   $\Gamma(x)\Gamma(1-x) = \pi/\sin(\pi x)$ reduces to the valid range. The reflection uses the distance of $x$ to the nearest integer, so $\sin(\pi x)$ keeps its relative precision near the poles. Within $10^{-9}$ of an integer, $\sin(\pi x)/\pi$ is taken as the distance itself, which stays exact for subnormals. Cost is O(1).
-  Accuracy: about $10^{-14}$ absolute (relative to $\max(1, |\ln\Gamma|)$), measured against
+  Accuracy: error about $10^{-14}$ relative to $\max(1, |\ln\Gamma|)$, measured against
   `math.lgamma` over $(0, 700)$.
 - **Gamma**: $\exp$ of log-gamma, with the sign from the reflection formula for negative $x$.
-  The exponential multiplies the log error by $x$, so relative error grows to about
+  The exponential turns the absolute error of $\ln\Gamma$, which grows with $|\ln\Gamma|$,
+  into a relative error of $\Gamma$, which grows to about
   $3\cdot 10^{-13}$ near $x = 171$ (measured against `math.gamma`); the tests assert $10^{-12}$.
   It raises `OverflowError` when the result exceeds float64: above 171.6, and within about $5.6\cdot 10^{-309}$ of zero; zero and negative integers raise `ValueError`. Underflow is not an error: for large negative $x$, such as $-200.5$, the result is $\pm 0.0$.
 - **Precision degrades with argument size.** The figures on this page were measured for moderate
   arguments (gamma up to 171, $a$ and $b$ up to a few tens). `log_beta` and the prefactors of
   $P$, $Q$ and $I_x$ subtract large $\ln\Gamma$ values, so their absolute error grows with the
-  shape parameters; for shapes near $10^{10}$ expect errors many orders above $10^{-14}$ in `log_beta`. $P$, $Q$ and $I_x$ therefore raise `RuntimeError` for a shape above $10^{10}$ (except at $x = 0$, and at $x = 1$ for $I_x$). Below that limit the measured absolute error against mpmath is at most about $10^{-12}$ for shapes up to $10^3$, $10^{-11}$ at $10^4$, $10^{-9}$ at $10^6$, $2\cdot 10^{-7}$ at $10^8$ and $2.1\cdot 10^{-5}$ at $10^{10}$. `log_beta` has no limit: with $a = 1$ it is off by $0.06$ at $b = 10^{13}$, $1.5$ at $10^{15}$ and $48$ at $10^{21}$, and `beta` with it. Near $x \approx a$ the series needs a number of terms that grows like $\sqrt{a}$, so $P(a, a)$ also raises `RuntimeError` from $a \approx 1.74\cdot 10^{6}$ (measured: converges at $1.5\cdot 10^{6}$, raises at $2\cdot 10^{6}$). $I_x$ has the same iteration cap: at $x = 1/2$ it converges for $a = b = 5\cdot 10^{9}$ and raises at $10^{10}$.
+  shape parameters; for shapes near $10^{10}$ expect errors many orders above $10^{-14}$ in `log_beta`. `log_beta`, `beta`, $P$, $Q$ and $I_x$ therefore raise `RuntimeError` for a shape above $10^{10}$ ($P$ and $Q$ still answer at $x = 0$, and $I_x$ at $x = 0$ and $x = 1$). Below that limit the measured absolute error against mpmath is at most about $10^{-12}$ for shapes up to $10^3$, $10^{-11}$ at $10^4$, $10^{-9}$ at $10^6$, $2\cdot 10^{-7}$ at $10^8$ and $2.1\cdot 10^{-5}$ at $10^{10}$. For `log_beta` (absolute) and `beta` (relative) the bounds are $3\cdot 10^{-12}$ up to $10^3$ and $6\cdot 10^{-5}$ up to $10^{10}$; above that, with $a = 1$, the error would be $0.06$ at $b = 10^{13}$ and $1.5$ at $10^{15}$. Near $x \approx a$ the series needs a number of terms that grows like $\sqrt{a}$, so $P(a, a)$ also raises `RuntimeError` from $a \approx 1.74\cdot 10^{6}$ (measured: converges at $1.5\cdot 10^{6}$, raises at $2\cdot 10^{6}$). $I_x$ has the same iteration cap: at $x = 1/2$ it converges for $a = b = 5\cdot 10^{9}$ and raises at $10^{10}$.
+- **Input types**: `float`, `int` and `np.float64` (a `float` subclass). Other NumPy
+  scalars, such as `np.float32` and `np.int64`, raise `TypeError`; convert with `float()`.
 - **Non-finite input**: NaN and infinities raise `ValueError` in every public function.
-- **Beta**: $\exp(\ln\Gamma(a) + \ln\Gamma(b) - \ln\Gamma(a+b))$, which never overflows
-  prematurely. It raises `OverflowError` when $B$ itself exceeds float64, and `log_gamma` and
-  `log_beta` raise it once $\ln\Gamma$ does (arguments above about $2.5\cdot 10^{305}$).
+- **Beta**: $\exp(\ln\Gamma(a) + \ln\Gamma(b) - \ln\Gamma(a+b))$, taken in logs so the
+  three gamma values need not fit in float64. It raises `OverflowError` when $B$ itself
+  exceeds float64. `log_gamma` raises it once $\ln\Gamma$ does (arguments above about
+  $2.5\cdot 10^{305}$).
 - **P(a, x)**: the power series $x^a e^{-x}/\Gamma(a)\cdot\sum_n x^n/(a)_{n+1}$ when
   $x < a+1$, where it converges fast. Otherwise the continued fraction for $Q$ is evaluated by
   the modified Lentz method and $P = 1 - Q$. Both need O($\sqrt{a}$) iterations near $x \approx a$,
@@ -75,8 +79,8 @@ repository's one-positional-argument rule.
 
 | Situation | Use | Why |
 |---|---|---|
-| Value of $\Gamma$ or $B$ below about 171 | `gamma`, `beta` | Direct value |
-| Larger arguments, or products and ratios of them | `log_gamma`, `log_beta` | No overflow |
+| $\Gamma(x)$ for $x$ below about 171, or $B$ within float64 | `gamma`, `beta` | Direct value |
+| Larger arguments, or products and ratios of them | `log_gamma`, `log_beta` | No overflow; precision still falls as shapes grow, and `log_beta` stops at $10^{10}$ |
 | Lower tail of a gamma-family CDF | `regularized_lower_incomplete_gamma` | Series converges fast |
 | Tiny upper-tail probabilities with $x \ge a + 1$ | `regularized_upper_incomplete_gamma` | Avoids $1 - P$ cancellation |
 | Upper tail with $x < a + 1$ and a tiny shape | `regularized_upper_incomplete_gamma` | Still computed as $1 - P$ from the series, so relative error grows as $Q$ shrinks (about $5\cdot 10^{-8}$ for $a = 10^{-8}$) |

@@ -222,16 +222,16 @@ def log_beta(float_a: float, *, float_b: float) -> float:
     Returns
     -------
     float
-        ln B(a, b). Absolute error grows with the arguments, since it subtracts large
-        ``ln Γ`` values: with ``a = 1`` it is 0.06 at ``b = 1e13``, 1.5 at ``b = 1e15``
-        and 48 at ``b = 1e21``.
+        ln B(a, b). Absolute error grows with the shapes, since it subtracts large
+        ``ln Γ`` values: at most about 3e-12 for shapes up to 1e3 and 6e-5 up to 1e10.
 
     Raises
     ------
     ValueError
         If ``a`` or ``b`` is not positive, or is NaN or infinite.
-    OverflowError
-        If ``ln Γ`` of ``a``, ``b`` or ``a + b`` exceeds ``float64`` (above about 2.5e305).
+    RuntimeError
+        If ``a`` or ``b`` is above 1e10, where the subtraction loses the result (with
+        ``a = 1`` the error would be 0.06 at ``b = 1e13`` and 1.5 at ``b = 1e15``).
 
     References
     ----------
@@ -244,6 +244,7 @@ def log_beta(float_a: float, *, float_b: float) -> float:
     """
     float_a, float_b = float(float_a), float(float_b)
     _check_positive(float_a, float_b=float_b)
+    _check_resolvable(float_a, float_b=float_b)
     return log_gamma(float_a) + log_gamma(float_b) - log_gamma(float_a + float_b)
 
 
@@ -261,12 +262,15 @@ def beta(float_a: float, *, float_b: float) -> float:
     Returns
     -------
     float
-        B(a, b), through ``exp`` of :func:`log_beta`.
+        B(a, b), through ``exp`` of :func:`log_beta`, so its relative error is the absolute
+        error of that logarithm.
 
     Raises
     ------
     ValueError
         If ``a`` or ``b`` is not positive, or is NaN or infinite.
+    RuntimeError
+        If ``a`` or ``b`` is above 1e10, as in :func:`log_beta`.
     OverflowError
         If B(a, b) exceeds the ``float64`` range, as for ``a = b = 1e-308``.
 
@@ -592,7 +596,7 @@ def _check_resolvable(float_a: float, *, float_b: float) -> None:
     """Raise ``RuntimeError`` for shapes whose ``ln B`` cancels too far in ``float64``."""
     if max(float_a, float_b) > _MAX_SHAPE:
         raise RuntimeError(
-            f"incomplete beta cannot resolve shapes above {_MAX_SHAPE:g}, "
+            f"beta functions cannot resolve shapes above {_MAX_SHAPE:g}, "
             f"got a={float_a}, b={float_b}"
         )
 

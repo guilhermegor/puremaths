@@ -373,9 +373,9 @@ def test_log_beta_tiny_shape_is_finite(float_b: float, *, float_expected: float)
 
 
 @pytest.mark.parametrize("float_a", [1e306, 1e308])
-def test_log_beta_unrepresentable_log_gamma_raises_overflow_error(float_a: float) -> None:
+def test_log_beta_unrepresentable_log_gamma_is_refused(float_a: float) -> None:
     """An unrepresentable ln Γ is an error, never inf - inf = NaN."""
-    with pytest.raises(OverflowError, match="log_gamma"):
+    with pytest.raises(RuntimeError, match="cannot resolve"):
         log_beta(float_a, float_b=float_a)
 
 
@@ -418,7 +418,7 @@ def test_incomplete_beta_huge_shapes_raise_runtime_error() -> None:
 def test_numpy_scalar_arguments_are_accepted(
     fn_call: Callable[[type], float], *, float_expected: float
 ) -> None:
-    """A scalar taken from an ndarray gives the same value as a Python float."""
+    """A float64 scalar, as taken from a float64 ndarray, acts like a Python float."""
     assert fn_call(np.float64) == pytest.approx(float_expected, rel=FLOAT_REL)
 
 
@@ -517,4 +517,40 @@ def test_incomplete_beta_smallest_subnormal_shape_is_one() -> None:
     """I_x(a, b) tends to 1 as a tends to 0; it came out as 2.0."""
     assert regularized_incomplete_beta(5e-324, float_b=10.0, float_x=0.05) == pytest.approx(
         1.0, abs=1e-12
+    )
+
+
+@pytest.mark.parametrize("fn_call", [beta, log_beta])
+def test_beta_shape_above_limit_is_refused_not_wrong(fn_call: Callable[..., float]) -> None:
+    """B(1, 1e15) came out 4.5 times too small; ln Γ(b) - ln Γ(a + b) cancels."""
+    with pytest.raises(RuntimeError, match="cannot resolve"):
+        fn_call(1.0, float_b=1e15)
+
+
+@pytest.mark.parametrize("float_b", [1.0, 1e3, 1e10])
+def test_beta_up_to_the_limit_matches_within_documented_error(float_b: float) -> None:
+    """B(1, b) = 1 / b."""
+    assert beta(1.0, float_b=float_b) == pytest.approx(1.0 / float_b, rel=6e-5)
+
+
+@pytest.mark.parametrize(
+    ("float_b", "float_x", "float_expected", "float_tolerance"),
+    [
+        (1e3, 0.0005, 0.39354517715993844, 1e-12),
+        (1e3, 0.001, 0.63230457522903596, 1e-12),
+        (1e3, 0.003, 0.95043691717684444, 1e-12),
+        (1e6, 5e-07, 0.39346941610371956, 1e-9),
+        (1e6, 1e-06, 0.63212074276835489, 1e-9),
+        (1e6, 3e-06, 0.95021315567388771, 1e-9),
+        (1e10, 5e-11, 0.39346934029494822, 3e-5),
+        (1e10, 1e-10, 0.63212055884695166, 3e-5),
+        (1e10, 3e-10, 0.95021293165454024, 3e-5),
+    ],
+)
+def test_incomplete_beta_large_shape_matches_within_documented_error(
+    float_b: float, *, float_x: float, float_expected: float, float_tolerance: float
+) -> None:
+    """I_x(1, b) = 1 - (1 - x)^b, evaluated with mpmath 1.4.1 at 50 digits."""
+    assert regularized_incomplete_beta(1.0, float_b=float_b, float_x=float_x) == pytest.approx(
+        float_expected, abs=float_tolerance
     )
