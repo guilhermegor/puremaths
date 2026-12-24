@@ -11,6 +11,8 @@ Branch `feat/17-linear-algebra-core`.
 
 ## Open
 
+- [ ] `solve` refuses subnormal entries (a Gaussian kernel tail), because their multipliers are
+      subnormal. Accepting them safely needs a negligibility test against each target.
 - [ ] `solve`, `determinant` and `matrix_rank` raise `OverflowError` on some representable
       answers near the float64 limits; handling them needs per-row and per-column scaling.
 - [ ] Owner decision: equilibrate in `solve`, or give it a tolerance argument, so badly scaled
@@ -26,9 +28,10 @@ Branch `feat/17-linear-algebra-core`.
 - Singular means smallest LU pivot at most `max(n) * eps * max|a|`; `determinant` has no guard.
 - NaN and inf are rejected with `ValueError` everywhere a value is computed (`shape` reads no
   values). Empty vectors and 0x0 systems are rejected too.
-- A loud error is acceptable, a silent wrong value is not: elimination runs with overflow,
-  underflow and NaN trapped, retries once on an exactly scaled copy, then raises
-  `OverflowError`. `determinant` returns `+-inf` or `0.0` when the result itself is out of range.
+- A loud error is acceptable, a silent wrong value is not: overflow, NaN and an
+  elimination multiplier that underflows raise `OverflowError` (after one retry on an exactly
+  scaled copy). Other underflow flushes to zero,
+  except that `determinant` and `matrix_rank` also refuse a product lost onto a zero target. `determinant` returns `+-inf` or `0.0` when the result itself is out of range.
 - Function names are nouns (`determinant`, `inverse`, `shape`, ...): an accepted exception to
   PRINCIPLES.md rule 3, because they are the standard mathematical names.
 - `angle_between` and `distance` scale by the largest magnitude, so neither overflows nor

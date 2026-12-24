@@ -109,9 +109,9 @@ def _scale_exactly(arr_input: NDArray[np.float64], *, int_scale: int) -> NDArray
 
 @type_checker
 def _trapped(fn_compute: Callable[[], _T]) -> _T:
-    """Run a computation, turning any overflow, underflow or NaN into ``OverflowError``."""
+    """Run a computation, turning overflow, NaN or a harmful underflow into ``OverflowError``."""
     try:
-        with np.errstate(all="raise"):
+        with np.errstate(over="raise", invalid="raise", divide="raise", under="ignore"):
             return fn_compute()
     except FloatingPointError as cls_error:
         raise OverflowError(f"elimination leaves the float64 range: {cls_error}") from cls_error
@@ -119,16 +119,45 @@ def _trapped(fn_compute: Callable[[], _T]) -> _T:
 
 @type_checker
 def _with_fallback(fn_compute: Callable[[int], _T], *, int_scale: int) -> _T:
-    """Compute on the data as given, and only if that fails, scaled by ``2**-int_scale``."""
+    """Compute unscaled, or scaled up if tiny, and only if that fails by ``2**-int_scale``."""
     try:
-        return _trapped(partial(fn_compute, 0))
+        return _trapped(partial(fn_compute, min(int_scale, 0)))
     except OverflowError:
         return _trapped(partial(fn_compute, int_scale))
 
 
 @type_checker
+def _require_multipliers(
+    arr_entries: NDArray[np.float64], *, arr_multipliers: NDArray[np.float64]
+) -> None:
+    """Refuse a non-zero entry whose elimination multiplier is zero or subnormal."""
+    bool_small = np.abs(arr_multipliers) < np.finfo(np.float64).smallest_normal
+    if np.any((arr_entries != 0.0) & bool_small):
+        raise FloatingPointError("underflow in an elimination multiplier")
+
+
+@type_checker
+def _require_updates(
+    arr_multipliers: NDArray[np.float64],
+    *,
+    arr_pivot_row: NDArray[np.float64],
+    arr_target: NDArray[np.float64],
+    bool_enabled: bool = True,
+) -> None:
+    """Refuse a product that vanishes below the float range onto a target holding nothing."""
+    float_tiny = np.finfo(np.float64).smallest_normal
+    bool_lost = (
+        (arr_multipliers != 0.0)
+        & (arr_pivot_row != 0.0)
+        & (np.abs(arr_multipliers * arr_pivot_row) < float_tiny)
+    )
+    if bool_enabled and np.any(bool_lost & (np.abs(arr_target) < float_tiny)):
+        raise FloatingPointError("underflow lost an elimination update")
+
+
+@type_checker
 def _lu_decompose(
-    arr_matrix: NDArray[np.float64],
+    arr_matrix: NDArray[np.float64], *, bool_check_updates: bool = False
 ) -> tuple[NDArray[np.float64], NDArray[np.int64], int]:
     """Factor ``P A = L U`` with partial pivoting, in place on a copy.
 
@@ -136,6 +165,8 @@ def _lu_decompose(
     ----------
     arr_matrix : NDArray[np.float64]
         A square matrix.
+    bool_check_updates : bool, optional
+        Also refuse lost updates; ``determinant`` needs it, ``solve`` does not.
 
     Returns
     -------
@@ -152,7 +183,15 @@ def _lu_decompose(
         arr_lu[[int_k, int_pivot]] = arr_lu[[int_pivot, int_k]]
         arr_perm[[int_k, int_pivot]] = arr_perm[[int_pivot, int_k]]
         int_sign *= 1 - 2 * int(int_pivot != int_k)
+        arr_entries = arr_lu[int_k + 1 :, int_k].copy()
         arr_lu[int_k + 1 :, int_k] /= arr_lu[int_k, int_k] or 1.0
+        _require_multipliers(arr_entries, arr_multipliers=arr_lu[int_k + 1 :, int_k])
+        _require_updates(
+            arr_lu[int_k + 1 :, int_k : int_k + 1],
+            arr_pivot_row=arr_lu[int_k : int_k + 1, int_k + 1 :],
+            arr_target=arr_lu[int_k + 1 :, int_k + 1 :],
+            bool_enabled=bool_check_updates,
+        )
         arr_lu[int_k + 1 :, int_k + 1 :] -= (
             arr_lu[int_k + 1 :, int_k : int_k + 1] * arr_lu[int_k : int_k + 1, int_k + 1 :]
         )
@@ -188,7 +227,9 @@ def _factor(
     arr_matrix: NDArray[np.float64], *, int_scale: int
 ) -> tuple[NDArray[np.float64], int, int]:
     """Return the LU factors of the scaled matrix, the swap sign and the scale used."""
-    arr_lu, _, int_sign = _lu_decompose(_scale_exactly(arr_matrix, int_scale=int_scale))
+    arr_lu, _, int_sign = _lu_decompose(
+        _scale_exactly(arr_matrix, int_scale=int_scale), bool_check_updates=True
+    )
     return arr_lu, int_sign, int_scale
 
 
@@ -252,9 +293,15 @@ def _eliminate(
     if int_pivot is None:
         return
     arr_work[[int_row, int_pivot]] = arr_work[[int_pivot, int_row]]
-    arr_work[int_row + 1 :] -= (
-        arr_work[int_row + 1 :, int_col : int_col + 1] / arr_work[int_row, int_col]
-    ) * arr_work[int_row : int_row + 1]
+    arr_entries = arr_work[int_row + 1 :, int_col : int_col + 1]
+    arr_multipliers = arr_entries / arr_work[int_row, int_col]
+    _require_multipliers(arr_entries, arr_multipliers=arr_multipliers)
+    _require_updates(
+        arr_multipliers,
+        arr_pivot_row=arr_work[int_row : int_row + 1],
+        arr_target=arr_work[int_row + 1 :],
+    )
+    arr_work[int_row + 1 :] -= arr_multipliers * arr_work[int_row : int_row + 1]
 
 
 @type_checker
@@ -464,7 +511,8 @@ def matrix_multiply(arr_left: ArrayLike, *, arr_right: ArrayLike) -> NDArray[np.
     ValueError
         If either input is not 2-D or not finite, or the inner dimensions differ.
     OverflowError
-        If the product, or an intermediate sum, exceeds the float64 range.
+        If the product, or an intermediate sum, exceeds the float64 range. Values below the
+        range are flushed to zero.
     """
     arr_a, arr_b = _matrix(arr_left), _matrix(arr_right)
     _conformable(arr_a, arr_right=arr_b)
@@ -497,7 +545,8 @@ def matrix_power(arr_matrix: ArrayLike, *, int_exponent: int) -> NDArray[np.floa
     ValueError
         If the matrix is not square or not finite, or is singular with a negative exponent.
     OverflowError
-        If the result, or an intermediate value, overflows or underflows float64.
+        If the result, or an intermediate value, overflows float64. Values below the float
+        range are flushed to zero, as in ``matrix_multiply``.
 
     Notes
     -----
@@ -534,13 +583,15 @@ def determinant(arr_matrix: ArrayLike) -> float:
     ValueError
         If the matrix is not square or not finite.
     OverflowError
-        If the elimination overflows or underflows float64, with and without scaling.
+        If the elimination overflows, a multiplier is below about ``2e-308``, or a product
+        below that would be lost onto a zero target, with and without scaling.
 
     Notes
     -----
     Product of the LU pivots, as in [1]_. The pivot product is kept as mantissa and
-    exponent. The matrix is factored as given. If that leaves the float64 range it is scaled
-    by an exact power of two and factored once more; otherwise ``OverflowError`` is raised.
+    exponent. The matrix is factored as given (a tiny one is scaled up). If that fails it is
+    scaled by an exact power of two and factored once more; otherwise ``OverflowError`` is
+    raised.
 
     There is no singularity guard: rounding can leave a singular matrix with a small non-zero
     determinant, so do not test singularity with ``determinant(A) == 0``.
@@ -589,8 +640,9 @@ def solve(arr_coefficients: ArrayLike, *, arr_constants: ArrayLike) -> NDArray[n
         If ``A`` is not square, ``b`` does not match, an entry is not finite, or ``A`` is
         singular within ``max(n) * eps * max|A|``.
     OverflowError
-        If an intermediate or final value overflows or underflows float64. This can happen
-        even when ``x`` itself is representable: a loud error is preferred to a wrong value.
+        If an intermediate or final value overflows float64, or a non-zero entry gives an
+        elimination multiplier below about ``2e-308``. This can happen even when ``x`` itself
+        is representable: a loud error is preferred to a wrong value.
 
     Notes
     -----
@@ -602,7 +654,9 @@ def solve(arr_coefficients: ArrayLike, *, arr_constants: ArrayLike) -> NDArray[n
     divide each equation (row of ``A`` and of ``b``) by its largest magnitude, then each
     column of ``A`` by its largest magnitude, and divide each computed unknown by its column's
     factor. Rows alone are not enough for ``[[1e20, 1], [1e20, 2]]``. The test can also miss a
-    nearly singular matrix whose pivots are all large.
+    nearly singular matrix whose pivots are all large. An unknown below the float64 range comes
+    back as zero or subnormal. Products lost below the float range are not checked here, unlike
+    in ``determinant`` and ``matrix_rank``.
 
     References
     ----------
@@ -638,7 +692,8 @@ def inverse(arr_matrix: ArrayLike) -> NDArray[np.float64]:
     ValueError
         If the matrix is not square, not finite, or singular.
     OverflowError
-        If the inverse exceeds the float64 range.
+        If an intermediate or final value overflows float64, or a non-zero entry gives an
+        elimination multiplier below about ``2e-308``.
 
     Notes
     -----
@@ -675,7 +730,8 @@ def matrix_rank(arr_matrix: ArrayLike, *, float_tolerance: float | None = None) 
     ValueError
         If the input is not 2-D or not finite, or the tolerance is negative or NaN.
     OverflowError
-        If the elimination overflows or underflows float64, with and without scaling.
+        If the elimination overflows, a multiplier is below about ``2e-308``, or a product
+        below that would be lost onto a zero target, with and without scaling.
 
     Notes
     -----

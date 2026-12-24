@@ -118,10 +118,11 @@ def test_solve_near_the_float_limit_is_correct() -> None:
     )
 
 
-def test_inverse_near_the_float_limit_raises() -> None:
-    """The inverse is subnormal and would lose bits, so the call raises instead."""
-    with pytest.raises(OverflowError, match="underflow"):
-        inverse(LIST_HUGE)
+def test_inverse_near_the_float_limit_is_correct() -> None:
+    """The inverse of s*[[1,1],[-1,1]] is (1/2s)*[[1,-1],[1,1]]."""
+    np.testing.assert_allclose(
+        inverse(LIST_HUGE), [[5e-309, -5e-309], [5e-309, 5e-309]], rtol=1e-12
+    )
 
 
 def test_solve_unrepresentable_solution_raises() -> None:
@@ -342,3 +343,22 @@ def test_determinant_raises_when_a_multiplier_underflows() -> None:
     """1e-300 / 1e300 is 0 in float64; returning 0 instead of -1 would be silent."""
     with pytest.raises(OverflowError, match="float64 range"):
         determinant([[1e300, 1e300], [1e-300, 0.0]])
+
+
+@pytest.mark.parametrize("fn_call", [determinant, matrix_rank])
+def test_lost_update_before_huge_pivots_raises(*, fn_call: object) -> None:
+    """The determinant is about 0.05; a product lost onto a zero target once gave 0.0.
+
+    Parameters
+    ----------
+    fn_call : object
+        The function under test.
+    """
+    with pytest.raises(OverflowError, match="float64 range"):
+        fn_call(
+            [
+                [0.5985592951212162, 0.0, -0.09946107543508043],
+                [0.0, 0.0, -1.791074584542624e300],
+                [-7.851895959805049e300, -4.674206593707221e-302, 1.2310441155517344e307],
+            ]
+        )

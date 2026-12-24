@@ -44,12 +44,18 @@ $\theta = 2\,\operatorname{atan2}(\|\hat a - \hat b\|, \|\hat a + \hat b\|)$, wi
   because rounding can absorb a tiny entry.
 - **Guards.** Non-square input, shape mismatches, zero vectors in `angle_between` and a
   Minkowski order below 1 raise `ValueError`, as do NaN, infinite or empty vector inputs.
-- **Range.** `solve`, `determinant` and `matrix_rank` work on the data as given. If an
-  intermediate value overflows or underflows, they retry once with everything scaled by one exact
-  power of two, and otherwise raise `OverflowError`, even for a representable answer: a loud
-  error is preferred to a wrong value. `matrix_power` raises it too, as do `add`,
-  `scalar_multiply` and `matrix_multiply` on overflow. `determinant` returns `±inf` or `0.0` when
-  the result itself leaves float64.
+- **Range.** Overflow is always an error: `solve`, `inverse`, `determinant` and `matrix_rank`
+  retry once with everything scaled by one exact power of two, then raise `OverflowError`, as do
+  `add`, `scalar_multiply`, `matrix_multiply` and `matrix_power`. `determinant` returns `±inf` or
+  `0.0` when the result itself leaves float64.
+- **Underflow.** A value below the float range becomes zero or subnormal, as in NumPy, including
+  an unknown of `solve`. An elimination multiplier below about $2\cdot10^{-308}$ from a non-zero
+  entry raises `OverflowError`.
+  A subnormal entry does this, as in the far tail of a Gaussian kernel: set entries below
+  `np.finfo(float).smallest_normal` to zero first.
+- `determinant` and `matrix_rank` also raise it when a product below that range would be lost
+  onto a zero target, as for `[[1, 1e-200], [1e-200, 0]]`.
+- `solve` and `inverse` do not check for such lost products.
 
 ## Usage
 
