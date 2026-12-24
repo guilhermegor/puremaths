@@ -72,7 +72,7 @@ class FiniteDiscreteDistribution(DiscreteDistribution):
         return self.moment(1)
 
     def var(self) -> float:
-        """Return ``sum((x - mean)**2 * p(x))``, the central form, which is never negative.
+        """Return ``sum((x - mean)**2 * p(x))``, the central form, non-negative for valid masses.
 
         ``E[X**2] - mean**2`` can land a hair below zero for a near-degenerate law, which
         would make ``std`` raise.

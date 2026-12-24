@@ -63,7 +63,8 @@ class ToyGeometric(DiscreteDistribution):
 
     def _ppf(self, q: float) -> float:
         """Return ``ceil(log(1 - q) / log(0.5))``, at least 1."""
-        return math.inf if q == 1.0 else max(1.0, float(math.ceil(math.log1p(-q) / math.log(0.5))))
+        n = math.inf if q == 1.0 else max(1.0, float(math.ceil(math.log1p(-q) / math.log(0.5))))
+        return n + (self.cdf(n) < q) - (n > 1.0 and self.cdf(n - 1.0) >= q)
 
     def mean(self) -> float:
         """Return the mean, 2."""

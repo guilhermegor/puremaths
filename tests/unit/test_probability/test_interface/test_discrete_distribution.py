@@ -160,3 +160,11 @@ def test_logcdf_is_log_of_cdf(toy_discrete: FiniteDiscreteDistribution) -> None:
 def test_cumhazard_is_minus_log_sf(toy_discrete: FiniteDiscreteDistribution) -> None:
     """``cumhazard(2) = log 2``."""
     assert toy_discrete.cumhazard(2.0) == pytest.approx(math.log(2.0))
+
+
+@pytest.mark.parametrize("x", [29.0, 31.0, 50.0])
+def test_infinite_law_ppf_inverts_cdf_far_out(
+    toy_geometric: DiscreteDistribution, *, x: float
+) -> None:
+    """The log quotient lands a hair off an integer here."""
+    assert toy_geometric.ppf(toy_geometric.cdf(x)) == x
