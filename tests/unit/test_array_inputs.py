@@ -246,7 +246,7 @@ def test_public_function_complex_input_raises_type_error(
     value : object
         Complex array or list.
     """
-    dict_values = dict.fromkeys(_array_parameters(func), LIST_VECTOR)
+    dict_values = _samples(func, str_container="array")
     dict_values[str_parameter] = value
     with pytest.raises(TypeError, match="complex values are not accepted"):
         _call(func, dict_values=dict_values)
