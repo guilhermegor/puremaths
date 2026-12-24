@@ -76,11 +76,11 @@ from the open branches. A parameter missing from a row already has its target na
 | `numerical.interpolation` (in review) | `arr_x` → `array_x`; `arr_y` → `array_y`; `arr_x_new` → `array_x_new` |
 | `numerical.root_finding` (in review) | `func` → `fn_function`; `deriv` → `fn_derivative`; `jac` → `fn_jacobian`; `low`, `high` → `float_low`, `float_high`; `x0`, `x1` → `float_x0`, `float_x1`; `newton_system`'s `x0` → `array_x0`; `tol` → `float_tolerance`; `max_iter` → `int_max_iterations` |
 | `numerical.least_squares` (in review) | `model` → `fn_model`; `xdata` → `array_x`; `ydata` → `array_y`; `p0` → `array_parameters0`; `jac` → `fn_jacobian`; `tol` → `float_tolerance`; `max_iter` → `int_max_iterations`; `damping` → `float_damping` |
-| `numerical.differentiation` (in review) | `func` → `fn_function`; `x` → `float_x`; `h` → `float_step`; `levels` → `int_levels`; `derivative` → `int_derivative`; `error_order` → `int_error_order` |
+| `numerical.differentiation` | `func` → `fn_function`; `x` → `float_x`; `h` → `float_step`; `levels` → `int_levels`; `derivative` → `int_derivative`; `error_order` → `int_error_order` |
 | `numerical.integration` (in review) | `y` → `array_y`; `x` → `array_x`; `dx` → `float_step`; `func` → `fn_function`; `low`, `high` → `float_low`, `float_high`; `points` → `int_points`; `tol` → `float_tolerance`; `max_evaluations` → `int_max_evaluations` |
 | `linear_algebra.core` (in review) | `arr_left`, `arr_right` → `array_left`, `array_right`; `arr_input` → `array_matrix`; `arr_matrix` → `array_matrix`; `arr_coefficients` → `array_coefficients`; `arr_constants` → `array_constants` |
-| `statistics.descriptive`: `central_tendency`, `dispersion`, `moments`, `quantiles` (in review) | `array_input` → `array_sample`; `array_returns` stays |
-| `statistics.descriptive.covariance` (in review) | `covariance` and `correlation`: `array_x`, `array_y` → `array_sample_1`, `array_sample_2` |
+| `statistics.descriptive`: `central_tendency`, `dispersion`, `moments`, `quantiles` | `array_input` → `array_sample`; `array_returns` stays |
+| `statistics.descriptive.covariance` | `covariance` and `correlation`: `array_x`, `array_y` → `array_sample_1`, `array_sample_2` |
 | `probability.interface` (in review) | `x` → `float_x`; `q` → `float_q`; `k` → `int_order`; `confidence` → `float_confidence` |
 
 ---

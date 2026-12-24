@@ -124,7 +124,7 @@ built-ins, so an existing `except` clause keeps working.
 | result not representable, or not accurate enough | `PrecisionError` | `ArithmeticError` |
 | a function returning a bare value did not converge | `ConvergenceError` | `RuntimeError` |
 
-- A solver that returns a result object does not raise on non-convergence: it returns
+- **Proposed:** a solver that returns a result object does not raise on non-convergence: it returns
   `converged=False`, as the root finders and least squares already do.
 - Users import them from `puremaths.errors`, a folder whose `__init__.py` re-exports the classes
   from `_internal`. The package root cannot hold an `errors.py` module beside its subpackages.
@@ -158,7 +158,7 @@ No algorithm is written twice. **Proposed** homes:
 | several modules of one section | a private module (`_name.py`) in that section |
 | several sections | `puremaths._internal` |
 
-A real algorithm, such as a triangular solve, is public in the lowest layer that owns it and is
+**Proposed:** a real algorithm, such as a triangular solve, is public in the lowest layer that owns it and is
 imported from there.
 
 **Not yet in the code:** `numerical` has its own linear solve and back substitution beside those of
