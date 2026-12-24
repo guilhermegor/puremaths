@@ -6,7 +6,8 @@ Rules for this section only. Layers, errors, the numerical contract and sharing 
 await the owner (#75).
 
 - One class per law, subclassing `DiscreteDistribution`, `FiniteDiscreteDistribution` or
-  `ContinuousDistribution`. `FiniteDiscreteDistribution` arrives with PR #55.
+  `ContinuousDistribution`. These base classes, and the `support()`/`points()` split below, arrive
+  with PR #55.
 - Method names follow SciPy (`pdf`, `pmf`, `cdf`, `ppf`, `sf`, `isf`, `rvs`); SciPy is the test
   oracle.
 - `support()` returns the two bounds. A finite discrete law lists its mass points in `points()`.

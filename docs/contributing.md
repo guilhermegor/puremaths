@@ -49,7 +49,7 @@ dependent data, vector or matrix. That rule is decided. The other names in this 
 | start values | `float_x0`, `float_x1`, `array_x0`, `array_parameters0` |
 | tolerance; step | `float_tolerance`; `float_step` |
 | iteration and evaluation limits | `int_max_iterations`, `int_max_evaluations` |
-| a probability; a confidence level | `float_q`; `float_confidence` |
+| a quantile level (`ppf`, `isf`); a success probability; a confidence level | `float_q`; `float_p`; `float_confidence` |
 | degrees of freedom | `float_degrees_of_freedom` (`_numerator`, `_denominator`) |
 | an option | `str_<what>`, `bool_<what>` |
 

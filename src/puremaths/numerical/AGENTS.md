@@ -11,7 +11,8 @@ await the owner (#75).
   raises when it cannot reach its tolerance (**proposed**).
 - Every iteration has a limit, and every tolerance is validated.
 - A callable's NaN or wrongly shaped output raises; it is never read as a number.
-- Solve linear systems with `puremaths.linear_algebra`, never a local copy.
+- Solve linear systems with `puremaths.linear_algebra`, never a local copy. The solvers in review
+  still carry their own.
 - Helpers shared by several modules here (finite differences, option checks) go in a private
   module of this folder (**proposed**).
 - `numerical` and `special` do not import each other.

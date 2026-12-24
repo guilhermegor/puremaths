@@ -65,8 +65,9 @@ dataclasses with no behaviour, defined beside the functions that return them.
 def one_sample_t_test(array_sample: ArrayLike, *, float_mean: float) -> HypothesisTestResult: ...
 ```
 
-`HypothesisTestResult` holds `float_statistic`, `float_p_value` and `tuple_degrees_of_freedom`
-(empty when the test has none, two entries for an F statistic). The caller compares the p-value with
+`HypothesisTestResult` holds `float_statistic`, `float_p_value` (`float | None`),
+`tuple_degrees_of_freedom` (empty when the test has none, two entries for an F statistic) and
+`dict_critical_values` (empty when a p-value exists). The caller compares the p-value with
 a significance level, which is never stored in the result.
 
 - **Critical values only.** Anderson–Darling and KPSS publish tables. Where no published formula
@@ -114,7 +115,9 @@ summation defaults. **Not yet in the code:** that split is in review
 ## Errors
 
 The package raises one standard set of errors. **Proposed** set: the three package errors subclass
-built-ins, so an existing `except` clause keeps working.
+built-ins. An `except` clause on that base keeps working; one on a different built-in does not, so
+`except OverflowError` or `except RuntimeError` around `special` would stop catching. Nothing is
+released yet, so the break is accepted.
 
 | Situation | Error | Base |
 |-----------|-------|------|
@@ -136,13 +139,15 @@ Check inputs with guard clauses and early returns, not nested `if`s.
 
 ## Numerical contract
 
-**Proposed.** Inside the stated domain, the documented error holds. Outside it, the call raises. A
-silent wrong value is never acceptable.
+**Proposed.** Inside the stated domain, the documented error holds, or a solver that returns a
+result object reports `converged=False`. Outside it, the call raises. A silent wrong value is never
+acceptable.
 
 - Every module page states its domain and its error, under *From formula to code*.
-- Every module has one property test: for generated input, the function either raises or agrees with
-  the oracle within the documented error.
-- Non-finite input raises `ValueError`.
+- Every module has one property test: for generated input, the function raises, reports
+  `converged=False`, or agrees with the oracle within the documented error.
+- NaN input raises `ValueError`. Each function states whether it accepts infinity (`cdf(inf)` is
+  well defined).
 
 **Not yet in the code:** most pages state no domain; the property test is not everywhere, and
 `hypothesis` is not yet a development dependency on `main`; the distribution interface lets NaN
@@ -166,6 +171,9 @@ imported from there.
 option check.
 
 ## Adding a module
+
+The family shape, the errors and the property test below are **proposed**. Until they are
+accepted, raise the built-in errors and follow the closest existing module.
 
 1. Pick the lowest layer that owns the question. A folder holds subpackages or modules, never both.
 2. Write `src/puremaths/<part>/<module>.py`: names from
