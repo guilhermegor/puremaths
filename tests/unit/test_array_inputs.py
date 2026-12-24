@@ -5,7 +5,7 @@ import importlib
 import inspect
 import math
 import pkgutil
-from typing import get_args, get_type_hints
+from typing import get_args, get_origin, get_type_hints
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -15,7 +15,7 @@ import puremaths
 
 
 SET_MATRIX_PARAMETERS = {"array_data"}
-DICT_SCALAR_ARGUMENTS = {"float_q": 0.5}
+DICT_SCALAR_ARGUMENTS = {"float_q": 0.5, "func": lambda v: v - 1.0}
 LIST_VECTOR = [1, 2, 3, 4, 5]
 LIST_ROWS = [range(1, 4), range(2, 8, 2), range(9, 6, -1), range(1, 10, 4)]
 DICT_VECTORS = {
@@ -42,11 +42,13 @@ def _is_array_like(hint: object) -> bool:
     -------
     bool
         ``True`` for ``ArrayLike``, whether it is a type alias or a flattened union.
+        A callable that returns one is not an array.
     """
     tuple_args = get_args(hint)
     list_missing = [member for member in get_args(ArrayLike) if member not in tuple_args]
     bool_flattened = bool(get_args(ArrayLike)) and not list_missing
-    return hint == ArrayLike or ArrayLike in tuple_args or bool_flattened
+    bool_names_it = hint == ArrayLike or ArrayLike in tuple_args or bool_flattened
+    return get_origin(hint) is not Callable and bool_names_it
 
 
 def _array_parameters(func: Callable[..., object]) -> tuple[str, ...]:
@@ -143,7 +145,8 @@ def _result(func: Callable[..., object], *, str_container: str) -> list[object]:
         name: dict_kinds[name in SET_MATRIX_PARAMETERS][str_container]
         for name in _array_parameters(func)
     }
-    return np.asarray(_call(func, dict_values=dict_values)).tolist()
+    cls_result = _call(func, dict_values=dict_values)
+    return np.asarray(getattr(cls_result, "root", cls_result)).tolist()
 
 
 def test_discovery_finds_the_public_array_functions() -> None:
