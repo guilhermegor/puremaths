@@ -41,6 +41,9 @@ whose root is $r \approx 8.5274\%$.
   exactly a root is accepted, and a NaN value raises. Newton raises on a zero or infinite
   derivative; secant on a flat or infinitely steep chord.
 - Running out of `max_iter` does not raise: `converged` is `False` and the last iterate is returned.
+- `converged` is a test on the step (or bracket), not on the residual. Newton and secant can
+  report it far from a root when a step is tiny, as for `1/x` from `1e-13`; check `f(root)`
+  when that matters.
 - The finite-difference derivative is central with step $6\cdot10^{-6}\max(1,|x|)$, close to the
   optimal $\varepsilon^{1/3}$ for double precision.
 - `newton_system` solves the linear system by Gaussian elimination with partial pivoting

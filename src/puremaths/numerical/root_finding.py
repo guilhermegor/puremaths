@@ -267,7 +267,8 @@ def newton_raphson(
     """Find a root of ``func`` from ``x0`` by Newton-Raphson.
 
     Quadratic convergence near a simple root, one function (and one derivative) evaluation
-    per iteration; may diverge from a poor start, which the ``converged`` flag reports.
+    per iteration; may diverge from a poor start. ``converged`` says that the last step was
+    small (or ``func`` exactly zero), not that ``func`` is near zero at the root.
 
     Parameters
     ----------
@@ -696,12 +697,12 @@ def newton_system(
     _check_options(tol=tol, max_iter=max_iter)
 
     def vector_func(x: NDArray[np.float64]) -> NDArray[np.float64]:
-        arr_f = as_float_array(func(x))
+        arr_f = as_float_array(func(x)).copy()
         _require_shape(arr_f, shape=x.shape, name="func(x)")
         return arr_f
 
     jacobian = _make_jacobian(vector_func, jac=jac)
-    arr_x0 = as_float_array(x0)
+    arr_x0 = as_float_array(x0).copy()
     _require_shape(arr_x0, shape=(arr_x0.size,), name="x0")
     state, int_iter, bool_ok = _drive(
         lambda s: _vector_step(vector_func, jacobian=jacobian, state=s),

@@ -453,3 +453,21 @@ def test_scalar_solvers_converge_on_random_problems(*, solver: Callable, int_flo
     """The agreement property is not vacuous: most random problems do converge."""
     list_results = [_attempt(solver, seed=seed) for seed in range(INT_SEEDS)]
     assert sum(bool(r and r.converged) for r in list_results) >= int_floor
+
+
+def _residual_into(v: np.ndarray, *, buffer: np.ndarray) -> np.ndarray:
+    """Write ``v - (1, 2)`` into ``buffer`` and return that same array."""
+    buffer[:] = v - np.array([1.0, 2.0])
+    return buffer
+
+
+def test_newton_system_accepts_function_reusing_its_output_buffer() -> None:
+    """The finite difference must not subtract the buffer from itself."""
+    func = partial(_residual_into, buffer=np.zeros(2))
+    np.testing.assert_allclose(newton_system(func, x0=[0.0, 0.0]).root, [1.0, 2.0])
+
+
+def test_newton_system_root_does_not_alias_the_start() -> None:
+    """A start that is already the root is returned as a copy."""
+    arr_x0 = np.array([1.0, 2.0])
+    assert newton_system(lambda v: v - np.array([1.0, 2.0]), x0=arr_x0).root is not arr_x0
