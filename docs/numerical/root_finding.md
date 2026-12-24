@@ -38,7 +38,7 @@ whose root is $r \approx 8.5274\%$.
   neither underflow nor overflow. `newton_system` divides each equation by its largest
   coefficient, so the units of an equation do not decide the pivot.
 - Bracketing solvers raise `ValueError` when $f(a)$ and $f(b)$ share a strict sign. An end that is
-  exactly a root is accepted, and a NaN value raises. Newton raises on a zero or infinite
+  exactly a root is accepted; a NaN value or an infinite end raises. Newton raises on a zero or infinite
   derivative; secant on a flat or infinitely steep chord.
 - Running out of `max_iter` does not raise: `converged` is `False` and the last iterate is returned.
 - `converged` is a test on the step (or bracket), not on the residual. Newton and secant can

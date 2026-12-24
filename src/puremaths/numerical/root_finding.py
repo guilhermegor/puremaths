@@ -103,6 +103,15 @@ def _reject_nan(func: Callable[[float], float]) -> Callable[[float], float]:
 
 
 @type_checker
+def _ordered_bounds(low: float, *, high: float) -> tuple[float, float]:
+    """Return the two ends in increasing order, raising when either is not finite."""
+    float_low, float_high = sorted((float(low), float(high)))
+    if not (math.isfinite(float_low) and math.isfinite(float_high)):
+        raise ValueError(f"bracket ends must be finite, got {low}, {high}")
+    return float_low, float_high
+
+
+@type_checker
 def _check_bracket(*, f_low: float, f_high: float) -> None:
     """Raise when the end values share a strict sign, so no root is guaranteed inside."""
     if f_low != 0 and f_high != 0 and (f_low > 0) == (f_high > 0):
@@ -195,8 +204,8 @@ def bisection(
     Raises
     ------
     ValueError
-        If ``func(low)`` and ``func(high)`` share a strict sign, ``func`` returns NaN, or
-        the options are invalid.
+        If ``func(low)`` and ``func(high)`` share a strict sign, ``func`` returns NaN, an
+        end is not finite, or the options are invalid.
 
     Notes
     -----
@@ -209,7 +218,7 @@ def bisection(
        Cambridge University Press, 2007. ISBN 978-0-521-88068-8. Chap. 9.
     """
     _check_options(tol=tol, max_iter=max_iter)
-    float_low, float_high = sorted((float(low), float(high)))
+    float_low, float_high = _ordered_bounds(low, high=high)
     func = _reject_nan(func)
     float_f_low, float_f_high = func(float_low), func(float_high)
     _check_bracket(f_low=float_f_low, f_high=float_f_high)
@@ -329,7 +338,7 @@ def newton_raphson(
     slope = deriv if deriv is not None else _central_slope(func)
     point, int_iter, bool_ok = _drive(
         lambda p: _newton_step(func, slope=slope, point=p),
-        converged=lambda p: p.step <= _slack(tol, x=p.x) or p.fx == 0,
+        converged=lambda p: math.isfinite(p.x) and (p.step <= _slack(tol, x=p.x) or p.fx == 0),
         state=_Point(float(x0), func(float(x0)), math.inf),
         max_iter=max_iter,
     )
@@ -416,7 +425,7 @@ def secant(
         raise ValueError("the two starting points must be distinct")
     chord, int_iter, bool_ok = _drive(
         lambda c: _secant_step(func, chord=c),
-        converged=lambda c: c.step <= _slack(tol, x=c.x) or c.fx == 0,
+        converged=lambda c: math.isfinite(c.x) and (c.step <= _slack(tol, x=c.x) or c.fx == 0),
         state=_secant_start(func, x0=float(x0), x1=float(x1)),
         max_iter=max_iter,
     )
@@ -535,8 +544,8 @@ def brent(
     Raises
     ------
     ValueError
-        If ``func(low)`` and ``func(high)`` share a strict sign, ``func`` returns NaN, or
-        the options are invalid.
+        If ``func(low)`` and ``func(high)`` share a strict sign, ``func`` returns NaN, an
+        end is not finite, or the options are invalid.
 
     Notes
     -----
@@ -548,7 +557,7 @@ def brent(
        Englewood Cliffs: Prentice-Hall, 1973. ISBN 0-13-022335-2. Chap. 4.
     """
     _check_options(tol=tol, max_iter=max_iter)
-    float_low, float_high = sorted((float(low), float(high)))
+    float_low, float_high = _ordered_bounds(low, high=high)
     func = _reject_nan(func)
     float_f_low, float_f_high = func(float_low), func(float_high)
     _check_bracket(f_low=float_f_low, f_high=float_f_high)
@@ -688,8 +697,8 @@ def _vector_step(
 def _vector_done(state: _Vector, *, tol: float) -> bool:
     """Stop when every step component is within its own tolerance, or ``F`` is zero."""
     arr_slack = tol + INT_ULP_FACTOR * sys.float_info.epsilon * np.abs(state.x)
-    bool_small = np.isfinite(state.x).all() and (state.step <= arr_slack).all()
-    return bool(bool_small or not np.any(state.fx))
+    bool_done = (state.step <= arr_slack).all() or not np.any(state.fx)
+    return bool(np.isfinite(state.x).all() and bool_done)
 
 
 @type_checker

@@ -549,3 +549,30 @@ def test_newton_system_finite_difference_keeps_a_structural_zero_in_domain() -> 
     """The second equation ignores ``v[0]``, which must not be resampled outside ``log``."""
     result = newton_system(lambda v: [math.log(v[0]) + 14, v[1] - 1], x0=[1e-6, 0.0])
     np.testing.assert_allclose(result.root, [math.exp(-14), 1.0], rtol=1e-9)
+
+
+def _bell(x: float) -> float:
+    """``1 / (1 + x**2)``, which has no root but evaluates to zero at infinity."""
+    return 1 / (1 + x * x)
+
+
+def test_newton_infinite_iterate_with_zero_value_is_not_converged() -> None:
+    """A near-flat start steps to infinity, where the function underflows to zero."""
+    result = newton_raphson(_bell, x0=1e-320, deriv=lambda x: -2 * x / (1 + x * x) ** 2)
+    assert result.converged is False
+
+
+def test_newton_system_infinite_iterate_with_zero_value_is_not_converged() -> None:
+    """The same holds for the vector solver."""
+    with np.errstate(over="ignore"):
+        result = newton_system(
+            lambda v: [_bell(v[0])], x0=[1e-320], jac=lambda v: [[-2 * v[0]]], max_iter=1
+        )
+    assert result.converged is False
+
+
+@pytest.mark.parametrize("solver", [bisection, brent])
+def test_bracketing_solvers_reject_infinite_end(solver: Callable) -> None:
+    """``exp(-inf)`` is zero, but minus infinity is not a root."""
+    with pytest.raises(ValueError, match="finite"):
+        solver(math.exp, low=float("-inf"), high=0.0)
