@@ -339,7 +339,9 @@ def newton_raphson(
         If the derivative is zero or infinite at an iterate, ``tol`` is not positive and
         finite, or ``max_iter`` is below 1.
     Exception
-        Whatever the caller's function raises propagates unchanged.
+        Whatever the caller's function raises propagates unchanged, except a ``ValueError``
+        or ``ArithmeticError`` from the widened finite-difference sample (no ``deriv``),
+        which is suppressed and leaves that derivative at zero.
 
     Notes
     -----
@@ -772,7 +774,9 @@ def newton_system(
         If the Jacobian is singular, ``x0`` is empty, ``x0``, ``func(x)`` or ``jac(x)`` has the
         wrong shape, ``tol`` is not positive and finite, or ``max_iter`` is below 1.
     Exception
-        Whatever the caller's function raises propagates unchanged.
+        Whatever the caller's function raises propagates unchanged, except a ``ValueError``
+        or ``ArithmeticError`` from the widened finite-difference sample (no ``jac``),
+        which is suppressed and leaves that Jacobian entry at zero.
 
     Notes
     -----

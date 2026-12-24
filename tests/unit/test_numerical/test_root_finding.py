@@ -644,3 +644,28 @@ def test_newton_system_empty_start_raises() -> None:
     """There is nothing to solve for, so nothing converged."""
     with pytest.raises(ValueError, match="at least one unknown"):
         newton_system(lambda v: v, x0=[])
+
+
+LIST_COMPLEX = [complex, np.complex128]
+
+
+@pytest.mark.parametrize("cls_complex", LIST_COMPLEX)
+def test_newton_system_refuses_complex_function_values(cls_complex: type) -> None:
+    """A zero imaginary part is complex too; it must not be dropped."""
+    with pytest.raises(TypeError, match="complex"):
+        newton_system(lambda v: [cls_complex(v[0] - 1.0)], x0=[0.0])
+
+
+@pytest.mark.parametrize("cls_complex", LIST_COMPLEX)
+def test_newton_system_refuses_complex_jacobian_values(cls_complex: type) -> None:
+    """The analytic Jacobian goes through the same conversion."""
+    with pytest.raises(TypeError, match="complex"):
+        newton_system(lambda v: v - 1.0, x0=[0.0], jac=lambda v: [[cls_complex(1.0)]])
+
+
+@pytest.mark.parametrize("cls_complex", LIST_COMPLEX)
+@pytest.mark.parametrize("solver", LIST_SOLVERS)
+def test_scalar_solvers_refuse_complex_values(*, solver: Callable, cls_complex: type) -> None:
+    """A complex value has no sign and no root to report."""
+    with pytest.raises(TypeError):
+        solver(lambda x: cls_complex(x * x - 2), low=1.0, high=2.0)

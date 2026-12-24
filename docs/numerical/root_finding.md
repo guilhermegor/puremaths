@@ -41,7 +41,9 @@ whose root is $r \approx 8.5274\%$.
   regular system whose unknowns differ by about `1e16`, such as `v0 + 1e-16*v1 = 2` with
   `v0 - 1e-16*v1 = 0`, raises "singular Jacobian". Rescale the unknowns first.
 - An exception raised by your function propagates unchanged, for example `OverflowError`
-  when an iterate runs far away.
+  when an iterate runs far away. The one exception: without `deriv`/`jac`,
+  `newton_raphson` and `newton_system` suppress a `ValueError` or `ArithmeticError` raised by the
+  widened finite-difference sample and keep that derivative at zero.
 - Bracketing solvers raise `ValueError` when $f(a)$ and $f(b)$ share a strict sign. An end that is
   exactly a root is accepted; a NaN value or an infinite end raises. Newton raises on a zero or infinite
   derivative; secant on a flat or infinitely steep chord.

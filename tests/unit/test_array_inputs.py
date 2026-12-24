@@ -15,7 +15,7 @@ import puremaths
 
 
 SET_MATRIX_PARAMETERS = {"array_data"}
-DICT_SCALAR_ARGUMENTS = {"float_q": 0.5, "func": lambda v: (v - 1.0) * (v - 4.0)}
+DICT_SCALAR_ARGUMENTS = {"float_q": 0.5}
 LIST_VECTOR = [1, 2, 3, 4, 5]
 LIST_ROWS = [range(1, 4), range(2, 8, 2), range(9, 6, -1), range(1, 10, 4)]
 DICT_VECTORS = {
@@ -97,6 +97,9 @@ LIST_FUNCTIONS = [func for func in LIST_PUBLIC if _array_parameters(func)]
 LIST_PARAMETERS = [(func, name) for func in LIST_FUNCTIONS for name in _array_parameters(func)]
 
 
+DICT_CALLBACKS = {"func": lambda v: (v - 1.0) * (v - 4.0)}
+
+
 def _call(func: Callable[..., object], *, dict_values: dict[str, object]) -> object:
     """Call ``func`` with ``dict_values`` and the scalar arguments it requires.
 
@@ -115,11 +118,12 @@ def _call(func: Callable[..., object], *, dict_values: dict[str, object]) -> obj
     cls_signature = inspect.signature(func)
     dict_all = {
         name: value
-        for name, value in DICT_SCALAR_ARGUMENTS.items()
+        for name, value in (DICT_SCALAR_ARGUMENTS | DICT_CALLBACKS).items()
         if name in cls_signature.parameters
     } | dict_values
     str_first = next(iter(cls_signature.parameters))
-    return func(dict_all.pop(str_first), **dict_all)
+    cls_result = func(dict_all.pop(str_first), **dict_all)
+    return getattr(cls_result, "root", cls_result)
 
 
 def _result(func: Callable[..., object], *, str_container: str) -> list[object]:
@@ -145,8 +149,7 @@ def _result(func: Callable[..., object], *, str_container: str) -> list[object]:
         name: dict_kinds[name in SET_MATRIX_PARAMETERS][str_container]
         for name in _array_parameters(func)
     }
-    cls_result = _call(func, dict_values=dict_values)
-    return np.asarray(getattr(cls_result, "root", cls_result)).tolist()
+    return np.asarray(_call(func, dict_values=dict_values)).tolist()
 
 
 def test_discovery_finds_the_public_array_functions() -> None:
