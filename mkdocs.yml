@@ -23,6 +23,11 @@ nav:
               - Discrete distribution: probability/interface/discrete_distribution.md
               - Finite discrete distribution: probability/interface/finite_discrete_distribution.md
               - Continuous distribution: probability/interface/continuous_distribution.md
+          - Discrete distributions:
+              - Bernoulli: probability/discrete/bernoulli.md
+              - Binomial: probability/discrete/binomial.md
+              - Geometric: probability/discrete/geometric.md
+              - Poisson: probability/discrete/poisson.md
       - Linear algebra:
           - linear_algebra/index.md
           - Core operations: linear_algebra/core.md
