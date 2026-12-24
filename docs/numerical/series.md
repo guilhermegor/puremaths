@@ -26,10 +26,19 @@ $c_k = f^{(k)}(x) / k!$.
 
 - Without the limit, the error reaches 7e-3 at order 6 and 1e-1 at order 8, already at 0.5 from
   the pole.
-- **The last row is the warning.** The step grows with $|x|$ and ignores singularities. Pass
-  `h` when the function varies on a scale shorter than that. A step that is too small returns
-  noise, which cannot be detected.
-- Cost: at most 21 evaluations; memory $O(1)$.
+- **The last row is why there is a check.** The step grows with $|x|$ and ignores
+  singularities. With `h=None` each coefficient is computed again at $h/2$, and
+  `ArithmeticError` is raised when the two differ by more than 2% and by more than $10^{-4}$
+  of the largest coefficient past $c_0$ (the floor lets true zeros through).
+- On the points above, the relative difference was at most 8e-3 where the error was at most
+  1e-2, and 1e-1 or more where the error passed 10%.
+- **Limit of the check.** It is a heuristic: two steps can agree and both be wrong, for
+  instance on a periodic function sampled near a multiple of its period. It can also refuse
+  a usable result, such as a zero coefficient beside no larger one ($t^6$ at 0). When you
+  pass `h`, **no check is made**, and a bad step returns a wrong value silently.
+- The step is not made independent of $|x|$: that would fix `sin` at 1000 (error of $c_4$
+  1e-5) and break `log`, `sqrt` and `1/t` far from zero.
+- Cost: at most 42 evaluations (21 with `h`); memory $O(1)$.
 
 ## Usage
 

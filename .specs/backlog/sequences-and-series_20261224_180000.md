@@ -19,3 +19,4 @@ Branch `feat/31-sequences-and-series`.
   and `1/(1-x)` (points up to 5, at least 0.5 from the pole) is 1.2e-4, order 6 reaches 7e-3.
 - Richardson on the whole stencil was measured and left out: more accurate on smooth points,
   but its larger steps cross the pole of `1/(1-x)` near 0.9.
+- With `h=None` every coefficient is checked against half the step (relative 2e-2, floor 1e-4).

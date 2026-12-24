@@ -6,6 +6,7 @@ import math
 import numpy as np
 import pytest
 
+from puremaths.numerical.differentiation import optimal_step
 from puremaths.numerical.series import taylor_coefficients
 
 
@@ -122,3 +123,72 @@ def test_taylor_coefficients_explicit_step_is_used() -> None:
     arr_got = taylor_coefficients(lambda t: t * t, x=1.0, order=2, h=0.25)
 
     np.testing.assert_array_equal(arr_got, [1.0, 2.0, 1.0])
+
+
+@pytest.mark.parametrize(
+    ("func", "x", "order"),
+    [
+        (math.sin, 1000.0, 3),
+        (math.sin, 1000.0, 4),
+        (math.sin, 10000.0, 2),
+        (math.sin, 1e6, 1),
+        (_geometric, 0.99, 4),
+        (_geometric, 0.999, 3),
+    ],
+)
+def test_taylor_coefficients_unreliable_default_step_raises(
+    *, func: Callable[[float], float], x: float, order: int
+) -> None:
+    """Cases whose default step is off by 10% or more are refused.
+
+    Parameters
+    ----------
+    func : Callable[[float], float]
+        Function.
+    x : float
+        Centre.
+    order : int
+        Degree.
+    """
+    with pytest.raises(ArithmeticError, match="pass h"):
+        taylor_coefficients(func, x=x, order=order)
+
+
+@pytest.mark.parametrize(
+    ("func", "x", "order"),
+    [
+        (math.exp, 20.0, 4),
+        (math.exp, 100.0, 4),
+        (math.sin, 100.0, 4),
+        (math.sin, math.pi, 4),
+        (math.sin, 1000.0, 2),
+        (_geometric, 0.9, 4),
+        (_geometric, 0.99, 2),
+        (math.log, 1e6, 4),
+        (math.sqrt, 100.0, 4),
+        (lambda _: 7.0, 3.0, 4),
+        (lambda t: 2 * t + 3, 0.3, 4),
+    ],
+)
+def test_taylor_coefficients_reliable_default_step_returns(
+    *, func: Callable[[float], float], x: float, order: int
+) -> None:
+    """The check lets accurate results and true zeros through.
+
+    Parameters
+    ----------
+    func : Callable[[float], float]
+        Function.
+    x : float
+        Centre.
+    order : int
+        Degree.
+    """
+    assert taylor_coefficients(func, x=x, order=order).shape == (order + 1,)
+
+
+def test_taylor_coefficients_explicit_step_is_not_checked() -> None:
+    """The step refused by default is used as given when passed."""
+    float_h = optimal_step(1000.0, derivative=4)
+
+    assert taylor_coefficients(math.sin, x=1000.0, order=4, h=float_h).shape == (5,)
