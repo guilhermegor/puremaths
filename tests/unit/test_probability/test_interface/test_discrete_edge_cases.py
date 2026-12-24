@@ -149,16 +149,17 @@ def test_cdf_of_nan_is_nan(toy_discrete: FiniteDiscreteDistribution) -> None:
     assert math.isnan(toy_discrete.cdf(math.nan))
 
 
-def test_entropy_of_a_nan_mass_is_nan(nan_mass_discrete: FiniteDiscreteDistribution) -> None:
+def test_entropy_of_a_nan_mass_raises(nan_mass_discrete: FiniteDiscreteDistribution) -> None:
     """A NaN mass is not silently dropped from the sum."""
-    assert math.isnan(nan_mass_discrete.entropy())
+    with pytest.raises(ValueError, match="finite and non-negative"):
+        nan_mass_discrete.entropy()
 
 
 def test_entropy_of_a_negative_mass_raises(
     negative_mass_discrete: FiniteDiscreteDistribution,
 ) -> None:
     """A negative probability is a bug upstream, as in ``logpmf``."""
-    with pytest.raises(ValueError, match="domain|positive"):
+    with pytest.raises(ValueError, match="finite and non-negative"):
         negative_mass_discrete.entropy()
 
 
@@ -179,3 +180,45 @@ def test_ppf_of_one_skips_a_trailing_zero_mass(
 ) -> None:
     """The quantile of 1 is the last point that carries mass."""
     assert short_sum_discrete.ppf(1.0) == 48.0
+
+
+@pytest.mark.parametrize(
+    ("name", "tuple_argument"),
+    [
+        ("support", ()),
+        ("cdf", (1.0,)),
+        ("ppf", (0.5,)),
+        ("isf", (0.5,)),
+        ("mean", ()),
+        ("var", ()),
+        ("moment", (2,)),
+        ("skewness", ()),
+        ("kurtosis", ()),
+        ("entropy", ()),
+    ],
+)
+def test_every_summary_refuses_a_negative_mass(
+    negative_mass_discrete: FiniteDiscreteDistribution,
+    *,
+    name: str,
+    tuple_argument: tuple,
+) -> None:
+    """One shared check, so no summary returns a number for an invalid law."""
+    with pytest.raises(ValueError, match="finite and non-negative"):
+        getattr(negative_mass_discrete, name)(*tuple_argument)
+
+
+@pytest.mark.parametrize(
+    ("str_fixture", "str_message"),
+    [
+        ("infinite_mass_discrete", "finite and non-negative"),
+        ("excess_mass_discrete", "above 1"),
+        ("repeated_point_discrete", "listed once"),
+    ],
+)
+def test_an_invalid_law_raises(
+    request: pytest.FixtureRequest, *, str_fixture: str, str_message: str
+) -> None:
+    """Infinite masses, a total above 1 and repeated points are refused."""
+    with pytest.raises(ValueError, match=str_message):
+        request.getfixturevalue(str_fixture).mean()

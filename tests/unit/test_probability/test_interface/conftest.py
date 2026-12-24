@@ -50,6 +50,15 @@ class PointMass(FiniteDiscreteDistribution):
         return tuple(self._dict_mass)
 
 
+class RepeatedPoint(PointMass):
+    """A law that lists its first point twice."""
+
+    def points(self) -> tuple[float, ...]:
+        """Return the points with the first one repeated."""
+        tuple_point = super().points()
+        return (*tuple_point, tuple_point[0])
+
+
 class ToyGeometric(DiscreteDistribution):
     """Trials up to the first success of a fair coin: infinitely many points, closed forms."""
 
@@ -219,6 +228,24 @@ def nan_mass_discrete() -> PointMass:
 def negative_mass_discrete() -> PointMass:
     """Return a law with a negative mass."""
     return PointMass({1.0: 1.5, 2.0: -0.5})
+
+
+@pytest.fixture
+def infinite_mass_discrete() -> PointMass:
+    """Return a law with an infinite mass."""
+    return PointMass({1.0: 0.5, 2.0: float("inf")})
+
+
+@pytest.fixture
+def excess_mass_discrete() -> PointMass:
+    """Return a law whose masses total 1.5."""
+    return PointMass({1.0: 0.75, 2.0: 0.75})
+
+
+@pytest.fixture
+def repeated_point_discrete() -> RepeatedPoint:
+    """Return a law that lists a point twice."""
+    return RepeatedPoint({1.0: 0.25, 2.0: 0.5})
 
 
 @pytest.fixture

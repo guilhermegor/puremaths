@@ -8,8 +8,11 @@ import math
 
 from puremaths._internal.utils.probability_checks import (
     check_finite_support,
+    check_masses,
     check_nonempty_support,
     check_probability,
+    check_total_mass,
+    check_unique_points,
 )
 from puremaths.probability.interface.discrete_distribution import DiscreteDistribution
 
@@ -21,8 +24,9 @@ class FiniteDiscreteDistribution(DiscreteDistribution):
     """A discrete distribution with finitely many points.
 
     A subclass implements ``pmf`` and ``points``. Every summary below is computed by summation
-    over the points, which is also the oracle a closed form is tested against. An empty tuple
-    of points, or one holding ``inf`` or NaN, is refused with a ``ValueError``.
+    over the points, which is also the oracle a closed form is tested against. Every summary
+    refuses an invalid law with a ``ValueError``: no points, a point that is not finite or is
+    listed twice, a mass that is negative or not finite, or masses that total more than 1.
     """
 
     @abstractmethod
@@ -35,7 +39,7 @@ class FiniteDiscreteDistribution(DiscreteDistribution):
         Raises
         ------
         ValueError
-            If there are no points, or one is not finite.
+            If the law is invalid (see the class docstring).
         """
         list_point = self._sorted_points(str_method="support")
         return list_point[0], list_point[-1]
@@ -54,7 +58,7 @@ class FiniteDiscreteDistribution(DiscreteDistribution):
         Raises
         ------
         ValueError
-            If there are no points, or one is not finite.
+            If the law is invalid (see the class docstring).
 
         References
         ----------
@@ -67,15 +71,26 @@ class FiniteDiscreteDistribution(DiscreteDistribution):
         return math.fsum(x**k * p for x in list_point if (p := self.pmf(x)) != 0.0)
 
     def mean(self) -> float:
-        """Return ``sum(x * p(x))``."""
+        """Return ``sum(x * p(x))``.
+
+        Raises
+        ------
+        ValueError
+            If the law is invalid (see the class docstring).
+        """
         self._sorted_points(str_method="mean")
         return self.moment(1)
 
     def var(self) -> float:
-        """Return ``sum((x - mean)**2 * p(x))``, the central form, non-negative for valid masses.
+        """Return ``sum((x - mean)**2 * p(x))``, the central form, which is never negative.
 
         ``E[X**2] - mean**2`` can land a hair below zero for a near-degenerate law, which
         would make ``std`` raise.
+
+        Raises
+        ------
+        ValueError
+            If the law is invalid (see the class docstring).
         """
         self._sorted_points(str_method="var")
         return self._central_moment(2)
@@ -86,7 +101,7 @@ class FiniteDiscreteDistribution(DiscreteDistribution):
         Raises
         ------
         ValueError
-            If the variance is zero, or there are no points, or one is not finite.
+            If the variance is zero, or the law is invalid (see the class docstring).
         """
         self._sorted_points(str_method="skewness")
         return self._standardised_moment(3)
@@ -97,7 +112,7 @@ class FiniteDiscreteDistribution(DiscreteDistribution):
         Raises
         ------
         ValueError
-            If the variance is zero, or there are no points, or one is not finite.
+            If the variance is zero, or the law is invalid (see the class docstring).
         """
         self._sorted_points(str_method="kurtosis")
         return self._standardised_moment(4) - 3.0
@@ -110,7 +125,7 @@ class FiniteDiscreteDistribution(DiscreteDistribution):
         Raises
         ------
         ValueError
-            If there are no points, or one is not finite.
+            If the law is invalid (see the class docstring).
 
         References
         ----------
@@ -129,7 +144,7 @@ class FiniteDiscreteDistribution(DiscreteDistribution):
         Raises
         ------
         ValueError
-            If there are no points, or one is not finite.
+            If the law is invalid (see the class docstring).
 
         References
         ----------
@@ -159,7 +174,7 @@ class FiniteDiscreteDistribution(DiscreteDistribution):
         Raises
         ------
         ValueError
-            If ``q`` is outside ``[0, 1]``, or there are no points, or one is not finite.
+            If ``q`` is outside ``[0, 1]``, or the law is invalid (see the class docstring).
         """
         check_probability(q, str_name="q")
         list_point = self._sorted_points(str_method="isf")
@@ -187,7 +202,7 @@ class FiniteDiscreteDistribution(DiscreteDistribution):
         Raises
         ------
         ValueError
-            If there are no points, or one is not finite.
+            If the law is invalid (see the class docstring).
         """
         list_point = self._sorted_points(str_method="_ppf")
         return next(
@@ -196,7 +211,7 @@ class FiniteDiscreteDistribution(DiscreteDistribution):
         )
 
     def _sorted_points(self, *, str_method: str) -> list[float]:
-        """Return the sorted points, refusing none at all or a non-finite one.
+        """Return the sorted points, the one gate where the law is validated.
 
         Parameters
         ----------
@@ -206,7 +221,12 @@ class FiniteDiscreteDistribution(DiscreteDistribution):
         tuple_point = self.points()
         check_nonempty_support(tuple_point, str_method=str_method)
         check_finite_support(tuple_point, str_method=str_method)
-        return sorted(tuple_point)
+        list_point = sorted(tuple_point)
+        check_unique_points(list_point, str_method=str_method)
+        list_mass = list(map(self.pmf, list_point))
+        check_masses(list_mass, str_method=str_method)
+        check_total_mass(list_mass, str_method=str_method)
+        return list_point
 
     def _central_moment(self, k: int) -> float:
         """Return ``E[(X - mean)**k]`` by summation."""

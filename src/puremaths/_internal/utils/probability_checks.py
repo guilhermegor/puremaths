@@ -123,3 +123,66 @@ def check_finite_support(tuple_support: tuple[float, ...], *, str_method: str) -
             f"{str_method}() sums over finite points and one is not finite: for infinitely "
             f"many, subclass DiscreteDistribution and override {str_method}()"
         )
+
+
+@type_checker
+def check_unique_points(list_point: list[float], *, str_method: str) -> None:
+    """Raise ``ValueError`` when a point of a finite law is listed twice.
+
+    Parameters
+    ----------
+    list_point : list[float]
+        The law's points.
+    str_method : str
+        The method that needs them, named in the error message.
+
+    Raises
+    ------
+    ValueError
+        If a point repeats.
+    """
+    if len(set(list_point)) != len(list_point):
+        raise ValueError(f"{str_method}() needs each point listed once, got a repeated one")
+
+
+@type_checker
+def check_masses(list_mass: list[float], *, str_method: str) -> None:
+    """Raise ``ValueError`` when a mass of a finite law cannot be a probability.
+
+    Parameters
+    ----------
+    list_mass : list[float]
+        The mass at each point.
+    str_method : str
+        The method that needs them, named in the error message.
+
+    Raises
+    ------
+    ValueError
+        If a mass is negative or not finite.
+    """
+    if not all(math.isfinite(p) and p >= 0.0 for p in list_mass):
+        raise ValueError(f"{str_method}() needs finite and non-negative masses")
+
+
+@type_checker
+def check_total_mass(list_mass: list[float], *, str_method: str) -> None:
+    """Raise ``ValueError`` when the masses of a finite law total more than 1.
+
+    A total below 1 is accepted, and so is one above it by rounding (relative ``1e-12``).
+
+    Parameters
+    ----------
+    list_mass : list[float]
+        The mass at each point.
+    str_method : str
+        The method that needs them, named in the error message.
+
+    Raises
+    ------
+    ValueError
+        If the total is above 1.
+    """
+    float_total = math.fsum(list_mass)
+    if float_total > 1.0 and not math.isclose(float_total, 1.0, rel_tol=1e-12):
+        raise ValueError(f"{str_method}() got masses with a total above 1: {float_total}")
