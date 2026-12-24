@@ -15,11 +15,13 @@ nav:
           - numerical/index.md
           - Interpolation: numerical/interpolation.md
           - Root finding: numerical/root_finding.md
+          - Differentiation: numerical/differentiation.md
       - Probability:
           - probability/index.md
           - Distribution interface:
               - Distribution: probability/interface/distribution.md
               - Discrete distribution: probability/interface/discrete_distribution.md
+              - Finite discrete distribution: probability/interface/finite_discrete_distribution.md
               - Continuous distribution: probability/interface/continuous_distribution.md
       - Linear algebra:
           - linear_algebra/index.md
