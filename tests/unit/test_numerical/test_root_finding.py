@@ -1,9 +1,12 @@
 """Scalar and vector root finders against textbook values, bracket guards and flags."""
 
 from collections.abc import Callable
+from contextlib import suppress
+from functools import partial
 
 import numpy as np
 import pytest
+from scipy.optimize import brentq
 
 from puremaths.numerical.root_finding import (
     RootResult,
@@ -388,3 +391,65 @@ def test_newton_infinite_derivative_is_not_a_root() -> None:
 def test_scalar_solvers_return_builtin_flag_for_numpy_function(solver: Callable) -> None:
     """``converged`` is a ``bool`` even when the function returns ``np.float64``."""
     assert solver(_exp_gap, low=0.0, high=1.0).converged is True
+
+
+INT_SEEDS = 200
+
+
+def _one_root_cubic(x: float, *, scale: float, root: float, shift: float, gap: float) -> float:
+    """``scale * (x - root) * ((x - shift)**2 + gap)``, whose only real root is ``root``."""
+    return scale * (x - root) * ((x - shift) ** 2 + gap)
+
+
+def _random_problem(seed: int) -> tuple[Callable[[float], float], float, float]:
+    """Build a one-real-root cubic of random scale and a random bracket around the root."""
+    cls_rng = np.random.default_rng(seed)
+    float_root, float_shift = (float(v) for v in cls_rng.uniform(-50.0, 50.0, size=2))
+    float_gap = float(cls_rng.uniform(0.1, 100.0))
+    float_scale = float(10 ** cls_rng.uniform(-6.0, 6.0) * cls_rng.choice([-1.0, 1.0]))
+    float_left, float_right = (float(v) for v in cls_rng.uniform(0.01, 30.0, size=2))
+
+    func = partial(
+        _one_root_cubic, scale=float_scale, root=float_root, shift=float_shift, gap=float_gap
+    )
+    return func, float_root - float_left, float_root + float_right
+
+
+def _attempt(solver: Callable, *, seed: int) -> RootResult | None:
+    """Run the solver on the seeded problem, giving ``None`` when it refuses it."""
+    func, float_low, float_high = _random_problem(seed)
+    with suppress(ValueError):
+        return solver(func, low=float_low, high=float_high)
+    return None
+
+
+def _oracle(seed: int) -> float:
+    """``scipy.optimize.brentq`` on the seeded problem."""
+    func, float_low, float_high = _random_problem(seed)
+    return brentq(func, float_low, float_high, xtol=1e-14, maxiter=500)
+
+
+def _is_wrong(solver: Callable, *, seed: int) -> bool:
+    """Report whether the solver claims convergence away from the oracle root."""
+    cls_result = _attempt(solver, seed=seed)
+    return bool(
+        cls_result
+        and cls_result.converged
+        and cls_result.root != pytest.approx(_oracle(seed), rel=1e-8, abs=1e-8)
+    )
+
+
+@pytest.mark.parametrize("solver", LIST_SOLVERS)
+def test_scalar_solvers_never_disagree_with_brentq(solver: Callable) -> None:
+    """On random problems a solver raises, reports not converged, or agrees with SciPy."""
+    assert [seed for seed in range(INT_SEEDS) if _is_wrong(solver, seed=seed)] == []
+
+
+@pytest.mark.parametrize(
+    ("solver", "int_floor"),
+    [(_solve_bisection, 200), (_solve_brent, 200), (_solve_newton, 150), (_solve_secant, 150)],
+)
+def test_scalar_solvers_converge_on_random_problems(*, solver: Callable, int_floor: int) -> None:
+    """The agreement property is not vacuous: most random problems do converge."""
+    list_results = [_attempt(solver, seed=seed) for seed in range(INT_SEEDS)]
+    assert sum(bool(r and r.converged) for r in list_results) >= int_floor
