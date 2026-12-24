@@ -6,7 +6,8 @@ data, and ``fixed_quad`` / ``quad`` for a scalar function on a finite interval.
 Sampled-data rules take the values ``y`` and either the points ``x`` (strictly increasing or
 strictly decreasing, evenly spaced or not) or a constant spacing ``dx``. Function rules take
 finite limits; reversed limits change the sign and equal limits give 0.0. A NaN or infinite
-input or function value raises ``ValueError``; an overflow raises ``ArithmeticError``.
+input or function value raises ``ValueError``; an overflow raises ``ArithmeticError``; a
+complex function value raises ``TypeError``.
 """
 
 from collections.abc import Callable
@@ -279,8 +280,11 @@ def _check_limits(*, low: float, high: float) -> None:
 
 @type_checker
 def _evaluate(func: Callable[[float], float], *, x: float) -> float:
-    """Return ``func(x)``, raising when the value is NaN or infinite."""
-    float_value = float(func(x))
+    """Return ``func(x)``, raising when the value is complex, NaN or infinite."""
+    value = func(x)
+    if np.iscomplexobj(value):
+        raise TypeError(f"func({x}) returned a complex value: {value}")
+    float_value = float(value)
     _require(math.isfinite(float_value), message=f"func({x}) = {float_value} is not finite")
     return float_value
 
@@ -356,6 +360,8 @@ def gauss_legendre(
     ------
     ValueError
         If a limit or a value of ``func`` is not finite, or ``points`` is out of range.
+    TypeError
+        If ``func`` returns a complex value, even with a zero imaginary part.
     ArithmeticError
         If the sum overflows.
 
@@ -543,6 +549,8 @@ def adaptive_simpson(
     ------
     ValueError
         If a limit or a value of ``func`` is not finite, or ``tol`` is invalid.
+    TypeError
+        If ``func`` returns a complex value, even with a zero imaginary part.
     ArithmeticError
         If the tolerance is not reached within ``max_evaluations``, is below the rounding
         floor, an interval gets too narrow to bisect, or a sum overflows.

@@ -40,9 +40,11 @@ otherwise bisect, with $\varepsilon/2$ for each half.
 | `x` | same length, strictly increasing or strictly decreasing, evenly spaced or not |
 | `dx` | non-zero constant spacing, 1.0 by default; not together with `x` |
 | `low`, `high` | finite; reversed limits change the sign, equal limits give 0.0 |
-| function values | finite at every point evaluated |
+| function values | real and finite at every point evaluated |
 
-Anything else raises `ValueError`. A result that overflows raises `ArithmeticError`.
+Anything else raises `ValueError`, except a complex function value, which raises `TypeError`
+even when its imaginary part is zero, because converting a NumPy complex to `float` only warns
+and drops that part. A result that overflows raises `ArithmeticError`.
 `cumulative_trapezoid` returns one value fewer than `y`.
 
 ### Simpson with an even number of points

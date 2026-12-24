@@ -682,3 +682,23 @@ def test_adaptive_simpson_accepts_a_numpy_tolerance() -> None:
     """A ``np.float64`` tolerance is a float too."""
     float_got = adaptive_simpson(math.exp, low=0, high=1, tol=np.float64(1e-8))
     assert float_got == pytest.approx(math.e - 1, abs=1e-8, rel=0)
+
+
+@pytest.mark.parametrize("fn_rule", TUPLE_FUNCTION)
+@pytest.mark.parametrize(
+    "value",
+    [1j, complex(1, 0), np.complex128(1 + 2j), np.complex64(1), np.array(1 + 0j)],
+    ids=["imaginary", "python-real", "complex128", "complex64-real", "array-real"],
+)
+def test_function_rules_reject_complex_values(*, fn_rule: object, value: object) -> None:
+    """A complex callback value raises, even with a zero imaginary part.
+
+    Parameters
+    ----------
+    fn_rule : object
+        The integration rule under test.
+    value : object
+        What the integrand returns.
+    """
+    with pytest.raises(TypeError, match="returned a complex value"):
+        fn_rule(lambda _x: value, low=0, high=1)
