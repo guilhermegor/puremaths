@@ -554,3 +554,34 @@ def test_incomplete_beta_large_shape_matches_within_documented_error(
     assert regularized_incomplete_beta(1.0, float_b=float_b, float_x=float_x) == pytest.approx(
         float_expected, abs=float_tolerance
     )
+
+
+@pytest.mark.parametrize("float_x", [9e307, 1.2e308, 1.5e308])
+@pytest.mark.parametrize("float_a", [0.5, 2.0, 1e10])
+def test_incomplete_gamma_huge_x_returns_the_limit(float_x: float, *, float_a: float) -> None:
+    """The prefactor underflows, so Q = 0 and P = 1; the fraction used to never converge."""
+    assert (
+        regularized_lower_incomplete_gamma(float_a, float_x=float_x),
+        regularized_upper_incomplete_gamma(float_a, float_x=float_x),
+    ) == (1.0, 0.0)
+
+
+@pytest.mark.parametrize(
+    ("float_a", "float_b", "float_expected"),
+    [
+        (9357405884.374092, 5258654998.406719, -9548599557.895993777),
+        (9259472315.785147, 6549866035.660054, -10724844432.569719548),
+        (6456262571.811294, 2309399656.7386956, -5054673069.3457742774),
+        (6352320897.187378, 3579809773.399143, -6492272086.5170185923),
+    ],
+)
+def test_log_beta_random_large_shapes_stay_within_documented_error(
+    float_a: float, *, float_b: float, float_expected: float
+) -> None:
+    """Shapes drawn from [1e9, 1e10] with seed 56; values by mpmath 1.4.1 at 40 digits."""
+    assert log_beta(float_a, float_b=float_b) == pytest.approx(float_expected, abs=3e-4, rel=0.0)
+
+
+def test_beta_below_float64_range_returns_zero() -> None:
+    """B(1000, 1000) is about 1e-603; log_beta keeps it."""
+    assert beta(1000.0, float_b=1000.0) == 0.0

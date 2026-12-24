@@ -223,7 +223,8 @@ def log_beta(float_a: float, *, float_b: float) -> float:
     -------
     float
         ln B(a, b). Absolute error grows with the shapes, since it subtracts large
-        ``ln Γ`` values: at most about 3e-12 for shapes up to 1e3 and 6e-5 up to 1e10.
+        ``ln Γ`` values: observed at most 1e-11 for shapes up to 1e3 and 3e-4 up to 1e10
+        (random sampling, not a proof).
 
     Raises
     ------
@@ -263,7 +264,8 @@ def beta(float_a: float, *, float_b: float) -> float:
     -------
     float
         B(a, b), through ``exp`` of :func:`log_beta`, so its relative error is the absolute
-        error of that logarithm.
+        error of that logarithm. A value below the ``float64`` range returns ``0.0`` without
+        an error, as ``B(1000, 1000)`` does; use :func:`log_beta` there.
 
     Raises
     ------
@@ -349,7 +351,9 @@ def _gamma_continued_fraction(float_a: float, *, float_x: float) -> float:
     float_h = float_d
     float_delta = 0.0
     int_i = 0
-    while abs(float_delta - 1.0) >= _EPSILON and int_i < _MAX_ITERATIONS:
+    float_prefactor = _gamma_prefactor(float_a, float_x=float_x)
+    int_budget = _MAX_ITERATIONS * (float_prefactor > 0.0)
+    while abs(float_delta - 1.0) >= _EPSILON and int_i < int_budget:
         int_i += 1
         float_an = -int_i * (int_i - float_a)
         float_b += 2.0
@@ -358,10 +362,10 @@ def _gamma_continued_fraction(float_a: float, *, float_x: float) -> float:
         float_delta = float_d * float_c
         float_h *= float_delta
     _check_converged(
-        bool_converged=abs(float_delta - 1.0) < _EPSILON,
+        bool_converged=float_prefactor == 0.0 or abs(float_delta - 1.0) < _EPSILON,
         str_name="incomplete gamma continued fraction",
     )
-    return float_h * _gamma_prefactor(float_a, float_x=float_x)
+    return float_h * float_prefactor
 
 
 @type_checker
@@ -429,8 +433,9 @@ def regularized_lower_incomplete_gamma(float_a: float, *, float_x: float) -> flo
     Returns
     -------
     float
-        P(a, x) in [0, 1]. Absolute error is at most about 1e-13 for ``a <= 100`` and grows
-        with ``a``: 1e-11 at 1e4, 1e-9 at 1e6, 1e-7 at 1e8 and 1e-5 at 1e10.
+        P(a, x) in [0, 1]. Observed absolute error (random sampling, not a proof) is at most
+        1e-12 for ``a <= 1e3``, 5e-11 up to 1e4, 1e-8 up to 1e6, 1e-6 up to 1e8 and 1e-4
+        up to 1e10.
 
     Raises
     ------
@@ -636,7 +641,8 @@ def regularized_incomplete_beta(float_a: float, *, float_b: float, float_x: floa
     -------
     float
         I_x(a, b) in [0, 1], absolute error about 1e-14 for moderate shapes; it grows with
-        ``a`` and ``b`` (about 2e-5 at ``a = 1``, ``b = 1e10``). Shapes above 1e10 are refused.
+        ``a`` and ``b`` (observed up to 3e-5 near 1e10, bound 1e-4). Shapes above 1e10 are
+        refused.
 
     Raises
     ------
