@@ -621,3 +621,26 @@ def test_infinite_tolerance_raises(solver: Callable) -> None:
     """An infinite tolerance would accept the starting point."""
     with pytest.raises(ValueError, match="tol"):
         solver(_square_gap, low=1.0, high=2.0, tol=math.inf)
+
+
+def test_vector_result_compares_and_hashes_by_identity() -> None:
+    """Array fields have no single truth value, so results compare as objects."""
+    cls_first = newton_system(lambda v: v - 1.0, x0=[0.0, 0.0])
+    cls_second = newton_system(lambda v: v - 2.0, x0=[0.0, 0.0])
+    assert (cls_first == cls_second, len({cls_first, cls_second})) == (False, 2)
+
+
+def test_newton_system_rejects_unknowns_of_very_different_scale() -> None:
+    """Regular, with root (1, 1e16), but columns are not scaled: a known limit."""
+    with pytest.raises(ValueError, match="singular"):
+        newton_system(
+            lambda v: [v[0] + 1e-16 * v[1] - 2, v[0] - 1e-16 * v[1]],
+            x0=[0.0, 0.0],
+            jac=lambda v: [[1.0, 1e-16], [1.0, -1e-16]],
+        )
+
+
+def test_newton_system_empty_start_raises() -> None:
+    """There is nothing to solve for, so nothing converged."""
+    with pytest.raises(ValueError, match="at least one unknown"):
+        newton_system(lambda v: v, x0=[])

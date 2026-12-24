@@ -48,7 +48,7 @@ class RootResult(metaclass=TypeChecker):
     converged: bool
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class VectorRootResult(metaclass=TypeChecker):
     """Outcome of a multivariate root search.
 
@@ -208,6 +208,8 @@ def bisection(
     ValueError
         If ``func(low)`` and ``func(high)`` share a strict sign, ``func`` returns NaN, an
         end is not finite, ``tol`` is not positive and finite, or ``max_iter`` is below 1.
+    Exception
+        Whatever the caller's function raises propagates unchanged.
 
     Notes
     -----
@@ -305,8 +307,10 @@ def newton_raphson(
     """Find a root of ``func`` from ``x0`` by Newton-Raphson.
 
     Quadratic convergence near a simple root, one function (and one derivative) evaluation
-    per iteration; may diverge from a poor start. ``converged`` says that the last step was
-    small (or ``func`` exactly zero), not that ``func`` is near zero at the root.
+    per iteration; may diverge from a poor start. Without ``deriv`` the finite difference adds
+    two evaluations of ``func`` per iteration, four when the step is widened. ``converged``
+    says that the last step was small (or ``func`` exactly zero), not that ``func`` is near
+    zero at the root.
 
     Parameters
     ----------
@@ -334,6 +338,8 @@ def newton_raphson(
     ValueError
         If the derivative is zero or infinite at an iterate, ``tol`` is not positive and
         finite, or ``max_iter`` is below 1.
+    Exception
+        Whatever the caller's function raises propagates unchanged.
 
     Notes
     -----
@@ -421,6 +427,8 @@ def secant(
     ValueError
         If the starts are not distinct, a chord is flat or infinitely steep, ``tol`` is not
         positive and finite, or ``max_iter`` is below 1.
+    Exception
+        Whatever the caller's function raises propagates unchanged.
 
     Notes
     -----
@@ -558,6 +566,8 @@ def brent(
     ValueError
         If ``func(low)`` and ``func(high)`` share a strict sign, ``func`` returns NaN, an
         end is not finite, ``tol`` is not positive and finite, or ``max_iter`` is below 1.
+    Exception
+        Whatever the caller's function raises propagates unchanged.
 
     Notes
     -----
@@ -635,6 +645,13 @@ def _solve_linear(matrix: NDArray[np.float64], *, rhs: NDArray[np.float64]) -> N
     for int_col in range(augmented.shape[0]):
         _eliminate_below(augmented, col=int_col, floor=float_floor)
     return _back_substitute(augmented)
+
+
+@type_checker
+def _require_unknowns(size: int) -> None:
+    """Raise ``ValueError`` when there is no unknown to solve for."""
+    if size == 0:
+        raise ValueError("x0 must hold at least one unknown")
 
 
 @type_checker
@@ -726,6 +743,8 @@ def newton_system(
 
     Each iteration solves ``J(x) dx = -F(x)`` with Gaussian elimination and partial
     pivoting (O(n^3)) and sets ``x += dx``. Quadratic convergence near a regular root.
+    Equations are scaled but unknowns are not, so a regular system whose unknowns differ
+    by about ``1e16`` in magnitude is rejected as singular.
 
     Parameters
     ----------
@@ -750,8 +769,10 @@ def newton_system(
     Raises
     ------
     ValueError
-        If the Jacobian is singular, ``x0``, ``func(x)`` or ``jac(x)`` has the wrong shape,
-        ``tol`` is not positive and finite, or ``max_iter`` is below 1.
+        If the Jacobian is singular, ``x0`` is empty, ``x0``, ``func(x)`` or ``jac(x)`` has the
+        wrong shape, ``tol`` is not positive and finite, or ``max_iter`` is below 1.
+    Exception
+        Whatever the caller's function raises propagates unchanged.
 
     Notes
     -----
@@ -773,6 +794,7 @@ def newton_system(
     jacobian = _make_jacobian(vector_func, jac=jac)
     arr_x0 = as_float_array(x0).copy()
     _require_shape(arr_x0, shape=(arr_x0.size,), name="x0")
+    _require_unknowns(arr_x0.size)
     state, int_iter, bool_ok = _drive(
         lambda s: _vector_step(vector_func, jacobian=jacobian, state=s),
         converged=lambda s: _vector_done(s, tol=tol),

@@ -28,7 +28,8 @@ whose root is $r \approx 8.5274\%$.
 
 - Each solver is a step function driven by one loop (`_drive`), so stopping and the iteration
   count are identical across methods. Cost per iteration is one evaluation of $f$ (Newton adds
-  one of $f'$, or two more of $f$ for the finite difference), O(1) memory.
+  one of $f'$, or two more of $f$ for the finite difference, four when the step is widened),
+  O(1) memory.
 - Each solver compares against `tol + 4*sys.float_info.epsilon*abs(x)`, not `tol` alone, so a
   large root can still converge: near `x = 1.4e6` the default threshold is about `1.24e-9`.
   Bisection compares the half-width, Newton and secant the step (`newton_system` each component
@@ -36,7 +37,11 @@ whose root is $r \approx 8.5274\%$.
   An infinite iterate gets no relative term, so it cannot pass as converged.
 - Brent divides the three residuals by `|f(a)|` before interpolating, so their products
   neither underflow nor overflow. `newton_system` divides each equation by its largest
-  coefficient, so the units of an equation do not decide the pivot.
+  coefficient, so the units of an equation do not decide the pivot. Columns are not scaled: a
+  regular system whose unknowns differ by about `1e16`, such as `v0 + 1e-16*v1 = 2` with
+  `v0 - 1e-16*v1 = 0`, raises "singular Jacobian". Rescale the unknowns first.
+- An exception raised by your function propagates unchanged, for example `OverflowError`
+  when an iterate runs far away.
 - Bracketing solvers raise `ValueError` when $f(a)$ and $f(b)$ share a strict sign. An end that is
   exactly a root is accepted; a NaN value or an infinite end raises. Newton raises on a zero or infinite
   derivative; secant on a flat or infinitely steep chord.
