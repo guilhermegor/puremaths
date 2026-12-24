@@ -75,7 +75,29 @@ def _check_options(*, tol: float, max_iter: int) -> None:
 @type_checker
 def _slack(tol: float, *, x: float) -> float:
     """Return ``tol`` widened by a few ulps of ``x``, so a large root can still converge."""
+    if not math.isfinite(x):
+        return tol
     return tol + INT_ULP_FACTOR * sys.float_info.epsilon * abs(x)
+
+
+@type_checker
+def _midpoint(low: float, *, high: float) -> float:
+    """Return the midpoint without forming ``low + high``, which can overflow."""
+    return 0.5 * low + 0.5 * high
+
+
+@type_checker
+def _require_number(value: float, *, x: float) -> float:
+    """Return ``value``, the function at ``x``, raising when it is NaN and so has no sign."""
+    if math.isnan(value):
+        raise ValueError(f"func({x}) is NaN; a bracketing solver needs its sign")
+    return value
+
+
+@type_checker
+def _reject_nan(func: Callable[[float], float]) -> Callable[[float], float]:
+    """Wrap ``func`` so a NaN value raises instead of being read as a negative sign."""
+    return lambda x: _require_number(func(x), x=x)
 
 
 @type_checker
@@ -111,7 +133,7 @@ class _Bracket(NamedTuple):
 @type_checker
 def _bisect_step(func: Callable[[float], float], *, bracket: _Bracket) -> _Bracket:
     """Halve the bracket, keeping the half that holds the sign change."""
-    float_mid = 0.5 * (bracket.low + bracket.high)
+    float_mid = _midpoint(bracket.low, high=bracket.high)
     float_f_mid = func(float_mid)
     if (bracket.f_low > 0) == (float_f_mid > 0):
         return _Bracket(float_mid, bracket.high, float_f_mid, bracket.f_high)
@@ -121,16 +143,15 @@ def _bisect_step(func: Callable[[float], float], *, bracket: _Bracket) -> _Brack
 @type_checker
 def _bisect_done(bracket: _Bracket, *, tol: float) -> bool:
     """Stop at a half-width within ``tol`` or an exact root at an end."""
-    return 0.5 * (bracket.high - bracket.low) <= _slack(tol, x=bracket.high) or 0.0 in {
-        bracket.f_low,
-        bracket.f_high,
-    }
+    float_half = 0.5 * bracket.high - 0.5 * bracket.low
+    float_mid = _midpoint(bracket.low, high=bracket.high)
+    return float_half <= _slack(tol, x=float_mid) or 0.0 in {bracket.f_low, bracket.f_high}
 
 
 @type_checker
 def _bisect_root(bracket: _Bracket) -> float:
     """Return an exact end root when there is one, otherwise the midpoint."""
-    float_mid = 0.5 * (bracket.low + bracket.high)
+    float_mid = _midpoint(bracket.low, high=bracket.high)
     return (
         bracket.low if bracket.f_low == 0 else bracket.high if bracket.f_high == 0 else float_mid
     )
@@ -159,7 +180,8 @@ def bisection(
     high : float
         The other end; the order of the two ends does not matter.
     tol : float
-        Stop when the bracket half-width is at most ``tol``.
+        Stop when the bracket half-width is at most
+        ``tol + 4 * sys.float_info.epsilon * abs(x)``, ``x`` being the midpoint.
     max_iter : int
         Iteration budget.
 
@@ -171,7 +193,8 @@ def bisection(
     Raises
     ------
     ValueError
-        If ``func(low)`` and ``func(high)`` share a strict sign, or the options are invalid.
+        If ``func(low)`` and ``func(high)`` share a strict sign, ``func`` returns NaN, or
+        the options are invalid.
 
     Notes
     -----
@@ -185,6 +208,7 @@ def bisection(
     """
     _check_options(tol=tol, max_iter=max_iter)
     float_low, float_high = sorted((float(low), float(high)))
+    func = _reject_nan(func)
     float_f_low, float_f_high = func(float_low), func(float_high)
     _check_bracket(f_low=float_f_low, f_high=float_f_high)
     bracket, int_iter, bool_ok = _drive(
@@ -249,7 +273,8 @@ def newton_raphson(
         Analytic derivative; a central difference with step ``6e-6 * max(1, |x|)`` is used
         when omitted.
     tol : float
-        Stop when the step is at most ``tol`` or ``func`` is exactly zero.
+        Stop when the step is at most ``tol + 4 * sys.float_info.epsilon * abs(x)`` or
+        ``func`` is exactly zero.
     max_iter : int
         Iteration budget.
 
@@ -289,6 +314,7 @@ class _Chord(NamedTuple):
     f_prev: float
     x: float
     fx: float
+    step: float
 
 
 @type_checker
@@ -298,7 +324,16 @@ def _secant_step(func: Callable[[float], float], *, chord: _Chord) -> _Chord:
     if float_run == 0:
         raise ValueError(f"secant slope is zero between x={chord.x_prev} and x={chord.x}")
     float_x = chord.x - chord.fx * (chord.x - chord.x_prev) / float_run
-    return _Chord(chord.x, chord.fx, float_x, func(float_x))
+    return _Chord(chord.x, chord.fx, float_x, func(float_x), abs(float_x - chord.x))
+
+
+@type_checker
+def _secant_start(func: Callable[[float], float], *, x0: float, x1: float) -> _Chord:
+    """Build the first chord, putting ``x0`` last when it is already an exact root."""
+    float_f0, float_f1 = func(x0), func(x1)
+    if float_f0 == 0:
+        return _Chord(x1, float_f1, x0, float_f0, math.inf)
+    return _Chord(x0, float_f0, x1, float_f1, math.inf)
 
 
 @type_checker
@@ -324,7 +359,8 @@ def secant(
     x1 : float
         Second starting point, distinct from ``x0``.
     tol : float
-        Stop when the step is at most ``tol`` or ``func`` is exactly zero.
+        Stop when the step is at most ``tol + 4 * sys.float_info.epsilon * abs(x)`` or
+        ``func`` is exactly zero.
     max_iter : int
         Iteration budget.
 
@@ -353,8 +389,8 @@ def secant(
         raise ValueError("the two starting points must be distinct")
     chord, int_iter, bool_ok = _drive(
         lambda c: _secant_step(func, chord=c),
-        converged=lambda c: abs(c.x - c.x_prev) <= _slack(tol, x=c.x) or c.fx == 0,
-        state=_Chord(float(x0), func(float(x0)), float(x1), func(float(x1))),
+        converged=lambda c: c.step <= _slack(tol, x=c.x) or c.fx == 0,
+        state=_secant_start(func, x0=float(x0), x1=float(x1)),
         max_iter=max_iter,
     )
     return RootResult(chord.x, int_iter, bool_ok)
@@ -382,19 +418,21 @@ def _brent_order(state: _Brent) -> _Brent:
 @type_checker
 def _brent_candidate(state: _Brent) -> float:
     """Inverse quadratic interpolation, or the secant point when two values coincide."""
-    if state.fc not in {state.fa, state.fb}:
+    float_scale = abs(state.fa)
+    float_fa, float_fb, float_fc = (f / float_scale for f in (state.fa, state.fb, state.fc))
+    if float_fc not in {float_fa, float_fb}:
         return (
-            state.a * state.fb * state.fc / ((state.fa - state.fb) * (state.fa - state.fc))
-            + state.b * state.fa * state.fc / ((state.fb - state.fa) * (state.fb - state.fc))
-            + state.c * state.fa * state.fb / ((state.fc - state.fa) * (state.fc - state.fb))
+            state.a * float_fb * float_fc / ((float_fa - float_fb) * (float_fa - float_fc))
+            + state.b * float_fa * float_fc / ((float_fb - float_fa) * (float_fb - float_fc))
+            + state.c * float_fa * float_fb / ((float_fc - float_fa) * (float_fc - float_fb))
         )
-    return state.b - state.fb * (state.b - state.a) / (state.fb - state.fa)
+    return state.b - float_fb * (state.b - state.a) / (float_fb - float_fa)
 
 
 @type_checker
 def _brent_must_bisect(state: _Brent, *, candidate: float, tol: float) -> bool:
     """Reject an interpolated point that is outside the safe zone or shrinks too slowly."""
-    float_edge = (3 * state.a + state.b) * FLOAT_QUARTER
+    float_edge = (1 - FLOAT_QUARTER) * state.a + FLOAT_QUARTER * state.b
     float_gap = abs(state.b - state.c) if state.last_bisected else abs(state.c - state.d)
     return (
         not min(float_edge, state.b) < candidate < max(float_edge, state.b)
@@ -408,7 +446,7 @@ def _brent_step(func: Callable[[float], float], *, state: _Brent, tol: float) ->
     """One Brent iteration: interpolate or bisect, then keep the sign-changing side."""
     float_cand = _brent_candidate(state)
     bool_bisect = _brent_must_bisect(state, candidate=float_cand, tol=tol)
-    float_s = 0.5 * (state.a + state.b) if bool_bisect else float_cand
+    float_s = _midpoint(state.a, high=state.b) if bool_bisect else float_cand
     float_fs = func(float_s)
     if (state.fa > 0) != (float_fs > 0) and float_fs != 0:
         moved = state._replace(b=float_s, fb=float_fs)
@@ -443,7 +481,8 @@ def brent(
     high : float
         The other end; the order of the two ends does not matter.
     tol : float
-        Stop when the bracket width is at most ``tol`` or ``func`` is exactly zero.
+        Stop when the bracket width is at most ``tol + 4 * sys.float_info.epsilon * abs(x)``
+        or ``func`` is exactly zero.
     max_iter : int
         Iteration budget.
 
@@ -455,7 +494,8 @@ def brent(
     Raises
     ------
     ValueError
-        If ``func(low)`` and ``func(high)`` share a strict sign, or the options are invalid.
+        If ``func(low)`` and ``func(high)`` share a strict sign, ``func`` returns NaN, or
+        the options are invalid.
 
     Notes
     -----
@@ -468,6 +508,7 @@ def brent(
     """
     _check_options(tol=tol, max_iter=max_iter)
     float_low, float_high = sorted((float(low), float(high)))
+    func = _reject_nan(func)
     float_f_low, float_f_high = func(float_low), func(float_high)
     _check_bracket(f_low=float_f_low, f_high=float_f_high)
     start = _brent_order(
@@ -486,7 +527,7 @@ def brent(
 class _Vector(NamedTuple):
     x: NDArray[np.float64]
     fx: NDArray[np.float64]
-    step: float
+    step: NDArray[np.float64]
 
 
 @type_checker
@@ -526,7 +567,9 @@ def _solve_linear(matrix: NDArray[np.float64], *, rhs: NDArray[np.float64]) -> N
     Switch to ``puremaths.linear_algebra`` once #17 lands.
     """
     augmented = np.column_stack((matrix, rhs)).astype(np.float64)
-    float_floor = augmented.shape[0] * sys.float_info.epsilon * float(np.max(np.abs(matrix)))
+    arr_scale = np.max(np.abs(matrix), axis=1)
+    augmented /= np.where(arr_scale > 0, arr_scale, 1.0)[:, np.newaxis]
+    float_floor = augmented.shape[0] * sys.float_info.epsilon
     for int_col in range(augmented.shape[0]):
         _eliminate_below(augmented, col=int_col, floor=float_floor)
     return _back_substitute(augmented)
@@ -584,7 +627,15 @@ def _vector_step(
     """Solve ``J dx = -F`` and move by ``dx``."""
     arr_dx = _solve_linear(jacobian(state.x), rhs=-state.fx)
     arr_x = state.x + arr_dx
-    return _Vector(arr_x, func(arr_x), float(np.max(np.abs(arr_dx))))
+    return _Vector(arr_x, func(arr_x), np.abs(arr_dx))
+
+
+@type_checker
+def _vector_done(state: _Vector, *, tol: float) -> bool:
+    """Stop when every step component is within its own tolerance, or ``F`` is zero."""
+    arr_slack = tol + INT_ULP_FACTOR * sys.float_info.epsilon * np.abs(state.x)
+    bool_small = np.isfinite(state.x).all() and (state.step <= arr_slack).all()
+    return bool(bool_small or not np.any(state.fx))
 
 
 @type_checker
@@ -610,7 +661,8 @@ def newton_system(
     jac : Callable[[NDArray[np.float64]], ArrayLike] | None
         Analytic ``n x n`` Jacobian; a central finite difference is used when omitted.
     tol : float
-        Stop when the largest component of the step is at most ``tol``.
+        Stop when every step component is at most
+        ``tol + 4 * sys.float_info.epsilon * abs(x_i)``, or ``func`` is exactly zero.
     max_iter : int
         Iteration budget.
 
@@ -647,10 +699,8 @@ def newton_system(
     _require_shape(arr_x0, shape=(arr_x0.size,), name="x0")
     state, int_iter, bool_ok = _drive(
         lambda s: _vector_step(vector_func, jacobian=jacobian, state=s),
-        converged=lambda s: (
-            s.step <= _slack(tol, x=float(np.max(np.abs(s.x)))) or not np.any(s.fx)
-        ),
-        state=_Vector(arr_x0, vector_func(arr_x0), math.inf),
+        converged=lambda s: _vector_done(s, tol=tol),
+        state=_Vector(arr_x0, vector_func(arr_x0), np.full(arr_x0.shape, math.inf)),
         max_iter=max_iter,
     )
     return VectorRootResult(state.x, int_iter, bool_ok)

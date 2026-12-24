@@ -29,10 +29,17 @@ whose root is $r \approx 8.5274\%$.
 - Each solver is a step function driven by one loop (`_drive`), so stopping and the iteration
   count are identical across methods. Cost per iteration is one evaluation of $f$ (Newton adds
   one of $f'$, or two more of $f$ for the finite difference), O(1) memory.
-- Bisection stops when the half-width is at most `tol`; Newton and secant when the step is; Brent
-  when the bracket width is. An exact zero stops any of them at once.
+- Each solver compares against `tol + 4*sys.float_info.epsilon*abs(x)`, not `tol` alone, so a
+  large root can still converge: near `x = 1.4e6` the default threshold is about `1.24e-9`.
+  Bisection compares the half-width, Newton and secant the step (`newton_system` each component
+  against its own `x_i`), Brent the bracket width. An exact zero stops any of them at once.
+  An infinite iterate gets no relative term, so it cannot pass as converged.
+- Brent divides the three residuals by `|f(a)|` before interpolating, so their products
+  neither underflow nor overflow. `newton_system` divides each equation by its largest
+  coefficient, so the units of an equation do not decide the pivot.
 - Bracketing solvers raise `ValueError` when $f(a)$ and $f(b)$ share a strict sign. An end that is
-  exactly a root is accepted. Newton raises on a zero derivative; secant on a flat chord.
+  exactly a root is accepted, and a NaN value raises. Newton raises on a zero derivative;
+  secant on a flat chord.
 - Running out of `max_iter` does not raise: `converged` is `False` and the last iterate is returned.
 - The finite-difference derivative is central with step $6\cdot10^{-6}\max(1,|x|)$, close to the
   optimal $\varepsilon^{1/3}$ for double precision.

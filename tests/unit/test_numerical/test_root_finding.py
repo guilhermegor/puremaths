@@ -296,3 +296,77 @@ def test_nan_tolerance_raises() -> None:
     """NaN is not a positive tolerance."""
     with pytest.raises(ValueError, match="tol"):
         bisection(_square_gap, low=1.0, high=2.0, tol=float("nan"))
+
+
+@pytest.mark.parametrize("solver", LIST_SOLVERS)
+def test_scalar_solvers_match_polynomial_root_oracle(solver: Callable) -> None:
+    """With ``x = 1 + r`` the bond is a quartic; numpy's eigenvalue solver is independent."""
+    arr_roots = np.roots([950.0, -70.0, -70.0, -70.0, -1070.0])
+    (float_oracle,) = [z.real - 1 for z in arr_roots if z.imag == 0 and z.real > 0]
+    assert solver(_bond_gap, low=0.01, high=0.5).root == pytest.approx(float_oracle, abs=1e-9)
+
+
+def _nan_below_zero(x: float) -> float:
+    return float("nan") if x < 0 else 1.0
+
+
+@pytest.mark.parametrize("solver", [bisection, brent])
+def test_bracketing_solvers_reject_nan_value(solver: Callable) -> None:
+    """NaN has no sign, so it must not pass for a sign change."""
+    with pytest.raises(ValueError, match="NaN"):
+        solver(_nan_below_zero, low=-1.0, high=1.0)
+
+
+@pytest.mark.parametrize("solver", [bisection, brent])
+def test_bracketing_solvers_survive_huge_endpoints(solver: Callable) -> None:
+    """The endpoint sum of [1e308, 1.7e308] overflows; the root 1.5e308 is finite."""
+    result = solver(lambda x: x / 1e308 - 1.5, low=1e308, high=1.7e308)
+    assert (result.converged, result.root) == (True, pytest.approx(1.5e308, rel=1e-12))
+
+
+def test_bisection_converges_on_large_negative_root() -> None:
+    """The relative tolerance follows the iterate, not the upper end (0 here)."""
+    assert bisection(lambda x: x + 1.5e16, low=-3e16, high=0.0).converged is True
+
+
+@pytest.mark.parametrize("float_factor", [1e-200, 1e200])
+def test_brent_is_invariant_to_function_scale(float_factor: float) -> None:
+    """Residual products under- or overflow, but the root does not change."""
+    result = brent(lambda x: float_factor * (x * x - 2), low=1.0, high=2.0)
+    assert (result.converged, result.root) == (True, pytest.approx(2**0.5, abs=1e-9))
+
+
+def test_secant_close_starts_do_not_count_as_a_step() -> None:
+    """Starts 1e-13 apart are not convergence; the root of x - 1 is 1."""
+    assert secant(lambda x: x - 1, x0=0.0, x1=1e-13).root == pytest.approx(1.0)
+
+
+def test_secant_zero_at_first_start_stops_at_once() -> None:
+    """An exact zero at ``x0`` needs no iteration."""
+    assert secant(lambda x: x - 1, x0=1.0, x1=3.0) == RootResult(1.0, 0, True)
+
+
+def test_newton_infinite_iterate_is_not_converged() -> None:
+    """An infinite step to an infinite point must not satisfy the relative tolerance."""
+    result = newton_raphson(lambda x: float("inf"), x0=1.0, deriv=lambda x: 1.0, max_iter=1)
+    assert result.converged is False
+
+
+def test_newton_system_tolerance_is_per_component() -> None:
+    """A component at 1e16 must not loosen the tolerance of one near sqrt(2)."""
+    result = newton_system(
+        lambda v: [v[0] - 1e16, v[1] ** 2 - 2],
+        x0=[1e16, 1.0],
+        jac=lambda v: [[1.0, 0.0], [0.0, 2 * v[1]]],
+    )
+    assert result.root[1] == pytest.approx(2**0.5, abs=1e-9)
+
+
+def test_newton_system_badly_scaled_equation_is_not_singular() -> None:
+    """``diag(1e-17, 1)`` is regular; only the units of the first equation differ."""
+    result = newton_system(
+        lambda v: [1e-17 * (v[0] - 1), v[1] - 1],
+        x0=[0.0, 0.0],
+        jac=lambda v: [[1e-17, 0.0], [0.0, 1.0]],
+    )
+    np.testing.assert_allclose(result.root, [1.0, 1.0])
