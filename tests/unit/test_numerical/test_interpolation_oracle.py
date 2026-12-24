@@ -117,7 +117,8 @@ def _error(
     float
         The scaled error.
     """
-    return float(np.max(np.abs(arr_got - arr_want)) / max(np.max(np.abs(arr_want)), float_floor))
+    float_error = np.max(np.abs(arr_got - arr_want)) / max(np.max(np.abs(arr_want)), float_floor)
+    return float(np.nan_to_num(float_error, nan=np.inf))
 
 
 def _piecewise_error(
@@ -249,10 +250,11 @@ def _extreme_error(
     arr_y = cls_rng.uniform(-10.0, 10.0, int_n)
     arr_q = cls_rng.uniform(arr_u[0], arr_u[-1], 10)
     float_scale = 2.0 ** int(cls_rng.integers(-1000, 1000))
+    arr_want = fn_oracle(arr_u, arr_y)(arr_q)
+    arr_got = None
     with suppress(ValueError):
         arr_got = fn_method(arr_u * float_scale, arr_y=arr_y, arr_x_new=arr_q * float_scale)
-        return _error(arr_got, arr_want=fn_oracle(arr_u, arr_y)(arr_q), float_floor=10.0)
-    return None
+    return None if arr_got is None else _error(arr_got, arr_want=arr_want, float_floor=10.0)
 
 
 @pytest.mark.parametrize(

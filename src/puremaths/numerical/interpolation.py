@@ -208,6 +208,89 @@ def _blend_segment(
 
 
 @type_checker
+def _evaluate_chord(
+    arr_q: ArrayLike,
+    *,
+    arr_x0: ArrayLike,
+    arr_x1: ArrayLike,
+    arr_y0: ArrayLike,
+    arr_y1: ArrayLike,
+) -> NDArray[np.float64]:
+    """Evaluate the line through two knots at ``q``.
+
+    When the weight ``(q - x0) / (x1 - x0)`` itself overflows, the slope is formed first, so a
+    representable value of a flat or gentle line is still returned.
+    """
+    arr_low = as_float_array(arr_x0)
+    arr_t = _quotient_of_differences(
+        as_float_array(arr_q), arr_b=arr_low, arr_c=as_float_array(arr_x1), arr_d=arr_low
+    )
+    arr_blend = _blend_segment(arr_t, arr_y0=arr_y0, arr_y1=arr_y1)
+    with np.errstate(over="ignore", invalid="ignore"):
+        arr_slope = np.subtract(arr_y1, arr_y0) / np.subtract(arr_x1, arr_x0)
+        arr_by_slope = np.add(arr_y0, np.subtract(arr_q, arr_x0) * arr_slope)
+    return np.asarray(np.where(np.isfinite(arr_t), arr_blend, arr_by_slope))
+
+
+@type_checker
+def _weigh_moment(arr_weight: ArrayLike, *, arr_m: ArrayLike) -> NDArray[np.float64]:
+    """Return ``weight * moment``, zero for a zero moment even when the weight overflowed."""
+    with np.errstate(invalid="ignore"):
+        return np.asarray(np.where(np.equal(arr_m, 0.0), 0.0, np.multiply(arr_weight, arr_m)))
+
+
+@type_checker
+def _bend_value(
+    *,
+    arr_a: ArrayLike,
+    arr_b: ArrayLike,
+    arr_m0: ArrayLike,
+    arr_m1: ArrayLike,
+) -> NDArray[np.float64]:
+    """Return ``(a^3 - a) m0 + (b^3 - b) m1``, with ``a = 1 - b``.
+
+    Outside the segment the two terms are huge and cancel, so the sum is expanded in ``b``.
+    """
+    arr_left, arr_right = as_float_array(arr_a), as_float_array(arr_b)
+    arr_first, arr_second = as_float_array(arr_m0), as_float_array(arr_m1)
+    with np.errstate(over="ignore", invalid="ignore"):
+        arr_inside = _weigh_moment(
+            np.power(arr_left, 3) - arr_left, arr_m=arr_first
+        ) + _weigh_moment(np.power(arr_right, 3) - arr_right, arr_m=arr_second)
+        arr_square = (
+            _weigh_moment(arr_right, arr_m=np.subtract(arr_second, arr_first)) + 3.0 * arr_first
+        )
+        arr_linear = _weigh_moment(arr_right, arr_m=arr_square) - (2.0 * arr_first + arr_second)
+        arr_outside = _weigh_moment(arr_right, arr_m=arr_linear)
+        bool_inside = (np.greater_equal(arr_right, 0.0)) & (np.less_equal(arr_right, 1.0))
+        return np.asarray(np.where(bool_inside, arr_inside, arr_outside))
+
+
+@type_checker
+def _bend_slope(
+    *,
+    arr_a: ArrayLike,
+    arr_b: ArrayLike,
+    arr_m0: ArrayLike,
+    arr_m1: ArrayLike,
+) -> NDArray[np.float64]:
+    """Return ``(3 b^2 - 1) m1 - (3 a^2 - 1) m0``, with ``a = 1 - b``, expanded outside."""
+    arr_left, arr_right = as_float_array(arr_a), as_float_array(arr_b)
+    arr_first, arr_second = as_float_array(arr_m0), as_float_array(arr_m1)
+    with np.errstate(over="ignore", invalid="ignore"):
+        arr_inside = _weigh_moment(
+            3.0 * np.power(arr_right, 2) - 1.0, arr_m=arr_second
+        ) - _weigh_moment(3.0 * np.power(arr_left, 2) - 1.0, arr_m=arr_first)
+        arr_linear = (
+            _weigh_moment(arr_right, arr_m=3.0 * np.subtract(arr_second, arr_first))
+            + 6.0 * arr_first
+        )
+        arr_outside = _weigh_moment(arr_right, arr_m=arr_linear) - (2.0 * arr_first + arr_second)
+        bool_inside = (np.greater_equal(arr_right, 0.0)) & (np.less_equal(arr_right, 1.0))
+        return np.asarray(np.where(bool_inside, arr_inside, arr_outside))
+
+
+@type_checker
 def _is_past_midpoint(float_q: float, *, float_low: float, float_high: float) -> bool:
     """Return whether ``float_q`` is strictly closer to ``float_high``, in exact arithmetic."""
     return 2 * Fraction(float_q) > Fraction(float_low) + Fraction(float_high)
@@ -288,16 +371,20 @@ def linear_interpolation(
     Raises
     ------
     ValueError
-        On malformed knots, an unknown policy, or an out-of-range point under ``"raise"``.
+        On malformed knots, an unknown policy, an out-of-range point under ``"raise"``, or
+        when evaluating the interpolant overflows binary64 at a query.
     """
     arr_x_f, arr_y_f = _validate_sorted_knots(arr_x, arr_y=arr_y)
     arr_q = _apply_extrapolation(arr_x_f, arr_x_new=arr_x_new, str_extrapolation=str_extrapolation)
     arr_i = _segment_index(arr_x_f, arr_q=arr_q)
-    arr_t = _quotient_of_differences(
-        arr_q, arr_b=arr_x_f[arr_i], arr_c=arr_x_f[arr_i + 1], arr_d=arr_x_f[arr_i]
-    )
     return _require_finite_result(
-        _blend_segment(arr_t, arr_y0=arr_y_f[arr_i], arr_y1=arr_y_f[arr_i + 1])
+        _evaluate_chord(
+            arr_q,
+            arr_x0=arr_x_f[arr_i],
+            arr_x1=arr_x_f[arr_i + 1],
+            arr_y0=arr_y_f[arr_i],
+            arr_y1=arr_y_f[arr_i + 1],
+        )
     )
 
 
@@ -378,7 +465,8 @@ def lagrange_interpolation(
     Raises
     ------
     ValueError
-        On malformed knots.
+        On malformed knots, or when evaluating the interpolant overflows binary64 at a
+        query.
 
     References
     ----------
@@ -468,7 +556,9 @@ def newton_interpolation(
     Raises
     ------
     ValueError
-        On malformed knots, or a knot spacing that vanishes against the knot span.
+        On malformed knots, a knot spacing that vanishes against the knot span, a
+        coefficient that overflows binary64, or when evaluating the interpolant overflows
+        binary64 at a query.
 
     References
     ----------
@@ -641,8 +731,20 @@ def _spline_value(
 ) -> NDArray[np.float64]:
     """Evaluate S(x) on each query's interval."""
     arr_i, arr_h, arr_a, arr_b = _spline_terms(arr_x, arr_q=arr_q)
-    arr_cubic = (arr_a**3 - arr_a) * arr_m[arr_i] + (arr_b**3 - arr_b) * arr_m[arr_i + 1]
-    return arr_a * arr_y[arr_i] + arr_b * arr_y[arr_i + 1] + arr_cubic * arr_h * arr_h / 6.0
+    arr_cubic = _bend_value(
+        arr_a=arr_a,
+        arr_b=arr_b,
+        arr_m0=arr_m[arr_i] * arr_h * arr_h,
+        arr_m1=arr_m[arr_i + 1] * arr_h * arr_h,
+    )
+    arr_chord = _evaluate_chord(
+        arr_q,
+        arr_x0=arr_x[arr_i],
+        arr_x1=arr_x[arr_i + 1],
+        arr_y0=arr_y[arr_i],
+        arr_y1=arr_y[arr_i + 1],
+    )
+    return np.asarray(arr_chord + arr_cubic / 6.0)
 
 
 @type_checker
@@ -656,8 +758,10 @@ def _spline_slope(
     """Evaluate S'(x) on each query's interval."""
     arr_i, arr_h, arr_a, arr_b = _spline_terms(arr_x, arr_q=arr_q)
     arr_chord = (arr_y[arr_i + 1] - arr_y[arr_i]) / arr_h
-    arr_bend = (3.0 * arr_b**2 - 1.0) * arr_m[arr_i + 1] - (3.0 * arr_a**2 - 1.0) * arr_m[arr_i]
-    return arr_chord + arr_bend * arr_h / 6.0
+    arr_bend = _bend_slope(
+        arr_a=arr_a, arr_b=arr_b, arr_m0=arr_m[arr_i] * arr_h, arr_m1=arr_m[arr_i + 1] * arr_h
+    )
+    return arr_chord + arr_bend / 6.0
 
 
 @type_checker
@@ -669,8 +773,14 @@ def _spline_curvature(
     arr_q: NDArray[np.float64],
 ) -> NDArray[np.float64]:
     """Evaluate S''(x), linear on each interval between the moments."""
-    arr_i, _, arr_a, arr_b = _spline_terms(arr_x, arr_q=arr_q)
-    return arr_a * arr_m[arr_i] + arr_b * arr_m[arr_i + 1]
+    arr_i = _segment_index(arr_x, arr_q=arr_q)
+    return _evaluate_chord(
+        arr_q,
+        arr_x0=arr_x[arr_i],
+        arr_x1=arr_x[arr_i + 1],
+        arr_y0=arr_m[arr_i],
+        arr_y1=arr_m[arr_i + 1],
+    )
 
 
 _SPLINE_DERIVATIVE = {0: _spline_value, 1: _spline_slope, 2: _spline_curvature}
@@ -725,7 +835,8 @@ def cubic_spline(
     ValueError
         On malformed or non-finite knots or queries, an unknown boundary, policy or derivative
         order, ``"clamp"`` with ``int_derivative`` above 0, an out-of-range point under
-        ``"raise"``, or a knot spacing that vanishes against the knot span.
+        ``"raise"``, a knot spacing that vanishes against the knot span, moments that
+        overflow binary64, or when evaluating the interpolant overflows binary64 at a query.
 
     References
     ----------

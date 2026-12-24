@@ -768,7 +768,98 @@ def test_query_overflowing_the_evaluation_raises(
         Arguments that allow extrapolation.
     """
     with pytest.raises(ValueError, match="overflow"):
-        fn_method([0.0, 1e-300], arr_y=[1.0, 1.0], arr_x_new=1e10, **dict_policy)
+        fn_method([0.0, 1e-300], arr_y=[0.0, 1.0], arr_x_new=1e10, **dict_policy)
+
+
+@pytest.mark.parametrize("fn_method", [linear_interpolation, cubic_spline])
+@pytest.mark.parametrize(
+    ("list_x", "list_y", "float_query", "float_expected"),
+    [
+        ([0.0, 1.0], [1.0, 1.0], 1e17, 1.0),
+        ([0.0, 1.0, 2.0], [3.0, 3.0, 3.0], 1e200, 3.0),
+        ([0.0, 1e-10], [1.0, 1.0], 1e300, 1.0),
+    ],
+    ids=["cancelling-weights", "overflowing-cube", "overflowing-weight"],
+)
+def test_far_extrapolation_of_a_flat_line_stays_flat(
+    *,
+    fn_method: Callable[..., object],
+    list_x: list[float],
+    list_y: list[float],
+    float_query: float,
+    float_expected: float,
+) -> None:
+    """A representable value is returned, however large the intermediate weights are.
+
+    Parameters
+    ----------
+    fn_method : Callable[..., object]
+        Linear or spline interpolation.
+    list_x : list[float]
+        Knots.
+    list_y : list[float]
+        Equal ordinates.
+    float_query : float
+        Far query.
+    float_expected : float
+        The common ordinate.
+    """
+    arr_out = fn_method(
+        list_x, arr_y=list_y, arr_x_new=float_query, str_extrapolation="extrapolate"
+    )
+    assert arr_out == float_expected
+
+
+@pytest.mark.parametrize("int_derivative", [1, 2])
+def test_far_extrapolation_of_a_flat_spline_has_zero_derivatives(*, int_derivative: int) -> None:
+    """Zero moments stay zero when the squared weights overflow.
+
+    Parameters
+    ----------
+    int_derivative : int
+        Derivative order.
+    """
+    arr_out = cubic_spline(
+        [0.0, 1.0, 2.0],
+        arr_y=[3.0, 3.0, 3.0],
+        arr_x_new=1e200,
+        str_extrapolation="extrapolate",
+        int_derivative=int_derivative,
+    )
+    assert arr_out == 0.0
+
+
+@pytest.mark.parametrize("float_query", [1e17, -1e17], ids=["right", "left"])
+@pytest.mark.parametrize(
+    ("int_derivative", "fn_expected"),
+    [(0, lambda q: q * q), (1, lambda q: 2.0 * q), (2, lambda q: 2.0)],
+    ids=["value", "slope", "curvature"],
+)
+def test_far_extrapolation_of_a_clamped_parabola_does_not_cancel(
+    *, float_query: float, int_derivative: int, fn_expected: Callable[[float], float]
+) -> None:
+    """Clamped to the slopes of x^2 the spline is x^2 everywhere, however far out.
+
+    Parameters
+    ----------
+    float_query : float
+        Far query.
+    int_derivative : int
+        Derivative order.
+    fn_expected : Callable[[float], float]
+        The matching derivative of x^2.
+    """
+    arr_out = cubic_spline(
+        [0.0, 1.0],
+        arr_y=[0.0, 1.0],
+        arr_x_new=float_query,
+        str_boundary="clamped",
+        float_slope_start=0.0,
+        float_slope_end=2.0,
+        str_extrapolation="extrapolate",
+        int_derivative=int_derivative,
+    )
+    assert arr_out == pytest.approx(fn_expected(float_query))
 
 
 def test_nearest_interpolation_resolves_a_midpoint_that_rounds() -> None:
