@@ -214,7 +214,8 @@ specification and a test oracle, never an implementation.
   test first needs one adds it with `poetry add --group dev <package>`.
 - **Inputs:** route every vector argument through
   `puremaths._internal.utils.arrays.as_float_array`, which accepts list, tuple, nested lists,
-  `range` and `ndarray`, and rejects `dict` and `set` with `TypeError`.
+  `range` and `ndarray`, and rejects `dict`, `set` and complex values with `TypeError`.
+  Numeric strings (`["1.5"]`) are converted. Do not add a local complex check in a module.
 - Signatures use `float`, never `Decimal`: these values approximate irrationals, and the
   dominant error is the method's truncation error, not decimal representation.
 
