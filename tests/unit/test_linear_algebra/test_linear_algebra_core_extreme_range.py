@@ -1,4 +1,7 @@
-"""Property: across the whole float range a result is right, or the call raises.
+"""Property: on seeded cases across the float range, a result is right or the call raises.
+
+It is not a guarantee: ``solve`` can return zero for a representable unknown that these cases
+do not reach (issue #78).
 
 The oracle is exact ``Fraction`` arithmetic, for orders up to 3. "Right" means within the
 partial-pivoting backward-error bound, a small multiple of ``|L||U|``.
@@ -192,7 +195,7 @@ def _rank_is_not_lost(arr_matrix: np.ndarray) -> bool:
 
 @pytest.mark.parametrize(("str_pool", "int_seed"), LIST_POOL_SEEDS)
 def test_solve_raises_or_is_right(*, str_pool: str, int_seed: int) -> None:
-    """No silently wrong unknown anywhere in the float range.
+    """No silently wrong unknown on the seeded cases.
 
     Parameters
     ----------
@@ -210,7 +213,7 @@ def test_solve_raises_or_is_right(*, str_pool: str, int_seed: int) -> None:
 
 @pytest.mark.parametrize(("str_pool", "int_seed"), LIST_POOL_SEEDS)
 def test_determinant_raises_or_is_right(*, str_pool: str, int_seed: int) -> None:
-    """No silently wrong determinant anywhere in the float range.
+    """No silently wrong determinant on the seeded cases.
 
     Parameters
     ----------

@@ -53,7 +53,8 @@ $\theta = 2\,\operatorname{atan2}(\|\hat a - \hat b\|, \|\hat a + \hat b\|)$, wi
   an unknown of `solve`. An elimination multiplier below about $2\cdot10^{-308}$ from a non-zero
   entry raises `OverflowError`.
   A subnormal entry does this, as in the far tail of a Gaussian kernel: set entries below
-  `np.finfo(float).smallest_normal` to zero first.
+  `np.finfo(float).smallest_normal` to zero first. Elimination can also create such a value from
+  normal entries, as in `[[1, 1e-155, 0], [0, 1, 0], [1e-155, 0, 1]]`, and that raises too.
 - `determinant` and `matrix_rank` also raise it when a product below that range would be lost
   onto a zero target, as for `[[1, 1e-200], [1e-200, 0]]`.
 - `solve` and `inverse` do not check for such lost products, so an unknown well inside the

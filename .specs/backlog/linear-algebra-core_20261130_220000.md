@@ -16,7 +16,8 @@ Branch `feat/17-linear-algebra-core`.
       negligibility test.
 - [ ] `matrix_rank` raises on harmless input: a product lost in an already discarded column, or a
       huge tolerance on a tiny matrix.
-- [ ] `solve` refuses subnormal entries (a Gaussian kernel tail), because their multipliers are
+- [ ] `solve` refuses subnormal entries and subnormal fill-in (a Gaussian kernel tail, or two
+      entries of 1e-155), because their multipliers are
       subnormal. Accepting them safely needs a negligibility test against each target.
 - [ ] `solve`, `determinant` and `matrix_rank` raise `OverflowError` on some representable
       answers near the float64 limits; handling them needs per-row and per-column scaling.
