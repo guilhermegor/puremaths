@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from puremaths.linear_algebra.core import (
-    _upscale_exponent,
+    _with_fallback,
     add,
     angle_between,
     determinant,
@@ -118,11 +118,10 @@ def test_solve_near_the_float_limit_is_correct() -> None:
     )
 
 
-def test_inverse_near_the_float_limit_is_correct() -> None:
-    """The inverse of s*[[1,1],[-1,1]] is (1/2s)*[[1,-1],[1,1]]."""
-    np.testing.assert_allclose(
-        inverse(LIST_HUGE), [[5e-309, -5e-309], [5e-309, 5e-309]], rtol=1e-12
-    )
+def test_inverse_near_the_float_limit_raises() -> None:
+    """The inverse is subnormal and would lose bits, so the call raises instead."""
+    with pytest.raises(OverflowError, match="underflow"):
+        inverse(LIST_HUGE)
 
 
 def test_solve_unrepresentable_solution_raises() -> None:
@@ -326,9 +325,9 @@ def test_scalar_inputs_give_a_scalar_array(*, fn_call: object, float_expected: f
     assert fn_call() == np.asarray(float_expected)
 
 
-def test_large_order_is_not_scaled_down() -> None:
-    """The scale must not depend on the order: identity(2097) once had rank 0."""
-    assert _upscale_exponent(np.eye(2097)) == 0
+def test_data_is_not_scaled_unless_the_plain_computation_fails() -> None:
+    """Scaling must not be the default: identity(2097) once had rank 0 because it was."""
+    assert _with_fallback(lambda int_scale: int_scale, int_scale=2097) == 0
 
 
 def test_solve_reports_pivot_growth_overflow() -> None:
@@ -337,3 +336,9 @@ def test_solve_reports_pivot_growth_overflow() -> None:
     arr_growth[:, -1] = 1.0
     with pytest.raises(OverflowError, match="elimination"):
         solve(arr_growth, arr_constants=np.ones(1100))
+
+
+def test_determinant_raises_when_a_multiplier_underflows() -> None:
+    """1e-300 / 1e300 is 0 in float64; returning 0 instead of -1 would be silent."""
+    with pytest.raises(OverflowError, match="float64 range"):
+        determinant([[1e300, 1e300], [1e-300, 0.0]])

@@ -11,8 +11,8 @@ Branch `feat/17-linear-algebra-core`.
 
 ## Open
 
-- [ ] `solve` can raise a false `OverflowError` when `b` is tiny and `A` is ill-conditioned: `b`
-      is scaled up to 1 before substitution, and the retry uses the same scale.
+- [ ] `solve`, `determinant` and `matrix_rank` raise `OverflowError` on some representable
+      answers near the float64 limits; handling them needs per-row and per-column scaling.
 - [ ] Owner decision: equilibrate in `solve`, or give it a tolerance argument, so badly scaled
       solvable systems are not rejected as singular.
 - [ ] Ban `numpy.dot`/`numpy.matmul` repo-wide once no other subpackage needs them.
@@ -26,9 +26,9 @@ Branch `feat/17-linear-algebra-core`.
 - Singular means smallest LU pivot at most `max(n) * eps * max|a|`; `determinant` has no guard.
 - NaN and inf are rejected with `ValueError` everywhere a value is computed (`shape` reads no
   values). Empty vectors and 0x0 systems are rejected too.
-- `solve` (and, near the float64 limit, `determinant` and `matrix_rank`) eliminates on a copy
-  scaled by a power of two. A `solve`, `inverse` or
-  `matrix_power` result beyond float64 raises `OverflowError`; `determinant` returns `+-inf`.
+- A loud error is acceptable, a silent wrong value is not: elimination runs with overflow,
+  underflow and NaN trapped, retries once on an exactly scaled copy, then raises
+  `OverflowError`. `determinant` returns `+-inf` or `0.0` when the result itself is out of range.
 - Function names are nouns (`determinant`, `inverse`, `shape`, ...): an accepted exception to
   PRINCIPLES.md rule 3, because they are the standard mathematical names.
 - `angle_between` and `distance` scale by the largest magnitude, so neither overflows nor

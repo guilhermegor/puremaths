@@ -37,19 +37,16 @@ $\theta = 2\,\operatorname{atan2}(\|\hat a - \hat b\|, \|\hat a + \hat b\|)$, wi
   are not enough for `[[1e20, 1], [1e20, 2]]`. Pivots can also miss near rank deficiency (a 60x60
   unit upper triangular matrix with $-1$ above the diagonal has all pivots 1), so neither
   `solve` nor `matrix_rank` is a reliable test of near singularity.
-- **Multiplier underflow.** Entries some $10^{308}$ apart can underflow an elimination
-  multiplier to zero: `determinant([[1e300, 1e300], [1e-300, 0]])` returns 0 instead of $-1$.
 - **Determinant.** It has no singularity guard, so do not test singularity with
   `determinant(A) == 0`.
-- **False overflow.** `solve` can raise `OverflowError` for a tiny $b$ with an ill-conditioned
-  $A$ although $x$ is representable.
 - **Guards.** Non-square input, shape mismatches, zero vectors in `angle_between` and a
   Minkowski order below 1 raise `ValueError`, as do NaN, infinite or empty vector inputs.
-- **Range.** `solve`, `determinant` and `matrix_rank` scale by a power of two where needed. If
-  elimination still overflows they raise `OverflowError`. When a matrix is scaled down, entries
-  some $10^{308}$ below the largest can lose precision or become zero. An `add`, `scalar_multiply`, `matrix_multiply`, `solve`,
-  `inverse` or `matrix_power` result beyond float64 raises `OverflowError`; `determinant` returns
-  `±inf`.
+- **Range.** `solve`, `determinant` and `matrix_rank` work on the data as given. If an
+  intermediate value overflows or underflows, they retry once with everything scaled by one exact
+  power of two, and otherwise raise `OverflowError`, even for a representable answer: a loud
+  error is preferred to a wrong value. `matrix_power` raises it too, as do `add`,
+  `scalar_multiply` and `matrix_multiply` on overflow. `determinant` returns `±inf` or `0.0` when
+  the result itself leaves float64.
 
 ## Usage
 

@@ -14,7 +14,10 @@ LU decomposition with partial pivoting is the workhorse for ``solve``, ``determi
 ``inverse``.
 """
 
+from collections.abc import Callable
+from functools import partial
 import math
+from typing import TypeVar
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -24,6 +27,7 @@ from puremaths._internal.utils.typing import type_checker
 
 
 _INT_MATRIX_NDIM = 2
+_T = TypeVar("_T")
 
 
 @type_checker
@@ -94,13 +98,32 @@ def _binary_exponent(arr_input: NDArray[np.float64]) -> int:
 
 
 @type_checker
-def _upscale_exponent(arr_input: NDArray[np.float64]) -> int:
-    """Return the power of two that scales a tiny array up, and 0 for any other.
+def _scale_exactly(arr_input: NDArray[np.float64], *, int_scale: int) -> NDArray[np.float64]:
+    """Return ``arr_input * 2**-int_scale``, refusing to change any entry's value."""
+    with np.errstate(all="ignore"):
+        arr_out = np.ldexp(arr_input, -int_scale)
+        if not np.array_equal(np.ldexp(arr_out, int_scale), arr_input):
+            raise FloatingPointError("scaling would lose an entry")
+    return arr_out
 
-    Scaling up is exact. Nothing is scaled down unless elimination overflows, so ordinary
-    entries never approach the subnormal range.
-    """
-    return min(_binary_exponent(arr_input), 0)
+
+@type_checker
+def _trapped(fn_compute: Callable[[], _T]) -> _T:
+    """Run a computation, turning any overflow, underflow or NaN into ``OverflowError``."""
+    try:
+        with np.errstate(all="raise"):
+            return fn_compute()
+    except FloatingPointError as cls_error:
+        raise OverflowError(f"elimination leaves the float64 range: {cls_error}") from cls_error
+
+
+@type_checker
+def _with_fallback(fn_compute: Callable[[int], _T], *, int_scale: int) -> _T:
+    """Compute on the data as given, and only if that fails, scaled by ``2**-int_scale``."""
+    try:
+        return _trapped(partial(fn_compute, 0))
+    except OverflowError:
+        return _trapped(partial(fn_compute, int_scale))
 
 
 @type_checker
@@ -161,51 +184,26 @@ def _back_substitute(
 
 
 @type_checker
-def _substitute(
-    arr_lu: NDArray[np.float64],
-    *,
-    arr_rhs: NDArray[np.float64],
-    int_scale_a: int,
-    int_scale_b: int,
-) -> NDArray[np.float64]:
-    """Solve from the factors of ``A * 2**-int_scale_a``, with ``b`` scaled by ``int_scale_b``."""
-    with np.errstate(over="ignore", invalid="ignore"):
-        arr_scaled = np.ldexp(arr_rhs, -int_scale_b)
-        arr_y = _back_substitute(arr_lu, arr_rhs=_forward_substitute(arr_lu, arr_rhs=arr_scaled))
-        return np.ldexp(arr_y, int_scale_b - int_scale_a)
-
-
-@type_checker
-def _substitute_in_range(
-    arr_lu: NDArray[np.float64], *, arr_rhs: NDArray[np.float64], int_scale_a: int
-) -> NDArray[np.float64]:
-    """Substitute keeping tiny constants; redo overflowed entries with ``b`` normalised."""
-    int_scale_b = _upscale_exponent(arr_rhs)
-    arr_x = _substitute(arr_lu, arr_rhs=arr_rhs, int_scale_a=int_scale_a, int_scale_b=int_scale_b)
-    if np.all(np.isfinite(arr_x)):
-        return arr_x
-    arr_retry = _substitute(
-        arr_lu,
-        arr_rhs=arr_rhs,
-        int_scale_a=int_scale_a,
-        int_scale_b=_binary_exponent(arr_rhs),
-    )
-    return np.where(np.isfinite(arr_x), arr_x, arr_retry)
-
-
-@type_checker
-def _factor_in_range(
-    arr_matrix: NDArray[np.float64],
+def _factor(
+    arr_matrix: NDArray[np.float64], *, int_scale: int
 ) -> tuple[NDArray[np.float64], int, int]:
-    """Return the LU factors, the swap sign and the power of two divided out to stay finite."""
-    with np.errstate(over="ignore", invalid="ignore"):
-        int_scale = _upscale_exponent(arr_matrix)
-        arr_lu, _, int_sign = _lu_decompose(np.ldexp(arr_matrix, -int_scale))
-        if not np.all(np.isfinite(arr_lu)):
-            int_scale = _binary_exponent(arr_matrix)
-            arr_lu, _, int_sign = _lu_decompose(np.ldexp(arr_matrix, -int_scale))
-    _require_in_range(arr_lu, str_name="elimination")
+    """Return the LU factors of the scaled matrix, the swap sign and the scale used."""
+    arr_lu, _, int_sign = _lu_decompose(_scale_exactly(arr_matrix, int_scale=int_scale))
     return arr_lu, int_sign, int_scale
+
+
+@type_checker
+def _solve_system(
+    arr_matrix: NDArray[np.float64], *, arr_constants: NDArray[np.float64], int_scale: int
+) -> NDArray[np.float64]:
+    """Solve the system with both sides scaled by ``2**-int_scale``, which keeps ``x``."""
+    arr_a = _scale_exactly(arr_matrix, int_scale=int_scale)
+    arr_b = _scale_exactly(arr_constants, int_scale=int_scale)
+    arr_lu, arr_perm, _ = _lu_decompose(arr_a)
+    if np.min(np.abs(np.diag(arr_lu))) <= _tolerance(arr_a):
+        raise ValueError("matrix is singular to working precision")
+    arr_y = _forward_substitute(arr_lu, arr_rhs=arr_b[arr_perm])
+    return _back_substitute(arr_lu, arr_rhs=arr_y)
 
 
 @type_checker
@@ -260,22 +258,22 @@ def _eliminate(
 
 
 @type_checker
-def _echelon(
-    arr_matrix: NDArray[np.float64], *, int_scale: int, float_tolerance: float | None
-) -> tuple[NDArray[np.float64], int]:
-    """Return an echelon form of ``arr_matrix * 2**-int_scale`` and its number of pivots."""
-    arr_work = np.ldexp(arr_matrix, -int_scale)
+def _count_pivots(
+    arr_matrix: NDArray[np.float64], *, float_tolerance: float | None, int_scale: int
+) -> int:
+    """Return the number of pivots of the matrix scaled by ``2**-int_scale``."""
+    arr_work = _scale_exactly(arr_matrix, int_scale=int_scale)
     float_tol = (
         _tolerance(arr_work)
         if float_tolerance is None
-        else float(np.ldexp(_non_negative(float_tolerance), -int_scale))
+        else float(_scale_exactly(np.asarray(float_tolerance), int_scale=int_scale))
     )
     int_row = 0
     for int_col in range(arr_work.shape[1]):
         int_pivot = _pivot_row(arr_work, int_row=int_row, int_col=int_col, float_tol=float_tol)
         _eliminate(arr_work, int_row=int_row, int_col=int_col, int_pivot=int_pivot)
         int_row += int_pivot is not None
-    return arr_work, int_row
+    return int_row
 
 
 @type_checker
@@ -316,6 +314,15 @@ def _squared_step(
     """Square the running result, then multiply by the base when the bit is ``1``."""
     arr_squared = _product(arr_result, arr_right=arr_result)
     return _product(arr_squared, arr_right=arr_base) if str_bit == "1" else arr_squared
+
+
+@type_checker
+def _power(arr_base: NDArray[np.float64], *, int_exponent: int) -> NDArray[np.float64]:
+    """Raise a square matrix to a non-negative power by repeated squaring."""
+    arr_result = identity(arr_base.shape[0])
+    for str_bit in bin(int_exponent)[2:]:
+        arr_result = _squared_step(arr_result, arr_base=arr_base, str_bit=str_bit)
+    return arr_result
 
 
 @type_checker
@@ -490,7 +497,7 @@ def matrix_power(arr_matrix: ArrayLike, *, int_exponent: int) -> NDArray[np.floa
     ValueError
         If the matrix is not square or not finite, or is singular with a negative exponent.
     OverflowError
-        If the result, or an intermediate power, exceeds the float64 range.
+        If the result, or an intermediate value, overflows or underflows float64.
 
     Notes
     -----
@@ -503,12 +510,7 @@ def matrix_power(arr_matrix: ArrayLike, *, int_exponent: int) -> NDArray[np.floa
        ISBN 978-0-201-89684-8. Sec. 4.6.3.
     """
     arr_base = _signed_base(_square(arr_matrix), int_exponent=int_exponent)
-    arr_result = identity(arr_base.shape[0])
-    with np.errstate(over="ignore", invalid="ignore"):
-        for str_bit in bin(abs(int_exponent))[2:]:
-            arr_result = _squared_step(arr_result, arr_base=arr_base, str_bit=str_bit)
-    _require_in_range(arr_result, str_name="matrix power")
-    return arr_result
+    return _trapped(partial(_power, arr_base, int_exponent=abs(int_exponent)))
 
 
 @type_checker
@@ -532,18 +534,13 @@ def determinant(arr_matrix: ArrayLike) -> float:
     ValueError
         If the matrix is not square or not finite.
     OverflowError
-        If pivot growth exceeds the float64 range even after scaling.
+        If the elimination overflows or underflows float64, with and without scaling.
 
     Notes
     -----
     Product of the LU pivots, as in [1]_. The pivot product is kept as mantissa and
-    exponent. A tiny matrix is scaled up by a power of two, and a matrix whose elimination
-    overflows is scaled down and factored again.
-
-    An elimination multiplier below the float64 range underflows to zero, so entries some
-    ``1e308`` apart can give a wrong result: ``[[1e300, 1e300], [1e-300, 0]]`` returns 0
-    instead of -1. When a matrix has to be scaled down, entries some ``1e308`` below the
-    largest can lose precision or become zero.
+    exponent. The matrix is factored as given. If that leaves the float64 range it is scaled
+    by an exact power of two and factored once more; otherwise ``OverflowError`` is raised.
 
     There is no singularity guard: rounding can leave a singular matrix with a small non-zero
     determinant, so do not test singularity with ``determinant(A) == 0``.
@@ -554,7 +551,10 @@ def determinant(arr_matrix: ArrayLike) -> float:
        Baltimore: Johns Hopkins University Press, 2013. ISBN 978-1-4214-0794-4. Chap. 3.
     """
     arr_a = _square(arr_matrix)
-    arr_lu, int_sign, int_scale = _factor_in_range(arr_a)
+    arr_lu, int_sign, int_scale = _with_fallback(
+        lambda int_scale: _factor(arr_a, int_scale=int_scale),
+        int_scale=_binary_exponent(arr_a),
+    )
     arr_mantissas, arr_exponents = np.frexp(np.diag(arr_lu))
     float_mantissa, int_exponent = float(int_sign), int_scale * arr_a.shape[0]
     int_exponent += int(np.sum(arr_exponents))
@@ -589,22 +589,20 @@ def solve(arr_coefficients: ArrayLike, *, arr_constants: ArrayLike) -> NDArray[n
         If ``A`` is not square, ``b`` does not match, an entry is not finite, or ``A`` is
         singular within ``max(n) * eps * max|A|``.
     OverflowError
-        If the solution or the elimination exceeds the float64 range. It can also be raised
-        falsely for a tiny ``b`` with an ill-conditioned ``A``: ``b`` is scaled up to about 1
-        and the intermediate solution overflows although ``x`` is representable.
+        If an intermediate or final value overflows or underflows float64. This can happen
+        even when ``x`` itself is representable: a loud error is preferred to a wrong value.
 
     Notes
     -----
-    LU with partial pivoting, as in [1]_. ``A`` is first scaled by a power of two to a largest
-    entry near 1, and a tiny ``b`` is scaled up.
+    LU with partial pivoting, as in [1]_. The system is solved as given. If that leaves the
+    float64 range, ``A`` and ``b`` are scaled by the same exact power of two and solved again.
 
     The singularity test is relative to the largest entry of ``A``, so a solvable but badly
     scaled system such as ``diag(1e20, 1)`` is rejected. Rescale rows and columns first:
     divide each equation (row of ``A`` and of ``b``) by its largest magnitude, then each
     column of ``A`` by its largest magnitude, and divide each computed unknown by its column's
     factor. Rows alone are not enough for ``[[1e20, 1], [1e20, 2]]``. The test can also miss a
-    nearly singular matrix whose pivots are all large. An elimination multiplier below the
-    float64 range underflows to zero, which loses that row operation.
+    nearly singular matrix whose pivots are all large.
 
     References
     ----------
@@ -613,16 +611,11 @@ def solve(arr_coefficients: ArrayLike, *, arr_constants: ArrayLike) -> NDArray[n
     """
     arr_a = _square(arr_coefficients)
     arr_b = _constants(arr_a, arr_input=arr_constants)
-    int_scale_a = _binary_exponent(arr_a)
-    arr_scaled = np.ldexp(arr_a, -int_scale_a)
-    with np.errstate(over="ignore", invalid="ignore"):
-        arr_lu, arr_perm, _ = _lu_decompose(arr_scaled)
-    _require_in_range(arr_lu, str_name="elimination")
-    if np.min(np.abs(np.diag(arr_lu))) <= _tolerance(arr_scaled):
-        raise ValueError("matrix is singular to working precision")
-    arr_rhs = arr_b.reshape(arr_b.shape[0], -1)[arr_perm]
-    arr_x = _substitute_in_range(arr_lu, arr_rhs=arr_rhs, int_scale_a=int_scale_a)
-    _require_in_range(arr_x, str_name="solution")
+    arr_columns = arr_b.reshape(arr_b.shape[0], -1)
+    arr_x = _with_fallback(
+        lambda int_scale: _solve_system(arr_a, arr_constants=arr_columns, int_scale=int_scale),
+        int_scale=_binary_exponent(arr_a),
+    )
     return arr_x.reshape(arr_b.shape)
 
 
@@ -682,7 +675,7 @@ def matrix_rank(arr_matrix: ArrayLike, *, float_tolerance: float | None = None) 
     ValueError
         If the input is not 2-D or not finite, or the tolerance is negative or NaN.
     OverflowError
-        If pivot growth exceeds the float64 range even after scaling.
+        If the elimination overflows or underflows float64, with and without scaling.
 
     Notes
     -----
@@ -690,8 +683,7 @@ def matrix_rank(arr_matrix: ArrayLike, *, float_tolerance: float | None = None) 
 
     Counting pivots is not a reliable test of near singularity: a unit upper triangular
     matrix with -1 above the diagonal has all pivots 1 at any size, yet at 60 by 60 it is
-    singular to working precision. An elimination multiplier below the float64 range also
-    underflows to zero, which can lower the count.
+    singular to working precision.
 
     References
     ----------
@@ -699,16 +691,14 @@ def matrix_rank(arr_matrix: ArrayLike, *, float_tolerance: float | None = None) 
        Baltimore: Johns Hopkins University Press, 2013. ISBN 978-1-4214-0794-4.
     """
     arr_a = _matrix(arr_matrix)
-    with np.errstate(over="ignore", invalid="ignore"):
-        arr_work, int_rank = _echelon(
-            arr_a, int_scale=_upscale_exponent(arr_a), float_tolerance=float_tolerance
-        )
-        if not np.all(np.isfinite(arr_work)):
-            arr_work, int_rank = _echelon(
-                arr_a, int_scale=_binary_exponent(arr_a), float_tolerance=float_tolerance
-            )
-    _require_in_range(arr_work, str_name="elimination")
-    return int_rank
+    if float_tolerance is not None:
+        _non_negative(float_tolerance)
+    return _with_fallback(
+        lambda int_scale: _count_pivots(
+            arr_a, float_tolerance=float_tolerance, int_scale=int_scale
+        ),
+        int_scale=_binary_exponent(arr_a),
+    )
 
 
 @type_checker
