@@ -200,3 +200,50 @@ def test_active_set_leaves_the_inputs_untouched() -> None:
     with contextlib.suppress(ValueError):
         active_set(np.eye(2), array_linear=arr_c, array_upper=arr_c + 5)
     np.testing.assert_array_equal(arr_c, [-1.0, -2.0])
+
+
+@pytest.mark.parametrize(
+    ("quadratic", "linear", "expected"),
+    [
+        ([1e12, 1.0], [0.0, -1.0], [0.0, 1.0]),
+        ([1e6, 1e-6], [0.0, -1e-6], [0.0, 1.0]),
+        ([1.0, 1.0], [1e12, -1.0], [-1e12, 1.0]),
+    ],
+)
+def test_active_set_mixed_scales_find_the_minimiser(
+    *, quadratic: list, linear: list, expected: list
+) -> None:
+    """Active set mixed scales find the minimiser."""
+    result = active_set(np.diag(quadratic), array_linear=linear)
+    np.testing.assert_allclose(result.minimum, expected, rtol=1e-12)
+
+
+def _mixed_scale_gap(seed: int) -> float | None:
+    """Solve one program in natural units and compare with the same program rescaled.
+
+    The reference is the answer in natural units, where every variable has scale 1.
+    """
+    program = _random_program(3 * seed + 1)
+    rng = np.random.default_rng(seed)
+    arr_s = 10.0 ** rng.integers(-6, 7, program["array_linear"].size)
+    reference = active_set(**program)
+    result = active_set(
+        program["array_matrix"] * np.outer(arr_s, arr_s),
+        array_linear=program["array_linear"] * arr_s,
+        array_coefficients=program["array_coefficients"] * arr_s,
+        array_constants=program["array_constants"],
+        array_lower=program["array_lower"] / arr_s,
+        array_upper=program["array_upper"] / arr_s,
+    )
+    return (
+        float(np.abs(result.minimum * arr_s - reference.minimum).max())
+        if result.converged and reference.converged
+        else None
+    )
+
+
+def test_active_set_mixed_scale_programs_match_their_natural_units() -> None:
+    """Active set mixed scale programs match their natural units."""
+    list_gaps = [_mixed_scale_gap(seed) for seed in range(INT_SEEDS)]
+    list_compared = [gap for gap in list_gaps if gap is not None]
+    assert (len(list_compared) >= 110, max(list_compared) < 1e-6) == (True, True)

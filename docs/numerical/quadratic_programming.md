@@ -38,9 +38,15 @@ derived in the module.
   relative to the size of the terms in each one. Otherwise `converged=False` and the point, value
   and multipliers are all NaN. The tolerance bounds the conditions, not the distance to the
   minimiser, and an equality or bound violation below it goes unnoticed.
-- **Scaling:** the objective and each equality are divided by their largest coefficient. Variables
-  are not rescaled, so give them comparable magnitudes. A coefficient below the tolerance relative
-  to the largest one is treated as zero.
+- **Scaling:** variables are rescaled by powers of two, which is exact, so that $Q$ has a
+  diagonal near 1; a variable without curvature takes its scale from its column of $A$, and each
+  equality is divided by its largest coefficient. Stationarity, multiplier signs and equality
+  residuals are each judged against the size of their own terms, so a variable of small scale is
+  not hidden by a large one. A variable with neither curvature nor an equality keeps its scale.
+- **Undecided cases:** "unbounded" is raised only for a ray that is flat in $Q$ and $A$ to rounding
+  and downhill, "infeasible" only when the phase-one multipliers prove it. Anything less ends as
+  `converged=False`. Feasibility is judged with the tolerance, so a program that is infeasible by
+  no more than rounding is answered.
 - **Cost per iteration:** with $n$ variables and $m$ equalities, $O(m^2 n)$ to eliminate,
   $O(n^3)$ for the reduced Hessian and its factorisation, and $O(n^2 + m^2)$ memory. Each iteration
   adds or releases at most one bound, so expect about as many iterations as bounds that change.

@@ -6,6 +6,7 @@ Minimise :math:`\tfrac12 x^T Q x + c^T x` subject to :math:`A x = b` and
 
 from dataclasses import dataclass
 import math
+import sys
 from typing import NamedTuple
 
 import numpy as np
@@ -21,7 +22,9 @@ FLOAT_SYMMETRY_TOLERANCE = 1e-12
 FLOAT_INDEFINITE_TOLERANCE = 1e-10
 FLOAT_CURVATURE_TOLERANCE = 1e-12
 FLOAT_PIVOT_TOLERANCE = 1e-10
-FLOAT_STEP_TOLERANCE = 1e-12
+FLOAT_STEP_TOLERANCE = 64 * sys.float_info.epsilon
+FLOAT_ROUNDING = 64 * sys.float_info.epsilon
+INT_REFINEMENTS = 2
 FLOAT_INNER_MARGIN = 0.1
 
 
@@ -71,6 +74,7 @@ class _State(NamedTuple):
     y: NDArray[np.float64]
     z: NDArray[np.float64]
     done: bool
+    refined: int
 
 
 class _Factor(NamedTuple):
@@ -134,7 +138,7 @@ def _descent(
     *,
     gradient: NDArray[np.float64],
     curvature: float,
-    threshold: float,
+    threshold: NDArray[np.float64],
 ) -> tuple[NDArray[np.float64], bool]:
     """Return a step for ``y^T H y / 2 + r^T y`` and whether it is a ray of zero curvature.
 
@@ -149,7 +153,7 @@ def _descent(
     )
     arr_gradient = gradient[factor.order]
     arr_slope = arr_null.T @ arr_gradient
-    bool_ray = _peak(arr_slope) > threshold
+    bool_ray = bool((np.abs(arr_slope) > np.abs(arr_null).T @ threshold[factor.order]).any())
     arr_step = np.zeros(gradient.size)
     arr_step[factor.order] = (
         -arr_null @ arr_slope
@@ -206,9 +210,19 @@ def _eliminate_equalities(
 
 
 @type_checker
-def _gradient_scale(program: _Program, *, x: NDArray[np.float64], y: NDArray[np.float64]) -> float:
-    """Size of the terms that cancel in the stationarity condition."""
-    return _peak(
+def _drop_rounding(
+    values: NDArray[np.float64], *, spread: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    """Zero the entries that are only what rounding left of a cancellation of size ``spread``."""
+    return np.where(np.abs(values) > FLOAT_ROUNDING * spread, values, 0.0)
+
+
+@type_checker
+def _term_sizes(
+    program: _Program, *, x: NDArray[np.float64], y: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    """Size, per variable, of the terms that cancel in its stationarity condition."""
+    return (
         np.abs(program.quadratic) @ np.abs(x)
         + np.abs(program.linear)
         + np.abs(program.matrix).T @ np.abs(y)
@@ -218,19 +232,19 @@ def _gradient_scale(program: _Program, *, x: NDArray[np.float64], y: NDArray[np.
 @type_checker
 def _release(program: _Program, *, state: _State) -> _State:
     """At a minimiser on the working set, free the first bound with a wrong-signed multiplier."""
-    float_limit = (
-        FLOAT_INNER_MARGIN * program.tolerance * _gradient_scale(program, x=state.x, y=state.y)
-    )
+    arr_limit = FLOAT_INNER_MARGIN * program.tolerance * _term_sizes(program, x=state.x, y=state.y)
     arr_wrong = (
         state.fixed
         & (program.lower < program.upper)
         & (
-            ((state.z > float_limit) & (state.x == program.lower))
-            | ((state.z < -float_limit) & (state.x == program.upper))
+            ((state.z > arr_limit) & (state.x == program.lower))
+            | ((state.z < -arr_limit) & (state.x == program.upper))
         )
     )
     arr_first = np.arange(state.x.size) == int(np.argmax(arr_wrong))
-    return state._replace(fixed=state.fixed & ~(arr_first & arr_wrong), done=not arr_wrong.any())
+    return state._replace(
+        fixed=state.fixed & ~(arr_first & arr_wrong), done=not arr_wrong.any(), refined=0
+    )
 
 
 @type_checker
@@ -243,6 +257,32 @@ def _ratios(
 
 
 @type_checker
+def _is_zero_sum(matrix: NDArray[np.float64], *, vector: NDArray[np.float64]) -> bool:
+    """Whether every row of ``matrix @ vector`` vanishes up to rounding."""
+    float_slack = FLOAT_ROUNDING * max(matrix.shape[1], 1)
+    return bool((np.abs(matrix @ vector) <= float_slack * (np.abs(matrix) @ np.abs(vector))).all())
+
+
+@type_checker
+def _is_unbounded_ray(program: _Program, *, step: NDArray[np.float64]) -> bool:
+    """Certify a ray with no bound ahead: flat, inside the equalities and strictly downhill."""
+    float_slope = float(program.linear @ step)
+    return (
+        _is_zero_sum(program.quadratic, vector=step)
+        and _is_zero_sum(program.matrix, vector=step)
+        and float_slope < -program.tolerance * float(np.abs(program.linear) @ np.abs(step))
+    )
+
+
+@type_checker
+def _stop_on_ray(program: _Program, *, state: _State, step: NDArray[np.float64]) -> _State:
+    """Raise for a certified unbounded ray; otherwise stop, which ends as not converged."""
+    if _is_unbounded_ray(program, step=step):
+        raise ValueError("the objective is unbounded below on the feasible set")
+    return state._replace(done=True)
+
+
+@type_checker
 def _move(
     program: _Program, *, state: _State, step: NDArray[np.float64], longest: float
 ) -> _State:
@@ -252,12 +292,16 @@ def _move(
     int_block = int(np.argmin(arr_ratios))
     float_length = min(longest, float(arr_ratios[int_block]))
     if not math.isfinite(float_length):
-        raise ValueError("the objective is unbounded below on the feasible set")
+        return _stop_on_ray(program, state=state, step=arr_step)
     arr_blocked = (np.arange(state.x.size) == int_block) & (arr_ratios[int_block] <= longest)
     arr_bound = np.where(arr_step > 0, program.upper, program.lower)
-    arr_x = np.clip(state.x + float_length * arr_step, program.lower, program.upper)
+    arr_moved = state.x + float_length * arr_step
+    arr_moved = _drop_rounding(arr_moved, spread=np.abs(state.x) + np.abs(float_length * arr_step))
+    arr_x = np.clip(arr_moved, program.lower, program.upper)
     return state._replace(
-        x=np.where(arr_blocked, arr_bound, arr_x), fixed=state.fixed | arr_blocked
+        x=np.where(arr_blocked, arr_bound, arr_x),
+        fixed=state.fixed | arr_blocked,
+        refined=0 if arr_blocked.any() or math.isinf(longest) else state.refined + 1,
     )
 
 
@@ -268,12 +312,16 @@ def _iterate(program: _Program, *, state: _State) -> _State:
     arr_basis, arr_transform, arr_pivots = _eliminate_equalities(program.matrix[:, arr_free])
     arr_gradient = program.quadratic @ state.x + program.linear
     arr_free_gradient = arr_gradient[arr_free]
-    arr_y = -arr_transform.T @ arr_free_gradient[arr_pivots]
-    arr_reduced = arr_basis.T @ arr_free_gradient
-    float_limit = (
-        FLOAT_INNER_MARGIN * program.tolerance * _gradient_scale(program, x=state.x, y=arr_y)
+    arr_y = _drop_rounding(
+        -arr_transform.T @ arr_free_gradient[arr_pivots],
+        spread=np.abs(arr_transform).T @ np.abs(arr_free_gradient[arr_pivots]),
     )
-    if _peak(arr_reduced) <= float_limit:
+    arr_reduced = arr_basis.T @ arr_free_gradient
+    arr_limit = (
+        FLOAT_INNER_MARGIN * program.tolerance * _term_sizes(program, x=state.x, y=arr_y)[arr_free]
+    )
+    bool_flat = bool((np.abs(arr_reduced) <= np.abs(arr_basis).T @ arr_limit).all())
+    if bool_flat or state.refined >= INT_REFINEMENTS:
         arr_z = np.where(state.fixed, -(arr_gradient + program.matrix.T @ arr_y), 0.0)
         return _release(program, state=state._replace(y=arr_y, z=arr_z))
     arr_block = program.quadratic[np.ix_(arr_free, arr_free)]
@@ -281,7 +329,7 @@ def _iterate(program: _Program, *, state: _State) -> _State:
         arr_basis.T @ arr_block @ arr_basis,
         gradient=arr_reduced,
         curvature=FLOAT_CURVATURE_TOLERANCE * _peak(arr_block) * max(1.0, _peak(arr_basis)) ** 2,
-        threshold=float_limit,
+        threshold=np.abs(arr_basis).T @ arr_limit,
     )
     arr_step = np.zeros(state.x.size)
     arr_step[arr_free] = arr_basis @ arr_direction
@@ -297,6 +345,7 @@ def _run(program: _Program, *, x: NDArray[np.float64], max_iterations: int) -> t
         np.zeros(program.constants.size),
         np.zeros(x.size),
         False,
+        0,
     )
     int_count = 0
     while not state.done and int_count < max_iterations:
@@ -307,27 +356,45 @@ def _run(program: _Program, *, x: NDArray[np.float64], max_iterations: int) -> t
 
 @type_checker
 def _is_feasible(program: _Program, *, x: NDArray[np.float64]) -> bool:
-    """Whether ``x`` is inside the bounds and meets the equalities within the tolerance."""
-    float_scale = _peak(np.abs(program.matrix) @ np.abs(x) + np.abs(program.constants))
+    """Whether ``x`` is inside the bounds and meets each equality within the tolerance."""
+    arr_scale = np.abs(program.matrix) @ np.abs(x) + np.abs(program.constants)
     return bool(
-        _peak(program.matrix @ x - program.constants) <= program.tolerance * float_scale
+        (np.abs(program.matrix @ x - program.constants) <= program.tolerance * arr_scale).all()
         and (x >= program.lower).all()
         and (x <= program.upper).all()
     )
 
 
 @type_checker
+def _proves_infeasible(program: _Program, *, y: NDArray[np.float64]) -> bool:
+    """Whether ``y`` certifies that ``y^T (A x - b) > 0`` for every ``x`` inside the bounds."""
+    arr_weights = program.matrix.T @ y
+    arr_weights = np.where(
+        np.abs(arr_weights) > FLOAT_ROUNDING * (np.abs(program.matrix).T @ np.abs(y)),
+        arr_weights,
+        0.0,
+    )
+    arr_end = np.where(arr_weights > 0, program.lower, program.upper)
+    arr_terms = np.where(arr_weights != 0, arr_weights, 0.0) * np.where(
+        arr_weights != 0, arr_end, 0.0
+    )
+    float_gap = float(arr_terms.sum() - y @ program.constants)
+    float_size = float(np.abs(arr_terms).sum() + np.abs(y) @ np.abs(program.constants))
+    return float_gap > FLOAT_ROUNDING * float_size
+
+
+@type_checker
 def _satisfies_conditions(program: _Program, *, state: _State) -> bool:
-    """Check the Karush-Kuhn-Tucker conditions of the final point."""
+    """Check the Karush-Kuhn-Tucker conditions of the final point, variable by variable."""
     arr_residual = (
         program.quadratic @ state.x + program.linear + program.matrix.T @ state.y + state.z
     )
-    float_limit = program.tolerance * _gradient_scale(program, x=state.x, y=state.y)
+    arr_limit = program.tolerance * _term_sizes(program, x=state.x, y=state.y)
     return bool(
         _is_feasible(program, x=state.x)
-        and _peak(arr_residual) <= float_limit
-        and ((state.z >= -float_limit) | (state.x == program.lower)).all()
-        and ((state.z <= float_limit) | (state.x == program.upper)).all()
+        and (np.abs(arr_residual) <= arr_limit).all()
+        and ((state.z >= -arr_limit) | (state.x == program.lower)).all()
+        and ((state.z <= arr_limit) | (state.x == program.upper)).all()
     )
 
 
@@ -434,9 +501,7 @@ def _check_options(*, tolerance: float, max_iterations: int) -> None:
 def _optimise_from(
     program: _Program, *, x: NDArray[np.float64], max_iterations: int
 ) -> tuple[_State, int, bool]:
-    """Find the optimum from a phase-one point and check the optimality conditions."""
-    if not _is_feasible(program, x=x):
-        raise ValueError("infeasible: no point satisfies the equalities within the bounds")
+    """Find the optimum from a feasible point and check the optimality conditions."""
     state, int_count = _run(program, x=x, max_iterations=max_iterations)
     return state, int_count, state.done and _satisfies_conditions(program, state=state)
 
@@ -445,12 +510,66 @@ def _optimise_from(
 def _optimise(program: _Program, *, max_iterations: int) -> tuple[_State, int, bool]:
     """Find a feasible point, then the optimum."""
     start, int_first = _find_feasible(program, max_iterations=max_iterations)
-    if not start.done:
+    if not _is_feasible(program, x=start.x):
+        _require_possible(program, y=start.y)
         return start, int_first, False
     state, int_second, bool_converged = _optimise_from(
         program, x=start.x, max_iterations=max_iterations
     )
     return state, int_first + int_second, bool_converged
+
+
+@type_checker
+def _require_possible(program: _Program, *, y: NDArray[np.float64]) -> None:
+    """Raise when the phase-one multipliers prove that no point is feasible."""
+    if _proves_infeasible(program, y=y):
+        raise ValueError("infeasible: no point satisfies the equalities within the bounds")
+
+
+@type_checker
+def _round_to_power(values: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Nearest power of two of each positive value, 1 for a zero: scaling by it is exact."""
+    return np.exp2(np.round(np.log2(np.where(values > 0, values, 1.0))))
+
+
+@type_checker
+def _variable_scales(
+    quadratic: NDArray[np.float64], *, matrix: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    """Return ``d`` with ``x = d * x_scaled``, giving the scaled ``Q`` a diagonal near 1.
+
+    A variable without curvature takes its scale from its column of ``A``.
+    """
+    arr_diagonal = np.abs(np.diag(quadratic))
+    arr_curved = 1.0 / _round_to_power(np.sqrt(arr_diagonal))
+    arr_rows = np.max(np.abs(matrix * np.where(arr_diagonal > 0, arr_curved, 0.0)), axis=1)
+    arr_rows = np.where(arr_rows > 0, arr_rows, np.max(np.abs(matrix), axis=1))
+    arr_columns = np.max(
+        np.abs(matrix) / np.where(arr_rows > 0, arr_rows, 1.0)[:, np.newaxis],
+        axis=0,
+        initial=0.0,
+    )
+    return np.where(arr_diagonal > 0, arr_curved, 1.0 / _round_to_power(arr_columns))
+
+
+@type_checker
+def _scale_program(
+    program: _Program,
+) -> tuple[_Program, NDArray[np.float64], NDArray[np.float64]]:
+    """Return the program in variables of comparable scale, with ``d`` and the row factors."""
+    arr_scale = _variable_scales(program.quadratic, matrix=program.matrix)
+    arr_scaled = program.matrix * arr_scale
+    arr_rows = _round_to_power(np.max(np.abs(arr_scaled), axis=1, initial=0.0))
+    scaled = _Program(
+        program.quadratic * arr_scale * arr_scale[:, np.newaxis],
+        program.linear * arr_scale,
+        arr_scaled / arr_rows[:, np.newaxis],
+        program.constants / arr_rows,
+        program.lower / arr_scale,
+        program.upper / arr_scale,
+        program.tolerance,
+    )
+    return scaled, arr_scale, arr_rows
 
 
 @type_checker
@@ -523,8 +642,11 @@ def active_set(
 
     Notes
     -----
-    The objective is divided by its largest coefficient and each equality by its own, but
-    variables are not rescaled. A variable is fixed at a bound or free. On the free ones the
+    Variables are first rescaled by powers of two so that ``Q`` has a diagonal near 1 (a
+    variable without curvature takes its scale from ``A``), and each equality by its largest
+    coefficient. Each optimality condition is judged against the size of its own terms. An
+    unbounded or infeasible verdict is raised only with a certificate; otherwise the result is
+    not converged. A variable is fixed at a bound or free. On the free ones the
     equalities are removed with a null-space basis ([1]_, Sec. 10.1.2), built by Gauss-Jordan
     elimination, and the reduced problem is solved by a pivoted Cholesky factorisation; along a
     direction of zero curvature the method moves until a bound, or reports unboundedness. A
@@ -551,27 +673,19 @@ def active_set(
         100 + 50 * (int_n + arr_b.size) if int_max_iterations is None else int_max_iterations
     )
     _check_options(tolerance=float_tolerance, max_iterations=int_limit)
-    float_scale = max(_peak(arr_q), _peak(arr_c)) or 1.0
-    arr_rows = np.max(np.abs(arr_a), axis=1)
-    arr_rows = np.where(arr_rows > 0, arr_rows, 1.0)
-    program = _Program(
-        arr_q / float_scale,
-        arr_c / float_scale,
-        arr_a / arr_rows[:, np.newaxis],
-        arr_b / arr_rows,
-        arr_lower,
-        arr_upper,
-        float_tolerance,
+    program, arr_scale, arr_rows = _scale_program(
+        _Program(arr_q, arr_c, arr_a, arr_b, arr_lower, arr_upper, float_tolerance)
     )
     _require_semidefinite(program.quadratic)
     state, int_count, bool_converged = _optimise(program, max_iterations=int_limit)
     if not bool_converged:
         return _unsolved(size=int_n, rows=arr_b.size, iterations=int_count)
+    arr_x = state.x * arr_scale
     return QuadraticProgramResult(
-        state.x,
-        float(0.5 * state.x @ arr_q @ state.x + arr_c @ state.x),
+        arr_x,
+        float(0.5 * arr_x @ arr_q @ arr_x + arr_c @ arr_x),
         int_count,
         True,
-        state.y * float_scale / arr_rows,
-        state.z * float_scale,
+        state.y / arr_rows,
+        state.z / arr_scale,
     )
