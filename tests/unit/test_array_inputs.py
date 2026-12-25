@@ -270,6 +270,7 @@ DICT_ARGUMENTS = {
     "array_input": ARRAY_DATA,
     "array_x": ARRAY_DATA,
     "array_y": ARRAY_DATA**2,
+    "array_x_new": ARRAY_DATA,
     "array_data": np.column_stack([ARRAY_DATA, ARRAY_DATA**2]),
     "array_returns": ARRAY_DATA / 1000,
     "x": 0.5,
