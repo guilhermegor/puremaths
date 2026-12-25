@@ -71,6 +71,7 @@ pickles) shows the `_internal` path, so moving the file later is a pickle-compat
 - `linear_algebra/` — matrix operations by hand; NumPy arrays are only containers.
 - `statistics/` — in folders: `descriptive/`, `inference/` (hypothesis tests), `estimation/`
   (method of moments, maximum likelihood).
+- `metrics/` — scores of a fit and model selection.
 
 Names are whole words, never abbreviations. A folder is created by the first PR that puts a
 module in it, so the list above is the target layout, not what exists today.
@@ -81,9 +82,10 @@ Dependencies run one way: `linear_algebra` → `special`, `numerical` → `proba
 may import `special` or `linear_algebra`), never one beside or above it: `special` and
 `numerical` do not import each other. `linear_algebra` is the bottom layer and imports no other
 subpackage, only the NumPy container and `_internal`, so multivariate Newton in `numerical` and
-covariance matrices in `statistics` can use its solvers. `regression` (#30) and `metrics` (#21)
-are on the roadmap but not created yet. The [architecture page](docs/architecture.md) holds the
+covariance matrices in `statistics` can use its solvers. `regression` (#30)
+is on the roadmap but not created yet. The [architecture page](docs/architecture.md) holds the
 layers, patterns, errors and numerical contract (#75).
+`tests/unit/test_layers.py` enforces the finer order of that page.
 
 **A package holds subpackages or modules, never both** (besides `__init__.py`);
 `tests/unit/test_package_layout.py` enforces it. **No flat re-exports:** a parent package's

@@ -121,6 +121,19 @@ def test_correlation_is_scale_invariant_at_extreme_magnitudes(*, list_x: list[fl
     assert correlation(list_x, array_y=[1, 2, 4]) == pytest.approx(9 / 84**0.5, rel=1e-12)
 
 
+@pytest.mark.filterwarnings("error")
+def test_covariance_beside_an_overflowing_variance_emits_no_warning() -> None:
+    """Only the returned entry is rescaled, so the variance above float64 is never formed."""
+    assert covariance([-1.7e308, 1.7e308], array_y=[0.0, 1e-300]) == pytest.approx(1.7e8)
+
+
+def test_covariance_beside_an_overflowing_variance_survives_strict_errstate() -> None:
+    """The same pair returns its covariance when overflow is configured to raise."""
+    with np.errstate(over="raise"):
+        float_covariance = covariance([-1.7e308, 1.7e308], array_y=[0.0, 1e-300])
+    assert float_covariance == pytest.approx(1.7e8)
+
+
 def test_covariance_names_the_missing_second_observation() -> None:
     """One paired observation is refused with a message about the count, not the shape."""
     with pytest.raises(ValueError, match="at least two observations"):

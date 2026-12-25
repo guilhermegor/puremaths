@@ -28,8 +28,7 @@ or in a higher-numbered one. `_internal` is support code that every row may impo
 ([#39](https://github.com/guilhermegor/puremaths/issues/39)) could not import the least-squares fit
 they are built on. Splitting it fixes that without moving a module.
 
-**Not yet in the code:** no check enforces the layers
-([#52](https://github.com/guilhermegor/puremaths/issues/52)).
+`tests/unit/test_layers.py` reads this table and enforces it; a module in no row fails.
 
 ## The parts
 
