@@ -18,7 +18,8 @@ $$F_{2k} = F_k (2 F_{k+1} - F_k), \qquad F_{2k+1} = F_k^2 + F_{k+1}^2$$
   takes $O(n^2)$ bit operations.
 - **No closed form.** Binet's $\varphi^n / \sqrt5$ in double precision is first wrong at
   $n = 71$ and overflows at $n = 1475$.
-- Negative $n$ raises `ValueError`; `bool`, `float` and NumPy integers raise `TypeError`.
+- Negative $n$ raises `ValueError`; `bool` and `float` raise `TypeError`. A NumPy integer is
+  accepted.
 
 ## Usage
 

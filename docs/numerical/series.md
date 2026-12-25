@@ -38,6 +38,7 @@ $c_k = f^{(k)}(x) / k!$.
   pass `h`, **no check is made**, and a bad step returns a wrong value silently.
 - The step is not made independent of $|x|$: that would fix `sin` at 1000 (error of $c_4$
   1e-5) and break `log`, `sqrt` and `1/t` far from zero.
+- A complex value of the function raises `TypeError`, even with a zero imaginary part.
 - Cost: at most 42 evaluations (21 with `h`); memory $O(1)$.
 
 ## Usage

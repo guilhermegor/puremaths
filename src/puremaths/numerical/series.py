@@ -31,12 +31,20 @@ FLOAT_ABSOLUTE_TOLERANCE = 1e-4
 
 
 @type_checker
-def _value(func: Callable[[float], float], *, x: float) -> float:
-    """Return ``func(x)``, raising when the point or the value is NaN or infinite."""
-    float_value = float(func(x))
+def _require_finite_pair(float_value: float, *, x: float) -> float:
+    """Return ``float_value``, raising when it or the point ``x`` is NaN or infinite."""
     if not (math.isfinite(x) and math.isfinite(float_value)):
         raise ValueError(f"x and func(x) must be finite, got x={x}, func(x)={float_value}")
     return float_value
+
+
+@type_checker
+def _value(func: Callable[[float], float], *, x: float) -> float:
+    """Return ``func(x)``, raising when it is complex or either number is not finite."""
+    value = func(x)
+    if np.iscomplexobj(value):
+        raise TypeError(f"func({x}) returned a complex value: {value}")
+    return _require_finite_pair(float(value), x=x)
 
 
 @type_checker
@@ -109,6 +117,8 @@ def taylor_coefficients(
 
     Raises
     ------
+    TypeError
+        If ``func`` returns a complex value, even with a zero imaginary part.
     ValueError
         If ``order`` is outside 0 to 4, ``x`` or ``h`` is invalid, or ``func`` is not finite.
     ArithmeticError

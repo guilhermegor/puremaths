@@ -7,6 +7,7 @@ nav:
   - Guide:
       - Usage: usage.md
       - Examples: examples.md
+      - Architecture: architecture.md
   - Modules:
       - Special functions:
           - special/index.md
@@ -23,6 +24,7 @@ nav:
           - Distribution interface:
               - Distribution: probability/interface/distribution.md
               - Discrete distribution: probability/interface/discrete_distribution.md
+              - Finite discrete distribution: probability/interface/finite_discrete_distribution.md
               - Continuous distribution: probability/interface/continuous_distribution.md
       - Linear algebra:
           - linear_algebra/index.md

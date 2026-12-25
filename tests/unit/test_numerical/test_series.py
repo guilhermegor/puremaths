@@ -192,3 +192,19 @@ def test_taylor_coefficients_explicit_step_is_not_checked() -> None:
     float_h = optimal_step(1000.0, derivative=4)
 
     assert taylor_coefficients(math.sin, x=1000.0, order=4, h=float_h).shape == (5,)
+
+
+@pytest.mark.parametrize("value", [1 + 2j, np.complex128(1)], ids=["python", "numpy-real"])
+@pytest.mark.parametrize("order", [0, 2])
+def test_taylor_coefficients_complex_value_raises(*, order: int, value: complex) -> None:
+    """A complex value is refused, at order 0 too.
+
+    Parameters
+    ----------
+    order : int
+        Degree.
+    value : complex
+        What the function returns.
+    """
+    with pytest.raises(TypeError, match="returned a complex value"):
+        taylor_coefficients(lambda _: value, x=0.0, order=order)

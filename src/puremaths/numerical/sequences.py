@@ -27,8 +27,7 @@ def fibonacci(n: int) -> int:
     Parameters
     ----------
     n : int
-        Index, at least 0. ``bool``, ``float`` and NumPy integers are rejected; pass
-        ``int(n)`` for the last.
+        Index, at least 0. A NumPy integer is accepted; ``bool`` and ``float`` are rejected.
 
     Returns
     -------

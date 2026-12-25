@@ -6,6 +6,8 @@ Branch `feat/31-sequences-and-series`.
 
 - [x] `numerical/sequences.py`: Fibonacci by fast doubling.
 - [x] `numerical/series.py`: Taylor coefficients up to order 4, with tests.
+- [x] `origin/main` merged; the shared array-input tests cover both functions; a complex
+      value of the function is refused.
 
 ## Open
 
@@ -14,7 +16,8 @@ Branch `feat/31-sequences-and-series`.
 
 ## Decisions
 
-- Negative `n` raises `ValueError`; `bool`, `float` and NumPy integers raise `TypeError`.
+- Negative `n` raises `ValueError`; `bool` and `float` raise `TypeError`; NumPy integers are
+  accepted since #84.
 - Orders above 4 are refused: with the default step, the worst error of `c_4` over `exp`, `sin`
   and `1/(1-x)` (points up to 5, at least 0.5 from the pole) is 1.2e-4, order 6 reaches 7e-3.
 - Richardson on the whole stencil was measured and left out: more accurate on smooth points,
