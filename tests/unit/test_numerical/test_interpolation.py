@@ -947,6 +947,22 @@ def test_far_value_with_overflowing_intermediates_is_returned(
     assert arr_out == 1e10
 
 
+def test_nearest_interpolation_ordinary_queries_skip_exact_arithmetic(
+    *, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nearest decides its midpoints in floating point, building no fraction.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Replaces ``Fraction`` with a recorder.
+    """
+    list_calls: list[float] = []
+    monkeypatch.setattr(interpolation, "Fraction", list_calls.append)
+    nearest_interpolation(LIST_X_KINK, arr_y=LIST_Y_KINK, arr_x_new=[0.3, 0.5, 1.2, 2.0, 3.0])
+    assert not list_calls
+
+
 def test_linear_interpolation_flat_segment_is_flat() -> None:
     """Two equal ordinates give that ordinate at every query between them."""
     float_y = 0.8450311758458678

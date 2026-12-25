@@ -782,6 +782,11 @@ def _solve_tridiagonal(
     -------
     NDArray[np.float64]
         The solution, length n.
+
+    References
+    ----------
+    .. [1] WIKIPEDIA. *Tridiagonal matrix algorithm*.
+       https://en.wikipedia.org/wiki/Tridiagonal_matrix_algorithm (accessed 24 December 2026).
     """
     arr_c, arr_d = _forward_sweep(
         arr_lower=arr_lower,

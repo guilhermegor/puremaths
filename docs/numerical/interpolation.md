@@ -1,6 +1,6 @@
 # Interpolation
 
-Given abscissae $x_0 < \dots < x_{n-1}$ and ordinates $y_i$, build a function that passes through every point and evaluate it between them. It sits in `numerical`. The one tridiagonal solve it needs is written inside the module (Thomas algorithm) rather than waiting for `linear_algebra`; the two can be reconciled once that layer has a solver.
+Given abscissae $x_0 < \dots < x_{n-1}$ and ordinates $y_i$, build a function that passes through every point and evaluate it between them. It sits in `numerical`. The one tridiagonal solve it needs is written inside the module ([Thomas algorithm](https://en.wikipedia.org/wiki/Tridiagonal_matrix_algorithm)) rather than waiting for `linear_algebra`; the two can be reconciled once that layer has a solver.
 
 ## Theory
 
