@@ -1,6 +1,6 @@
 # Numerical methods
 
-Approximating methods written by hand: interpolation, root finding, least squares, differentiation, and later quadrature and optimization. Other layers call them when a closed form does not exist.
+Approximating methods written by hand: interpolation, root finding, differentiation, and later quadrature and optimization. Other layers call them when a closed form does not exist.
 
 | Page | Contents |
 |---|---|
