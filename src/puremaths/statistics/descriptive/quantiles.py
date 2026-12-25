@@ -6,8 +6,9 @@ import math
 import numpy as np
 from numpy.typing import ArrayLike
 
+from puremaths._internal.utils.arrays import as_sample
 from puremaths._internal.utils.typing import type_checker
-from puremaths.statistics.descriptive._vector import as_sample, select_kth
+from puremaths.statistics.descriptive._vector import select_kth
 
 
 FLOAT_FUZZ = 4.0 * float(np.finfo(np.float64).eps)
