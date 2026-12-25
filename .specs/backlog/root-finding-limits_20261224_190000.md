@@ -18,7 +18,8 @@ Branch `fix/91-root-finding-limits`.
 
 ## Decisions
 
-- The #57 test that pinned the refusal of `v0 + 1e-16*v1 = 2`, `v0 - 1e-16*v1 = 0` now expects
-  the root (1, 1e16).
+- The system `v0 + 1e-16*v1 = 2`, `v0 - 1e-16*v1 = 0` now solves to (1, 1e16) with `jac`. The
+  #57 refusal test keeps its name and now runs it without `jac` from (1, 0), where it is still
+  refused because the difference in `v1` is lost to rounding.
 - Three #57 tests of `converged=False` outside the domain now stop after one step
   (`max_iter=1`): a further step raises on the NaN derivative.

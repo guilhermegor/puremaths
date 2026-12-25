@@ -633,6 +633,15 @@ def test_vector_result_compares_and_hashes_by_identity() -> None:
     assert (cls_first == cls_second, len({cls_first, cls_second})) == (False, 2)
 
 
+def test_newton_system_rejects_unknowns_of_very_different_scale() -> None:
+    """Without ``jac``, a difference step in ``v1`` is lost beside ``v0 = 1`` in both rows."""
+    with pytest.raises(ValueError, match="singular"):
+        newton_system(
+            lambda v: [v[0] + 1e-16 * v[1] - 2, v[0] - 1e-16 * v[1]],
+            x0=[1.0, 0.0],
+        )
+
+
 def test_newton_system_solves_unknowns_of_very_different_scale() -> None:
     """Regular, with root (1, 1e16); columns are scaled, so it is not called singular."""
     result = newton_system(
@@ -679,17 +688,22 @@ def _dependent_rows(v: np.ndarray) -> np.ndarray:
 
 
 def _is_refused(start: np.ndarray) -> bool:
-    """Report whether the finite-difference solve from ``start`` is called singular."""
-    with suppress(ValueError):
+    """Require the finite-difference solve from ``start`` to be called singular."""
+    with pytest.raises(ValueError, match="singular"):
         newton_system(_dependent_rows, x0=start, max_iter=1)
-        return False
     return True
 
 
 def test_newton_system_refuses_dependent_rows_without_jacobian() -> None:
     """Rows in the ratio 3 leave difference noise in the pivot, from any start."""
     arr_starts = np.random.default_rng(91).uniform(-100.0, 100.0, size=(300, 2))
-    assert sum(not _is_refused(start) for start in arr_starts) == 0
+    assert all(_is_refused(start) for start in arr_starts)
+
+
+@pytest.mark.parametrize("list_start", [[100.0, 0.01], [100.0, 1e-6], [1e-4, 80.0], [50.0, 0.0]])
+def test_newton_system_refuses_dependent_rows_near_zero(list_start: list[float]) -> None:
+    """One small coordinate beside a large residual makes the narrow difference mostly noise."""
+    assert _is_refused(np.array(list_start))
 
 
 @pytest.mark.parametrize("float_slope", [float("nan"), float("inf")])
@@ -752,3 +766,38 @@ def test_secant_does_not_overflow_forming_the_step() -> None:
     """``fx * (x - x_prev)`` is past the float range, the step is not."""
     result = secant(lambda x: 1e295 * (x - 2e10), x0=0.0, x1=1e10)
     assert (result.converged, result.root) == (True, pytest.approx(2e10))
+
+
+def test_newton_system_refuses_dependent_rows_hidden_by_elimination() -> None:
+    """Without a root; the residue of the third pivot is many times the machine epsilon."""
+    cls_rng = np.random.default_rng(10617)
+    int_n = int(cls_rng.integers(2, 4))
+    arr_matrix = cls_rng.uniform(-3, 3, (int_n, int_n))
+    arr_root = cls_rng.uniform(-5, 5, int_n)
+    arr_start = cls_rng.uniform(-10, 10, int_n)
+    arr_matrix[1] = arr_matrix[0] * float(cls_rng.choice([3.0, 7.0, 1 / 3, -1.1]))
+    arr_constants = arr_matrix @ arr_root + np.eye(int_n)[1]
+    with pytest.raises(ValueError, match="singular"):
+        newton_system(
+            lambda v: arr_matrix @ v - arr_constants, x0=arr_start, jac=lambda v: arr_matrix
+        )
+
+
+@pytest.mark.parametrize(
+    "func",
+    [
+        lambda v: [v[1] - v[0] ** 2, v[1] - 2 * v[0] + 1],
+        lambda v: [v[0] ** 2 + v[1] ** 2 - 2, v[0] + v[1] - 2],
+    ],
+    ids=["parabola", "circle"],
+)
+def test_newton_system_returns_estimate_near_tangential_root(*, func: Callable) -> None:
+    """The Jacobian goes singular on the way to a double root; the estimate is kept."""
+    result = newton_system(func, x0=[3.0, -1.0])
+    np.testing.assert_allclose(result.root, [1.0, 1.0], atol=1e-6)
+
+
+def test_newton_system_does_not_refuse_a_start_next_to_zero() -> None:
+    """The narrow difference of ``v - 1`` at 1e-12 is noise, so the wide step is used."""
+    result = newton_system(lambda v: v - 1.0, x0=[1e-12, 1e-12])
+    np.testing.assert_allclose(result.root, [1.0, 1.0], rtol=1e-12)

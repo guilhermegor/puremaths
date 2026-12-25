@@ -262,21 +262,28 @@ def _sample_wide(
 
 @type_checker
 def _central_quotient(
-    rise_over: Callable[[float], ArrayLike], *, x: float, causes: list[Exception]
+    rise_over: Callable[[float], ArrayLike],
+    *,
+    x: float,
+    causes: list[Exception],
+    floor: NDArray[np.float64] | float = 0.0,
 ) -> NDArray[np.float64]:
     """Divide the rise of a function across ``x`` by the run, with a step relative to ``x``.
 
-    An entry whose two samples are equal is taken again over ``6e-6 * max(1, |x|)``, and
-    stays zero when ``func`` cannot be evaluated that far out.
+    An entry whose rise is at most ``floor`` (by default: whose two samples are equal) is
+    taken again over ``6e-6 * max(1, |x|)``. When ``func`` cannot be evaluated that far out,
+    the narrow slope stays.
     """
     float_h = FLOAT_DIFFERENCE_STEP * abs(x)
     arr_rise = np.asarray(rise_over(float_h), dtype=np.float64)
-    if np.all(arr_rise):
+    arr_clear = np.abs(arr_rise) > floor
+    if np.all(arr_clear):
         return arr_rise / (2 * float_h)
     float_wide = FLOAT_DIFFERENCE_STEP * max(1.0, abs(x))
     arr_wide = _sample_wide(rise_over, width=float_wide, causes=causes)
     arr_wide = np.where(np.isfinite(arr_wide), arr_wide, 0.0)
-    return np.where(arr_rise != 0, arr_rise / (2 * (float_h or float_wide)), arr_wide)
+    arr_narrow = arr_rise / (2 * (float_h or float_wide))
+    return np.where(arr_clear | (arr_wide == 0), arr_narrow, arr_wide)
 
 
 @type_checker
@@ -636,23 +643,41 @@ class _Vector(NamedTuple):
     x: NDArray[np.float64]
     fx: NDArray[np.float64]
     step: NDArray[np.float64]
+    stalled: bool = False
 
 
 @type_checker
-def _swap_pivot_row(augmented: NDArray[np.float64], *, col: int, floor: float) -> None:
-    """Swap the row with the largest entry in column ``col`` (at or below it) into place."""
-    int_pivot = col + int(np.argmax(np.abs(augmented[col:, col])))
-    if abs(augmented[int_pivot, col]) <= floor:
-        raise ValueError("singular Jacobian: no usable pivot")
+def _swap_pivot_row(
+    augmented: NDArray[np.float64], *, bound: NDArray[np.float64], col: int
+) -> bool:
+    """Swap into place the largest entry of column ``col`` above its error bound, if any."""
+    arr_entries = np.abs(augmented[col:, col])
+    arr_usable = np.where(arr_entries > bound[col:, col], arr_entries, 0.0)
+    int_pivot = col + int(np.argmax(arr_usable))
     augmented[[col, int_pivot]] = augmented[[int_pivot, col]]
+    bound[[col, int_pivot]] = bound[[int_pivot, col]]
+    return bool(arr_usable[int_pivot - col] != 0)
 
 
 @type_checker
-def _eliminate_below(augmented: NDArray[np.float64], *, col: int, floor: float) -> None:
-    """Zero the entries under the pivot of column ``col``."""
-    _swap_pivot_row(augmented, col=col, floor=floor)
-    arr_factor = augmented[col + 1 :, col] / augmented[col, col]
+def _eliminate_below(
+    augmented: NDArray[np.float64], *, bound: NDArray[np.float64], col: int
+) -> bool:
+    """Zero the entries under the pivot of column ``col``, carrying their error bounds.
+
+    Return ``False``, leaving the rows as they are, when the column has no usable pivot.
+    """
+    if not _swap_pivot_row(augmented, bound=bound, col=col):
+        return False
+    float_pivot = augmented[col, col]
+    arr_factor = augmented[col + 1 :, col] / float_pivot
+    arr_factor_error = (bound[col + 1 :, col] + np.abs(arr_factor) * bound[col, col]) / abs(
+        float_pivot
+    )
+    bound[col + 1 :] += np.abs(arr_factor)[:, np.newaxis] * bound[col]
+    bound[col + 1 :] += arr_factor_error[:, np.newaxis] * np.abs(augmented[col, :-1])
     augmented[col + 1 :] -= arr_factor[:, np.newaxis] * augmented[col]
+    return True
 
 
 @type_checker
@@ -685,11 +710,13 @@ def _require_finite(matrix: NDArray[np.float64]) -> None:
 @type_checker
 def _solve_linear(
     matrix: NDArray[np.float64], *, rhs: NDArray[np.float64], noise: float
-) -> NDArray[np.float64]:
+) -> NDArray[np.float64] | None:
     """Solve ``matrix @ x = rhs`` by Gaussian elimination with partial pivoting, O(n^3).
 
-    Rows and then columns are scaled to a largest entry of 1, and a pivot at most
-    ``n * noise`` counts as zero.
+    Rows and then columns are scaled to a largest entry of 1. Each entry carries a
+    first-order bound on its error, which starts at ``n * noise`` times its size and grows
+    through the elimination; a pivot inside its bound counts as zero, and ``None`` is
+    returned.
 
     Switch to ``puremaths.linear_algebra`` once #17 lands.
     """
@@ -698,10 +725,12 @@ def _solve_linear(
     arr_scaled = matrix / arr_rows[:, np.newaxis]
     arr_columns = _largest_or_one(arr_scaled, axis=0)
     augmented = np.column_stack((arr_scaled / arr_columns, rhs / arr_rows))
-    float_floor = augmented.shape[0] * noise
-    for int_col in range(augmented.shape[0]):
-        _eliminate_below(augmented, col=int_col, floor=float_floor)
-    return _back_substitute(augmented) / arr_columns
+    arr_bound = augmented.shape[0] * noise * np.abs(augmented[:, :-1])
+    bool_regular = all(
+        _eliminate_below(augmented, bound=arr_bound, col=int_col)
+        for int_col in range(augmented.shape[0])
+    )
+    return _back_substitute(augmented) / arr_columns if bool_regular else None
 
 
 @type_checker
@@ -745,15 +774,22 @@ def _central_jacobian(
     func: Callable[[NDArray[np.float64]], NDArray[np.float64]],
     *,
     x: NDArray[np.float64],
+    fx: NDArray[np.float64],
     causes: list[Exception],
 ) -> NDArray[np.float64]:
-    """Central finite-difference Jacobian, one column per variable."""
+    """Central finite-difference Jacobian, one column per variable.
+
+    A rise below ``sqrt(eps) * |F(x)|`` is mostly rounding and is sampled again.
+    """
+    arr_floor = FLOAT_DIFFERENCE_NOISE * np.abs(fx)
     list_cols = []
     for int_j in range(x.size):
         arr_unit = np.zeros(x.size)
         arr_unit[int_j] = 1.0
         rise_over = partial(_rise_along, func=func, x=x, direction=arr_unit)
-        list_cols.append(_central_quotient(rise_over, x=float(x[int_j]), causes=causes))
+        list_cols.append(
+            _central_quotient(rise_over, x=float(x[int_j]), causes=causes, floor=arr_floor)
+        )
     return np.column_stack(list_cols)
 
 
@@ -763,11 +799,20 @@ def _make_jacobian(
     *,
     jac: Callable[[NDArray[np.float64]], ArrayLike] | None,
     causes: list[Exception],
-) -> Callable[[NDArray[np.float64]], NDArray[np.float64]]:
+) -> Callable[[NDArray[np.float64], NDArray[np.float64]], NDArray[np.float64]]:
     """Wrap the analytic Jacobian, or build a finite-difference one when none is given."""
     if jac is None:
-        return lambda x: _central_jacobian(func, x=x, causes=causes)
-    return lambda x: _checked_jacobian(jac, x=x)
+        return lambda x, fx: _central_jacobian(func, x=x, fx=fx, causes=causes)
+    return lambda x, _: _checked_jacobian(jac, x=x)
+
+
+@type_checker
+def _refuse_first(*, first: bool, causes: list[Exception]) -> None:
+    """Raise for a singular Jacobian at the first step, chained to a failed difference sample."""
+    if first:
+        raise ValueError("singular Jacobian: no usable pivot") from (
+            causes[-1] if causes else None
+        )
 
 
 @type_checker
@@ -776,27 +821,36 @@ def _solve_step(
     *,
     rhs: NDArray[np.float64],
     noise: float,
+    first: bool,
     causes: list[Exception],
-) -> NDArray[np.float64]:
-    """Solve for the Newton step, chaining the error of a failed difference sample."""
-    try:
-        return _solve_linear(matrix, rhs=rhs, noise=noise)
-    except ValueError as cls_error:
-        raise cls_error from (causes[-1] if causes else None)
+) -> NDArray[np.float64] | None:
+    """Solve for the Newton step, or return ``None`` on a later singular Jacobian."""
+    arr_step = _solve_linear(matrix, rhs=rhs, noise=noise)
+    if arr_step is None:
+        _refuse_first(first=first, causes=causes)
+    return arr_step
 
 
 @type_checker
 def _vector_step(
     func: Callable[[NDArray[np.float64]], NDArray[np.float64]],
     *,
-    jacobian: Callable[[NDArray[np.float64]], NDArray[np.float64]],
+    jacobian: Callable[[NDArray[np.float64], NDArray[np.float64]], NDArray[np.float64]],
     state: _Vector,
     noise: float,
     causes: list[Exception],
 ) -> _Vector:
-    """Solve ``J dx = -F`` and move by ``dx``."""
+    """Solve ``J dx = -F`` and move by ``dx``, or mark the state stalled."""
     causes.clear()
-    arr_dx = _solve_step(jacobian(state.x), rhs=-state.fx, noise=noise, causes=causes)
+    arr_dx = _solve_step(
+        jacobian(state.x, state.fx),
+        rhs=-state.fx,
+        noise=noise,
+        first=bool(np.isinf(state.step).all()),
+        causes=causes,
+    )
+    if arr_dx is None:
+        return state._replace(stalled=True)
     arr_x = state.x + arr_dx
     return _Vector(arr_x, func(arr_x), np.abs(arr_dx))
 
@@ -822,9 +876,10 @@ def newton_system(
 
     Each iteration solves ``J(x) dx = -F(x)`` with Gaussian elimination and partial
     pivoting (O(n^3)) and sets ``x += dx``. Quadratic convergence near a regular root.
-    Equations and unknowns are both scaled before pivoting. A pivot counts as zero at
-    ``n`` times the machine epsilon with ``jac``, and at ``n * 1.5e-8`` without it, since a
-    finite difference carries that much noise.
+    Equations and unknowns are both scaled before pivoting. A pivot counts as zero when it
+    lies inside its error bound, built from a relative error of ``n`` times the machine epsilon
+    in each entry with ``jac``, and of ``n * 1.5e-8`` without it. A singular Jacobian at the
+    first step raises; later, the last iterate is returned with ``converged=False``.
 
     Parameters
     ----------
@@ -843,20 +898,21 @@ def newton_system(
     Returns
     -------
     VectorRootResult
-        Root vector, iteration count and convergence flag, which is ``False`` when ``func`` is
-        not finite at the root.
+        Root vector, iteration count and convergence flag. The flag is ``False`` when ``func``
+        is not finite at the root, and when a later Jacobian is singular.
 
     Raises
     ------
     ValueError
-        If the Jacobian is singular or not finite, ``x0`` is empty, ``x0``, ``func(x)`` or
+        If the first Jacobian is singular, any Jacobian is not finite, ``x0`` is empty, ``x0``,
+        ``func(x)`` or
         ``jac(x)`` has the wrong shape, ``tol`` is not positive and finite, or ``max_iter``
         is below 1.
     Exception
         Whatever the caller's function raises propagates unchanged, except a ``ValueError``
         or ``ArithmeticError`` from the widened finite-difference sample (no ``jac``),
-        which leaves that Jacobian entry at zero; if the Jacobian is then singular, the
-        ``ValueError`` is chained to it.
+        which keeps the narrow slope of that entry. A singular Jacobian raised in the same
+        step carries the last such error as ``__cause__``, which may not be its reason.
 
     Notes
     -----
@@ -881,12 +937,13 @@ def newton_system(
     arr_x0 = as_float_array(x0).copy()
     _require_shape(arr_x0, shape=(arr_x0.size,), name="x0")
     _require_unknowns(arr_x0.size)
-    state, int_iter, bool_ok = _drive(
+    state, int_iter, _ = _drive(
         lambda s: _vector_step(
             vector_func, jacobian=jacobian, state=s, noise=float_noise, causes=list_causes
         ),
-        converged=lambda s: _vector_done(s, tol=tol),
+        converged=lambda s: s.stalled or _vector_done(s, tol=tol),
         state=_Vector(arr_x0, vector_func(arr_x0), np.full(arr_x0.shape, math.inf)),
         max_iter=max_iter,
     )
-    return VectorRootResult(state.x, int_iter, bool_ok)
+    bool_ok = _vector_done(state, tol=tol)
+    return VectorRootResult(state.x, int_iter - state.stalled, bool_ok)

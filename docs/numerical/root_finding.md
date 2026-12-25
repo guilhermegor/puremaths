@@ -38,18 +38,23 @@ whose root is $r \approx 8.5274\%$.
 - Brent divides the three residuals by `|f(a)|` before interpolating, so their products
   neither underflow nor overflow. `newton_system` divides each equation by its largest
   coefficient, and then each unknown the same way, so neither set of units decides the pivot.
-  A pivot counts as zero at `n` times the machine epsilon with `jac`, and at `n * 1.5e-8` without
-  it. Without `jac`, a regular system worse conditioned than about `1e7` can therefore be refused:
-  pass the Jacobian. Scaling also has a limit: a column that holds only rounding noise is scaled up
+  A pivot counts as zero when it lies inside a first-order bound on its rounding error, built
+  from a relative error of `n` times the machine epsilon in each entry with `jac`, and of
+  `n * 1.5e-8` without it. So a regular system worse conditioned than about `1e12` (`1e7`
+  without `jac`) can be refused: pass the Jacobian. A singular Jacobian raises at the first
+  step; later, as near a tangential (double) root, the last iterate is returned with
+  `converged=False`. Without `jac`, a difference that is mostly rounding is taken again over a
+  wider step. Scaling also has a limit: a column that holds only rounding noise is scaled up
   like a real one, so a singular system of that kind can get past the pivot test.
 - An exception raised by your function propagates unchanged, for example `OverflowError`
   when an iterate runs far away. The one exception: without `deriv`/`jac`,
   `newton_raphson` and `newton_system` suppress a `ValueError` or `ArithmeticError` raised by the
   widened finite-difference sample and keep that derivative at zero;
-  if that ends in a `ValueError`, the suppressed error is its `__cause__`.
+  a `ValueError` raised for a zero
+  derivative or a singular Jacobian in that step carries the suppressed error as `__cause__`, which
+  may not be the reason.
 - Bracketing solvers raise `ValueError` when $f(a)$ and $f(b)$ share a strict sign. An end that is
-  exactly a root is accepted; a NaN value or an infinite end raises. Newton raises on a zero or infinite
-  NaN or infinite
+  exactly a root is accepted; a NaN value or an infinite end raises. Newton raises on a zero, NaN or infinite
   derivative (`newton_system` on a non-finite Jacobian). `secant` raises when its two starting
   values give a flat chord, or on a NaN or infinitely steep one; a chord that goes flat after
   the first step returns the last estimate with `converged=False`.
