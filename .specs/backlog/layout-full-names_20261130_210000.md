@@ -19,8 +19,8 @@ Branch `refactor/layout-full-names`. Owner decisions of 2026-11-30, applied befo
 
 ## Open
 
-- [ ] Hardening items from `module-docs_20261130_195500.md` still apply (import-linter
-      layers contract, a page without a module, a page missing from nav).
+- [x] Hardening items from `module-docs_20261130_195500.md` still apply (import-linter
+      layers contract, a page without a module, a page missing from nav). Done in #52.
 
 ## Decisions
 
