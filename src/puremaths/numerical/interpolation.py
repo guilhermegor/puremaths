@@ -419,12 +419,13 @@ def _ordinate_exponent(float_top: float) -> int:
 @type_checker
 def _sum_lagrange_terms(
     arr_x: NDArray[np.float64], *, arr_y: NDArray[np.float64], arr_q: NDArray[np.float64]
-) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.bool_]]:
-    """Return the Lagrange sum, the sum of term magnitudes and where a product underflowed."""
+) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.bool_], NDArray[np.float64]]:
+    """Return the sum, the term magnitudes, where a product underflowed and the total weight."""
     arr_column = arr_q.reshape(-1, 1)
     arr_total = np.zeros(arr_q.size)
     arr_magnitude = np.zeros(arr_q.size)
     arr_underflowed = np.zeros(arr_q.size, dtype=bool)
+    arr_weights = np.zeros(arr_q.size)
     for int_j in range(arr_x.size):
         arr_others = np.delete(arr_x, int_j)
         arr_ratio = _quotient_of_differences(
@@ -437,7 +438,8 @@ def _sum_lagrange_terms(
         arr_term = arr_y[int_j] * arr_product
         arr_total += arr_term
         arr_magnitude += np.abs(arr_term)
-    return arr_total, arr_magnitude, arr_underflowed
+        arr_weights += np.abs(arr_product)
+    return arr_total, arr_magnitude, arr_underflowed, arr_weights
 
 
 @type_checker
@@ -606,18 +608,21 @@ def lagrange_interpolation(
     """
     arr_x_f, arr_y_f = _validate_distinct_knots(arr_x, arr_y=arr_y)
     arr_q = _as_finite_array(arr_x_new, str_name="arr_x_new")
-    int_x = _span_exponent(arr_x_f) - 2
-    int_y = _ordinate_exponent(float(np.max(np.abs(arr_y_f))))
+    int_x, int_y = _span_exponent(arr_x_f) - 2, _ordinate_exponent(float(np.max(np.abs(arr_y_f))))
     arr_u, arr_lost_x = _scale_exactly(arr_x_f, int_exponent=int_x)
     arr_s, arr_lost_y = _scale_exactly(arr_y_f, int_exponent=int_y)
-    arr_v, arr_lost_q = _scale_exactly(arr_q.reshape(-1), int_exponent=int_x)
-    arr_total, arr_magnitude, arr_underflowed = _sum_lagrange_terms(
+    if not np.any(arr_y_f):
+        return np.zeros(arr_q.shape)
+    arr_v = _scale_exactly(arr_q.reshape(-1), int_exponent=int_x)[0]
+    arr_total, arr_magnitude, arr_underflowed, arr_weights = _sum_lagrange_terms(
         arr_u, arr_y=arr_s, arr_q=arr_v
     )
-    arr_bad = arr_underflowed | arr_lost_q | np.any(arr_lost_x) | np.any(arr_lost_y)
+    arr_bad = arr_underflowed | _scale_exactly(arr_q.reshape(-1), int_exponent=int_x)[1]
+    arr_bad |= np.any(arr_lost_x)
     arr_bad |= _is_unproven(
         arr_total,
-        arr_error=5 * arr_u.size * (_UNIT_ROUNDOFF * arr_magnitude + _SMALLEST_SUBNORMAL),
+        arr_error=5 * arr_u.size * (_UNIT_ROUNDOFF * arr_magnitude + _SMALLEST_SUBNORMAL)
+        + _SMALLEST_SUBNORMAL * np.any(arr_lost_y) * arr_weights,
         float_scale=float(np.max(np.abs(arr_s))),
     )
     return _require_finite_result(
@@ -634,11 +639,11 @@ def lagrange_interpolation(
 
 @type_checker
 def _difference_table(
-    arr_x: NDArray[np.float64], *, arr_y: NDArray[np.float64]
+    arr_x: NDArray[np.float64], *, arr_y: NDArray[np.float64], float_y_error: float = 0.0
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
     """Return the Newton coefficients and a bound on the rounding error of each."""
     arr_coef = arr_y.copy()
-    arr_error = np.zeros(arr_y.size)
+    arr_error = np.full(arr_y.size, float_y_error)
     for int_j in range(1, arr_x.size):
         arr_error[int_j:] = (arr_error[int_j:] + arr_error[int_j - 1 : -1]) / np.abs(
             arr_x[int_j:] - arr_x[:-int_j]
@@ -696,10 +701,14 @@ def newton_divided_differences(arr_x: ArrayLike, *, arr_y: ArrayLike) -> NDArray
 
 @type_checker
 def _nest_newton_form(
-    arr_x: NDArray[np.float64], *, arr_y: NDArray[np.float64], arr_q: NDArray[np.float64]
+    arr_x: NDArray[np.float64],
+    *,
+    arr_y: NDArray[np.float64],
+    arr_q: NDArray[np.float64],
+    float_y_error: float,
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
     """Evaluate the Newton form and a bound on its rounding error."""
-    arr_coef, arr_coef_error = _difference_table(arr_x, arr_y=arr_y)
+    arr_coef, arr_coef_error = _difference_table(arr_x, arr_y=arr_y, float_y_error=float_y_error)
     arr_value = np.full(arr_q.shape, arr_coef[-1])
     arr_error = np.full(arr_q.shape, arr_coef_error[-1])
     for int_k in range(arr_x.size - 2, -1, -1):
@@ -756,12 +765,14 @@ def newton_interpolation(
     int_y = _ordinate_exponent(float(np.max(np.abs(arr_y_f))))
     arr_u, arr_v = _rescale_abscissae(arr_x_f, arr_q=arr_q, int_exponent=int_x)
     arr_s, arr_lost_y = _scale_exactly(arr_y_f, int_exponent=int_y)
-    arr_bad = (
-        _scale_exactly(arr_q, int_exponent=int_x)[1]
-        | np.any(_scale_exactly(arr_x_f, int_exponent=int_x)[1])
-        | np.any(arr_lost_y)
+    if not np.any(arr_y_f):
+        return np.zeros(arr_q.shape)
+    arr_bad = _scale_exactly(arr_q, int_exponent=int_x)[1] | np.any(
+        _scale_exactly(arr_x_f, int_exponent=int_x)[1]
     )
-    arr_value, arr_error = _nest_newton_form(arr_u, arr_y=arr_s, arr_q=arr_v)
+    arr_value, arr_error = _nest_newton_form(
+        arr_u, arr_y=arr_s, arr_q=arr_v, float_y_error=_SMALLEST_SUBNORMAL * np.any(arr_lost_y)
+    )
     arr_bad |= _is_unproven(
         arr_value, arr_error=arr_error, float_scale=float(np.max(np.abs(arr_s)))
     )
@@ -1301,16 +1312,17 @@ def _evaluate_spline(
 ) -> NDArray[np.float64]:
     """Evaluate the validated spline, exactly where floating point is not proven accurate."""
     bool_clamped = str_boundary == "clamped"
+    if not (np.any(arr_y) or (bool_clamped and any(tuple_end_slopes))):
+        return np.zeros(arr_q.shape)
     int_x = _span_exponent(arr_x) - 1
     arr_slopes = np.asarray(tuple_end_slopes if bool_clamped else (0.0, 0.0), dtype=np.float64)
     int_y = _spline_ordinate_exponent(arr_y, arr_slopes=arr_slopes, int_x=int_x)
     arr_u, arr_v = _rescale_abscissae(arr_x, arr_q=arr_q, int_exponent=int_x)
-    arr_s, arr_lost_y = _scale_exactly(arr_y, int_exponent=int_y)
+    arr_s, _ = _scale_exactly(arr_y, int_exponent=int_y)
     arr_scaled_slopes, arr_lost_slopes = _scale_exactly(arr_slopes, int_exponent=int_y - int_x)
     arr_lost = (
         _scale_exactly(arr_q, int_exponent=int_x)[1]
         | np.any(_scale_exactly(arr_x, int_exponent=int_x)[1])
-        | np.any(arr_lost_y)
         | np.any(arr_lost_slopes)
     )
     tuple_scaled_slopes = (float(arr_scaled_slopes[0]), float(arr_scaled_slopes[1]))
@@ -1320,7 +1332,6 @@ def _evaluate_spline(
     arr_scaled = np.asarray(
         _SPLINE_DERIVATIVE[int_derivative](arr_u, arr_y=arr_s, arr_m=arr_m, arr_q=arr_v)
     )
-    bool_clamped = str_boundary == "clamped"
     arr_bad = arr_lost | _find_inaccurate_extrapolation(
         arr_scaled,
         arr_v=arr_v,

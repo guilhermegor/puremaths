@@ -4,6 +4,8 @@ Branch `fix/92-interpolation-limits`.
 
 ## Done
 
+- [x] Review 6504727960: arithmetic runs in unit-scaled coordinates, so tiny data no longer underflows.
+- [x] Review 6506719746: lost ordinate bits enter the error bound and all-zero ordinates return at once.
 - [x] Lagrange, Newton and the spline outside its knots fall back to exact rational arithmetic when the rounding-error bound does not prove `1e-8`.
 - [x] Nearest decides midpoints vectorised.
 - [x] The extreme-spacing oracle test requires every grid to be accepted.
@@ -12,5 +14,4 @@ Branch `fix/92-interpolation-limits`.
 
 ## Open
 
-- [x] Review 6504727960: arithmetic runs in unit-scaled coordinates, so tiny data no longer underflows.
 - [ ] Decide whether the spline error bound is worth its lines: evaluating exactly outside the knots would remove it, at a much slower near extrapolation.

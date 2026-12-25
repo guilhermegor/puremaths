@@ -177,7 +177,7 @@ def _polynomial_error(*, fn_method: Callable[..., NDArray[np.float64]], int_seed
         The scaled error.
     """
     arr_x, arr_y, arr_q, _ = _random_data(int_seed=int_seed)
-    fn_oracle = BarycentricInterpolator(arr_x, arr_y)
+    fn_oracle = BarycentricInterpolator(arr_x, arr_y, random_state=0)
     arr_got = fn_method(arr_x, arr_y=arr_y, arr_x_new=arr_q)
     return _error(arr_got, arr_want=fn_oracle(arr_q), float_floor=10.0)
 

@@ -3,6 +3,7 @@
 from collections.abc import Callable
 
 import numpy as np
+from numpy.typing import ArrayLike
 import pytest
 
 from puremaths.numerical import interpolation
@@ -1128,3 +1129,57 @@ def test_cubic_spline_scalar_derivative_returns_a_zero_dimensional_array(
         LIST_X_TENT, arr_y=LIST_Y_TENT, arr_x_new=0.5, int_derivative=int_derivative
     )
     assert (arr_out.shape, float(arr_out)) == ((), pytest.approx(float_expected))
+
+
+ARR_GAUSS_X = np.linspace(0.0, 40.0, 40)
+
+
+@pytest.mark.parametrize(
+    ("fn_method", "arr_x", "arr_y"),
+    [
+        (cubic_spline, ARR_GAUSS_X, np.exp(-(ARR_GAUSS_X**2))),
+        (cubic_spline, ARR_GAUSS_X, 0.0 * ARR_GAUSS_X),
+        (lagrange_interpolation, ARR_GAUSS_X[:8], 0.0 * ARR_GAUSS_X[:8]),
+        (newton_interpolation, ARR_GAUSS_X[:8], 0.0 * ARR_GAUSS_X[:8]),
+        (lagrange_interpolation, [0.0, 1.0, 2.0], [1.0, 0.5, 5e-324]),
+        (newton_interpolation, [0.0, 1.0, 2.0], [1.0, 0.5, 5e-324]),
+    ],
+    ids=[
+        "spline-underflowing-tail",
+        "spline-zeros",
+        "lagrange-zeros",
+        "newton-zeros",
+        "lagrange-lost-ordinate",
+        "newton-lost-ordinate",
+    ],
+)
+def test_ordinary_data_does_not_take_the_exact_path(
+    *,
+    fn_method: Callable[..., object],
+    arr_x: ArrayLike,
+    arr_y: ArrayLike,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Negligible ordinates and all-zero data are answered in floating point.
+
+    Parameters
+    ----------
+    fn_method : Callable[..., object]
+        An interpolation function.
+    arr_x : ArrayLike
+        Knots.
+    arr_y : ArrayLike
+        Ordinates.
+    monkeypatch : pytest.MonkeyPatch
+        Replaces ``Fraction`` with a recorder.
+    """
+    list_calls: list[float] = []
+    monkeypatch.setattr(interpolation, "Fraction", list_calls.append)
+    fn_method(arr_x, arr_y=arr_y, arr_x_new=np.linspace(float(arr_x[0]), float(arr_x[-1]), 50))
+    assert not list_calls
+
+
+def test_cubic_spline_vanishing_spacing_in_a_wide_span_is_refused() -> None:
+    """A spacing of 1e-300 in a span of 1e50 is rejected, never answered wrongly."""
+    with pytest.raises(ValueError, match="too small"):
+        cubic_spline([0.0, 1e-300, 1e50], arr_y=[0.0, 1.0, 0.0], arr_x_new=5e-301)
