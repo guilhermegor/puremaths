@@ -24,6 +24,11 @@ nav:
               - Discrete distribution: probability/interface/discrete_distribution.md
               - Finite discrete distribution: probability/interface/finite_discrete_distribution.md
               - Continuous distribution: probability/interface/continuous_distribution.md
+          - Discrete distributions:
+              - Bernoulli: probability/discrete/bernoulli.md
+              - Binomial: probability/discrete/binomial.md
+              - Geometric: probability/discrete/geometric.md
+              - Poisson: probability/discrete/poisson.md
           - Multivariate:
               - Joint discrete distribution: probability/multivariate/joint_discrete.md
       - Linear algebra:
@@ -37,6 +42,9 @@ nav:
               - Quantiles: statistics/descriptive/quantiles.md
               - Moments: statistics/descriptive/moments.md
               - Covariance and correlation: statistics/descriptive/covariance.md
+      - Metrics:
+          - metrics/index.md
+          - Regression metrics: metrics/regression_metrics.md
   - API Reference:
       - Overview: api/index.md
       - Reference: api/reference.md
