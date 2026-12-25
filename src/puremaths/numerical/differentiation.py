@@ -9,6 +9,8 @@ from collections.abc import Callable
 import math
 import sys
 
+import numpy as np
+
 from puremaths._internal.utils.typing import type_checker
 
 
@@ -85,9 +87,12 @@ def _representable_step(x: float, *, h: float) -> float:
 
 @type_checker
 def _evaluate(func: Callable[[float], float], *, x: float) -> float:
-    """Return ``func(x)``, raising when the point or the value is NaN or infinite."""
+    """Return ``func(x)``, raising when the value is complex or either number is not finite."""
     _require(math.isfinite(x), message=f"the step leaves the finite floating-point range: x={x}")
-    float_value = float(func(x))
+    value = func(x)
+    if np.iscomplexobj(value):
+        raise TypeError(f"func({x}) returned a complex value: {value}")
+    float_value = float(value)
     _require(math.isfinite(float_value), message=f"func({x}) = {float_value} is not finite")
     return float_value
 
@@ -140,6 +145,8 @@ def forward_difference(
 
     Raises
     ------
+    TypeError
+        If ``func`` returns a complex value, even with a zero imaginary part.
     ValueError
         If ``x`` or ``h`` is invalid, ``h`` does not change ``x``, or ``func`` is not finite.
     ArithmeticError
@@ -180,6 +187,8 @@ def backward_difference(
 
     Raises
     ------
+    TypeError
+        If ``func`` returns a complex value, even with a zero imaginary part.
     ValueError
         If ``x`` or ``h`` is invalid, ``h`` does not change ``x``, or ``func`` is not finite.
     ArithmeticError
@@ -218,6 +227,8 @@ def central_difference(
 
     Raises
     ------
+    TypeError
+        If ``func`` returns a complex value, even with a zero imaginary part.
     ValueError
         If ``x`` or ``h`` is invalid, ``h`` does not change ``x``, or ``func`` is not finite.
     ArithmeticError
@@ -258,6 +269,8 @@ def second_derivative(
 
     Raises
     ------
+    TypeError
+        If ``func`` returns a complex value, even with a zero imaginary part.
     ValueError
         If ``x`` or ``h`` is invalid, ``h`` does not change ``x``, or ``func`` is not finite.
     ArithmeticError
@@ -310,6 +323,8 @@ def richardson_extrapolation(
 
     Raises
     ------
+    TypeError
+        If ``func`` returns a complex value, even with a zero imaginary part.
     ValueError
         If ``levels``, ``x`` or ``h`` is invalid, the smallest step does not change ``x``,
         or ``func`` is not finite.
