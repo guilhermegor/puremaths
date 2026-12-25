@@ -17,6 +17,8 @@ nav:
           - Interpolation: numerical/interpolation.md
           - Root finding: numerical/root_finding.md
           - Differentiation: numerical/differentiation.md
+          - Gradient descent: numerical/gradient_descent.md
+          - Quadratic programming: numerical/quadratic_programming.md
       - Probability:
           - probability/index.md
           - Distribution interface:

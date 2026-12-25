@@ -15,6 +15,8 @@ import puremaths
 
 
 SET_MATRIX_PARAMETERS = {"array_data", "arr_matrix"}
+LIST_OUTER_ROWS = [range(i, 5 * i + 1, i) for i in range(1, 6)]
+LIST_FULL_RANK_ROWS = [range(1, 6), range(5, 0, -1)]
 DICT_SCALAR_ARGUMENTS = {"float_q": 0.5, "float_scalar": 2.5, "int_exponent": 3}
 LIST_VECTOR = [1, 2, 3, 4, 5]
 LIST_ROWS = [range(1, 4), range(2, 8, 2), range(9, 6, -1), range(1, 10, 4)]
@@ -27,6 +29,9 @@ DICT_SHAPE_OVERRIDES = {
     ("matrix_multiply", "arr_right"): "square",
     ("solve", "arr_coefficients"): "square",
     ("solve", "arr_constants"): "pair",
+    ("active_set", "array_matrix"): "outer",
+    ("active_set", "array_coefficients"): "full_rank",
+    ("active_set", "array_constants"): "totals",
 }
 DICT_VECTORS = {
     "tuple": tuple(LIST_VECTOR),
@@ -48,6 +53,24 @@ DICT_SAMPLES = {
         "array": np.array([list(row) for row in LIST_SQUARE_ROWS]),
     },
     "pair": {"tuple": (1, 2), "list": [1, 2], "range": range(1, 3), "array": np.array([1, 2])},
+}
+DICT_SAMPLES |= {
+    str_shape: {
+        "tuple": tuple(tuple(row) for row in list_rows),
+        "list": [list(row) for row in list_rows],
+        "range": list_rows,
+        "array": np.array([list(row) for row in list_rows]),
+    }
+    for str_shape, list_rows in (
+        ("outer", LIST_OUTER_ROWS),
+        ("full_rank", LIST_FULL_RANK_ROWS),
+    )
+}
+DICT_SAMPLES["totals"] = {
+    "tuple": (55, 35),
+    "list": [55, 35],
+    "range": range(55, 34, -20),
+    "array": np.array([55, 35]),
 }
 
 
@@ -138,7 +161,10 @@ LIST_FUNCTIONS = [func for func in LIST_PUBLIC if _array_parameters(func)]
 LIST_PARAMETERS = [(func, name) for func in LIST_FUNCTIONS for name in _array_parameters(func)]
 
 
-DICT_CALLBACKS = {"func": lambda v: (v - 1.0) * (v - 4.0)}
+DICT_CALLBACKS = {
+    "func": lambda v: (v - 1.0) * (v - 4.0),
+    "fn_function": lambda v: np.sum((v - 1.0) ** 2),
+}
 
 
 def _call(func: Callable[..., object], *, dict_values: dict[str, object]) -> object:
@@ -164,7 +190,7 @@ def _call(func: Callable[..., object], *, dict_values: dict[str, object]) -> obj
     } | _separate_predictions(dict_values)
     str_first = next(iter(cls_signature.parameters))
     cls_result = func(dict_all.pop(str_first), **dict_all)
-    return getattr(cls_result, "root", cls_result)
+    return getattr(cls_result, "root", getattr(cls_result, "minimum", cls_result))
 
 
 def _samples(func: Callable[..., object], *, str_container: str) -> dict[str, object]:
@@ -314,6 +340,9 @@ DICT_ARGUMENTS = {
     "float_tolerance": 0.5,
     "int_exponent": 3,
     "int_size": 3,
+    "array_x0": np.array([3.0, -2.0]),
+    "array_matrix": np.array([[2.0, 0.0], [0.0, 4.0]]),
+    "array_linear": np.array([-2.0, -4.0]),
 }
 DICT_CASTS = {float: (np.float64, np.float32), int: (np.int64, np.int8), bool: (np.bool_,)}
 DICT_INTEGRAL = {
