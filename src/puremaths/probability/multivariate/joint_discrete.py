@@ -9,7 +9,11 @@ from puremaths._internal.utils.arrays import as_float_array
 from puremaths._internal.utils.probability_checks import FLOAT_MAX_EXCESS_MASS
 from puremaths._internal.utils.typing import TypeChecker, type_checker
 from puremaths.probability.interface import FiniteDiscreteDistribution
-from puremaths.probability.multivariate._tabulated_law import _TabulatedLaw
+from puremaths.probability.multivariate._tabulated_law import (
+    _check_finite_result,
+    _deviations,
+    _TabulatedLaw,
+)
 
 
 __all__ = ["JointDiscreteDistribution"]
@@ -54,13 +58,6 @@ def _check_total(arr_pmf: NDArray[np.float64]) -> None:
 
 
 @type_checker
-def _check_finite_result(arr_value: NDArray[np.float64]) -> None:
-    """Raise ``OverflowError`` when the points are too far apart for ``float64``."""
-    if not np.isfinite(arr_value).all():
-        raise OverflowError("the points are too far apart for their products to fit in float64")
-
-
-@type_checker
 def _position(arr_point: NDArray[np.float64], *, float_value: float, str_name: str) -> int:
     """Return the index of ``float_value`` among the points, refusing any other value."""
     arr_index = np.flatnonzero(arr_point == float_value)
@@ -76,24 +73,6 @@ def _conditional(list_point: list[float], *, list_mass: list[float]) -> _Tabulat
     if float_total == 0.0:
         raise ValueError("cannot condition on a value of probability zero")
     return _TabulatedLaw(list_point, list_mass=[float_p / float_total for float_p in list_mass])
-
-
-@type_checker
-def _deviations(
-    arr_point: NDArray[np.float64], *, arr_mass: NDArray[np.float64]
-) -> NDArray[np.float64]:
-    """Return each point minus the mean, measured from the heaviest point.
-
-    Shifting first keeps the digits of points that share a large offset, and makes the
-    deviations exactly zero when all the mass sits on one point.
-    """
-    with np.errstate(over="ignore", invalid="ignore"):
-        arr_shift = arr_point - arr_point[np.argmax(arr_mass)]
-        arr_weighted = arr_shift[arr_mass > 0.0] * arr_mass[arr_mass > 0.0]
-    _check_finite_result(arr_weighted)
-    float_centre = math.fsum(arr_weighted.tolist()) / math.fsum(arr_mass.tolist())
-    with np.errstate(over="ignore", invalid="ignore"):
-        return arr_shift - float_centre
 
 
 @type_checker
@@ -118,15 +97,17 @@ def _cell_products(
     *,
     arr_x: NDArray[np.float64],
     arr_y: NDArray[np.float64],
+    int_exponent: int,
 ) -> NDArray[np.float64]:
-    """Return ``mass * x * y``, with no under- or overflow before the three are multiplied.
+    """Return ``mass * x * y * 2**int_exponent``, without under- or overflow on the way.
 
     Mantissas are multiplied and exponents added, so a tiny mass times a tiny deviation is
     not lost before a large one brings the term back into range.
     """
     arr_mantissa, arr_exponent = np.frexp(np.stack([arr_mass, arr_x, arr_y]))
     with np.errstate(over="ignore", invalid="ignore"):
-        return np.ldexp(np.prod(arr_mantissa, axis=0), np.sum(arr_exponent, axis=0))
+        arr_power = np.sum(arr_exponent, axis=0, dtype=np.intc) + int_exponent
+        return np.ldexp(np.prod(arr_mantissa, axis=0), arr_power)
 
 
 class JointDiscreteDistribution(metaclass=TypeChecker):
@@ -292,8 +273,8 @@ class JointDiscreteDistribution(metaclass=TypeChecker):
         OverflowError
             If the points are too far apart for the products to fit in ``float64``.
         """
-        arr_mass, arr_x, arr_y = self._massed_deviations()
-        arr_term = _cell_products(arr_mass, arr_x=arr_x, arr_y=arr_y)
+        arr_mass, arr_x, arr_y, int_exponent = self._massed_deviations()
+        arr_term = _cell_products(arr_mass, arr_x=arr_x, arr_y=arr_y, int_exponent=int_exponent)
         _check_finite_result(arr_term)
         return math.fsum(arr_term.tolist()) / math.fsum(arr_mass.tolist())
 
@@ -312,7 +293,7 @@ class JointDiscreteDistribution(metaclass=TypeChecker):
         OverflowError
             If the points are too far apart for their differences to fit in ``float64``.
         """
-        arr_mass, arr_x, arr_y = self._massed_deviations()
+        arr_mass, arr_x, arr_y, _ = self._massed_deviations()
         _check_finite_result(np.concatenate([arr_x, arr_y]))
         arr_root = np.sqrt(arr_mass)
         arr_x = _unit_norm(arr_root * _unit_scale(arr_x))
@@ -321,9 +302,18 @@ class JointDiscreteDistribution(metaclass=TypeChecker):
 
     def _massed_deviations(
         self,
-    ) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
-        """Return the mass and both deviations of every cell that carries probability."""
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64], int]:
+        """Return the mass and both deviations of every cell that carries probability.
+
+        The deviations of each variable are in units of a power of two; the last value is the
+        exponent of the product of the two units.
+        """
         arr_row, arr_column = np.nonzero(self._arr_pmf)
-        arr_x = _deviations(self._arr_x, arr_mass=np.array(self._list_mass_x))
-        arr_y = _deviations(self._arr_y, arr_mass=np.array(self._list_mass_y))
-        return self._arr_pmf[arr_row, arr_column], arr_x[arr_row], arr_y[arr_column]
+        arr_x, int_exponent_x = _deviations(self._arr_x, arr_mass=np.array(self._list_mass_x))
+        arr_y, int_exponent_y = _deviations(self._arr_y, arr_mass=np.array(self._list_mass_y))
+        return (
+            self._arr_pmf[arr_row, arr_column],
+            arr_x[arr_row],
+            arr_y[arr_column],
+            int_exponent_x + int_exponent_y,
+        )

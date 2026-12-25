@@ -395,6 +395,34 @@ def test_a_zero_cell_beside_subnormal_marginals(
     assert cls_law.is_independent(float_tolerance=float_tolerance) is bool_expected
 
 
+def test_correlation_of_a_subnormal_spread() -> None:
+    """``5e-324 * 0.5`` rounds to 0, so the shifts are scaled before they are centred."""
+    cls_law = _joint(
+        [[0.3, 0.2], [0.2, 0.3]], array_x_points=[0, 5e-324], array_y_points=[0, 5e-324]
+    )
+    assert cls_law.correlation() == pytest.approx(0.2, rel=1e-12)
+
+
+@pytest.mark.parametrize(
+    ("str_method", "float_expected"),
+    [("var", 1.0), ("std", 1.0), ("skewness", 0.0), ("kurtosis", -2.0)],
+)
+def test_a_marginal_at_an_offset_of_1e16_keeps_its_spread(
+    *, str_method: str, float_expected: float
+) -> None:
+    """The mean ``1e16 + 1`` is not a ``float``, so it cannot be subtracted in one step."""
+    cls_law = _joint([[0.5], [0.5]], array_x_points=[1e16, 1e16 + 2]).marginal_x()
+    assert getattr(cls_law, str_method)() == float_expected
+
+
+@pytest.mark.parametrize("list_point", [[0, 1e200], [-1.7e308, 1.7e308]])
+def test_the_variance_of_a_marginal_too_wide_for_float64_raises(list_point: list) -> None:
+    """A silent ``inf`` or NaN would be a wrong value."""
+    cls_law = _joint([[0.5], [0.5]], array_x_points=list_point).marginal_x()
+    with pytest.raises(OverflowError):
+        cls_law.var()
+
+
 def test_the_marginal_pmf_of_nan_is_nan(joint: JointDiscreteDistribution) -> None:
     """NaN stays NaN, as in the interface."""
     assert math.isnan(joint.marginal_x().pmf(math.nan))
