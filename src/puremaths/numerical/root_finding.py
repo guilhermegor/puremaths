@@ -1,0 +1,808 @@
+"""Root finding: bisection, Newton-Raphson, secant, Brent and multivariate Newton.
+
+Every scalar solver returns a ``RootResult`` carrying the root, the iteration count and a
+convergence flag. Bracketing solvers raise ``ValueError`` when the interval has no sign
+change. ``newton_system`` replaces ``scipy.optimize.fsolve`` for square systems.
+"""
+
+from collections.abc import Callable
+from contextlib import suppress
+from dataclasses import dataclass
+from functools import partial
+import math
+import sys
+from typing import NamedTuple, TypeVar
+
+import numpy as np
+from numpy.typing import ArrayLike, NDArray
+
+from puremaths._internal.utils.arrays import as_float_array
+from puremaths._internal.utils.typing import TypeChecker, type_checker
+
+
+State = TypeVar("State")
+
+FLOAT_DEFAULT_TOL = 1e-12
+INT_DEFAULT_MAX_ITER = 200
+FLOAT_DIFFERENCE_STEP = 6e-6
+FLOAT_QUARTER = 0.25
+INT_ULP_FACTOR = 4
+
+
+@dataclass(frozen=True)
+class RootResult(metaclass=TypeChecker):
+    """Outcome of a scalar root search.
+
+    Attributes
+    ----------
+    root : float
+        The best estimate of the root.
+    iterations : int
+        Number of iterations performed.
+    converged : bool
+        ``True`` when the stopping tolerance was met within ``max_iter``.
+    """
+
+    root: float
+    iterations: int
+    converged: bool
+
+
+@dataclass(frozen=True, eq=False)
+class VectorRootResult(metaclass=TypeChecker):
+    """Outcome of a multivariate root search.
+
+    Attributes
+    ----------
+    root : NDArray[np.float64]
+        The best estimate of the root vector.
+    iterations : int
+        Number of iterations performed.
+    converged : bool
+        ``True`` when the stopping tolerance was met within ``max_iter``.
+    """
+
+    root: NDArray[np.float64]
+    iterations: int
+    converged: bool
+
+
+@type_checker
+def _check_options(*, tol: float, max_iter: int) -> None:
+    """Reject a tolerance that is not positive and finite, or an empty iteration budget."""
+    if not 0 < tol < math.inf or max_iter < 1:
+        raise ValueError(
+            f"tol must be positive and finite and max_iter at least 1, got {tol}, {max_iter}"
+        )
+
+
+@type_checker
+def _slack(tol: float, *, x: float) -> float:
+    """Return ``tol`` widened by a few ulps of ``x``, so a large root can still converge."""
+    if not math.isfinite(x):
+        return tol
+    return tol + INT_ULP_FACTOR * sys.float_info.epsilon * abs(x)
+
+
+@type_checker
+def _midpoint(low: float, *, high: float) -> float:
+    """Return the midpoint without forming ``low + high``, which can overflow."""
+    return 0.5 * low + 0.5 * high
+
+
+@type_checker
+def _require_number(value: float, *, x: float) -> float:
+    """Return ``value``, the function at ``x``, raising when it is NaN and so has no sign."""
+    if math.isnan(value):
+        raise ValueError(f"func({x}) is NaN; a bracketing solver needs its sign")
+    return value
+
+
+@type_checker
+def _reject_nan(func: Callable[[float], float]) -> Callable[[float], float]:
+    """Wrap ``func`` so a NaN value raises instead of being read as a negative sign."""
+    return lambda x: _require_number(func(x), x=x)
+
+
+@type_checker
+def _ordered_bounds(low: float, *, high: float) -> tuple[float, float]:
+    """Return the two ends in increasing order, raising when either is not finite."""
+    float_low, float_high = sorted((float(low), float(high)))
+    if not (math.isfinite(float_low) and math.isfinite(float_high)):
+        raise ValueError(f"bracket ends must be finite, got {low}, {high}")
+    return float_low, float_high
+
+
+@type_checker
+def _check_bracket(*, f_low: float, f_high: float) -> None:
+    """Raise when the end values share a strict sign, so no root is guaranteed inside."""
+    if f_low != 0 and f_high != 0 and (f_low > 0) == (f_high > 0):
+        raise ValueError(f"no sign change on the bracket: f(low)={f_low}, f(high)={f_high}")
+
+
+@type_checker
+def _drive(
+    step: Callable[[State], State],
+    *,
+    converged: Callable[[State], bool],
+    state: State,
+    max_iter: int,
+) -> tuple[State, int, bool]:
+    """Apply ``step`` until ``converged`` holds or ``max_iter`` steps were taken."""
+    int_count = 0
+    while int_count < max_iter and not converged(state):
+        state = step(state)
+        int_count += 1
+    return state, int_count, bool(converged(state))
+
+
+class _Bracket(NamedTuple):
+    low: float
+    high: float
+    f_low: float
+    f_high: float
+
+
+@type_checker
+def _bisect_step(func: Callable[[float], float], *, bracket: _Bracket) -> _Bracket:
+    """Halve the bracket, keeping the half that holds the sign change."""
+    float_mid = _midpoint(bracket.low, high=bracket.high)
+    float_f_mid = func(float_mid)
+    if (bracket.f_low > 0) == (float_f_mid > 0):
+        return _Bracket(float_mid, bracket.high, float_f_mid, bracket.f_high)
+    return _Bracket(bracket.low, float_mid, bracket.f_low, float_f_mid)
+
+
+@type_checker
+def _bisect_done(bracket: _Bracket, *, tol: float) -> bool:
+    """Stop at a half-width within ``tol`` or an exact root at an end."""
+    float_half = 0.5 * bracket.high - 0.5 * bracket.low
+    float_mid = _midpoint(bracket.low, high=bracket.high)
+    return float_half <= _slack(tol, x=float_mid) or 0.0 in {bracket.f_low, bracket.f_high}
+
+
+@type_checker
+def _bisect_root(bracket: _Bracket) -> float:
+    """Return an exact end root when there is one, otherwise the midpoint."""
+    float_mid = _midpoint(bracket.low, high=bracket.high)
+    return (
+        bracket.low if bracket.f_low == 0 else bracket.high if bracket.f_high == 0 else float_mid
+    )
+
+
+@type_checker
+def bisection(
+    func: Callable[[float], float],
+    *,
+    low: float,
+    high: float,
+    tol: float = FLOAT_DEFAULT_TOL,
+    max_iter: int = INT_DEFAULT_MAX_ITER,
+) -> RootResult:
+    """Find a root of ``func`` on ``[low, high]`` by interval halving.
+
+    The iterate never leaves the bracket. Linear convergence: one bit of the root per
+    iteration, so about ``log2((high - low) / tol)`` evaluations; O(1) memory.
+
+    Parameters
+    ----------
+    func : Callable[[float], float]
+        Continuous function.
+    low : float
+        One end of the bracket.
+    high : float
+        The other end; the order of the two ends does not matter.
+    tol : float
+        Stop when the bracket half-width is at most
+        ``tol + 4 * sys.float_info.epsilon * abs(x)``, ``x`` being the midpoint.
+    max_iter : int
+        Iteration budget.
+
+    Returns
+    -------
+    RootResult
+        Root, iteration count and convergence flag.
+
+    Raises
+    ------
+    ValueError
+        If ``func(low)`` and ``func(high)`` share a strict sign, ``func`` returns NaN, an
+        end is not finite, ``tol`` is not positive and finite, or ``max_iter`` is below 1.
+    Exception
+        Whatever the caller's function raises propagates unchanged.
+
+    Notes
+    -----
+    The interval-halving scheme is described in [1]_.
+
+    References
+    ----------
+    .. [1] PRESS, W. H.; TEUKOLSKY, S. A.; VETTERLING, W. T.; FLANNERY, B. P.
+       *Numerical Recipes: The Art of Scientific Computing*. 3rd ed. Cambridge:
+       Cambridge University Press, 2007. ISBN 978-0-521-88068-8. Chap. 9.
+    """
+    _check_options(tol=tol, max_iter=max_iter)
+    float_low, float_high = _ordered_bounds(low, high=high)
+    func = _reject_nan(func)
+    float_f_low, float_f_high = func(float_low), func(float_high)
+    _check_bracket(f_low=float_f_low, f_high=float_f_high)
+    bracket, int_iter, bool_ok = _drive(
+        lambda b: _bisect_step(func, bracket=b),
+        converged=lambda b: _bisect_done(b, tol=tol),
+        state=_Bracket(float_low, float_high, float_f_low, float_f_high),
+        max_iter=max_iter,
+    )
+    return RootResult(_bisect_root(bracket), int_iter, bool_ok)
+
+
+@type_checker
+def _open_done(x: float, *, fx: float, step: float, tol: float) -> bool:
+    """Stop on a small step or an exact zero, only where ``x`` and ``fx`` are both finite."""
+    bool_finite = math.isfinite(x) and math.isfinite(fx)
+    return bool(bool_finite and (step <= _slack(tol, x=x) or fx == 0))
+
+
+class _Point(NamedTuple):
+    x: float
+    fx: float
+    step: float
+
+
+@type_checker
+def _central_quotient(rise_over: Callable[[float], ArrayLike], *, x: float) -> NDArray[np.float64]:
+    """Divide the rise of a function across ``x`` by the run, with a step relative to ``x``.
+
+    An entry whose two samples are equal is taken again over ``6e-6 * max(1, |x|)``, and
+    stays zero when ``func`` cannot be evaluated that far out.
+    """
+    float_h = FLOAT_DIFFERENCE_STEP * abs(x)
+    arr_rise = np.asarray(rise_over(float_h), dtype=np.float64)
+    if np.all(arr_rise):
+        return arr_rise / (2 * float_h)
+    float_wide = FLOAT_DIFFERENCE_STEP * max(1.0, abs(x))
+    arr_wide = np.zeros_like(arr_rise)
+    with suppress(ValueError, ArithmeticError):
+        arr_wide = np.asarray(rise_over(float_wide), dtype=np.float64) / (2 * float_wide)
+    arr_wide = np.where(np.isfinite(arr_wide), arr_wide, 0.0)
+    return np.where(arr_rise != 0, arr_rise / (2 * (float_h or float_wide)), arr_wide)
+
+
+@type_checker
+def _central_slope(func: Callable[[float], float]) -> Callable[[float], float]:
+    """Return a central finite-difference derivative of ``func``."""
+
+    def slope(x: float) -> float:
+        return float(_central_quotient(lambda h: func(x + h) - func(x - h), x=float(x)))
+
+    return slope
+
+
+@type_checker
+def _require_slope(slope: float, *, x: float) -> None:
+    """Raise on a zero or infinite slope: the first cannot step, the second fakes a zero step."""
+    if slope == 0 or math.isinf(slope):
+        raise ValueError(f"derivative or secant slope is {slope} at x={x}; cannot step")
+
+
+@type_checker
+def _newton_step(
+    func: Callable[[float], float], *, slope: Callable[[float], float], point: _Point
+) -> _Point:
+    """Move to the zero of the tangent line at ``point``."""
+    float_d = slope(point.x)
+    _require_slope(float_d, x=point.x)
+    float_x = point.x - point.fx / float_d
+    return _Point(float_x, func(float_x), abs(float_x - point.x))
+
+
+@type_checker
+def newton_raphson(
+    func: Callable[[float], float],
+    *,
+    x0: float,
+    deriv: Callable[[float], float] | None = None,
+    tol: float = FLOAT_DEFAULT_TOL,
+    max_iter: int = INT_DEFAULT_MAX_ITER,
+) -> RootResult:
+    """Find a root of ``func`` from ``x0`` by Newton-Raphson.
+
+    Quadratic convergence near a simple root, one function (and one derivative) evaluation
+    per iteration; may diverge from a poor start. Without ``deriv`` the finite difference adds
+    two evaluations of ``func`` per iteration, four when the step is widened. ``converged``
+    says that the last step was small (or ``func`` exactly zero), not that ``func`` is near
+    zero at the root.
+
+    Parameters
+    ----------
+    func : Callable[[float], float]
+        Differentiable function.
+    x0 : float
+        Starting point.
+    deriv : Callable[[float], float] | None
+        Analytic derivative; a central difference with step ``6e-6 * |x|`` is used when
+        omitted, widened to ``6e-6 * max(1, |x|)`` when both samples are equal.
+    tol : float
+        Stop when the step is at most ``tol + 4 * sys.float_info.epsilon * abs(x)`` or
+        ``func`` is exactly zero.
+    max_iter : int
+        Iteration budget.
+
+    Returns
+    -------
+    RootResult
+        Root, iteration count and convergence flag, which is ``False`` when ``func`` is not
+        finite at the root.
+
+    Raises
+    ------
+    ValueError
+        If the derivative is zero or infinite at an iterate, ``tol`` is not positive and
+        finite, or ``max_iter`` is below 1.
+    Exception
+        Whatever the caller's function raises propagates unchanged, except a ``ValueError``
+        or ``ArithmeticError`` from the widened finite-difference sample (no ``deriv``),
+        which is suppressed and leaves that derivative at zero.
+
+    Notes
+    -----
+    The tangent-line iteration is described in [1]_.
+
+    References
+    ----------
+    .. [1] PRESS, W. H.; TEUKOLSKY, S. A.; VETTERLING, W. T.; FLANNERY, B. P.
+       *Numerical Recipes: The Art of Scientific Computing*. 3rd ed. Cambridge:
+       Cambridge University Press, 2007. ISBN 978-0-521-88068-8. Chap. 9.
+    """
+    _check_options(tol=tol, max_iter=max_iter)
+    slope = deriv if deriv is not None else _central_slope(func)
+    point, int_iter, bool_ok = _drive(
+        lambda p: _newton_step(func, slope=slope, point=p),
+        converged=lambda p: _open_done(p.x, fx=p.fx, step=p.step, tol=tol),
+        state=_Point(float(x0), func(float(x0)), math.inf),
+        max_iter=max_iter,
+    )
+    return RootResult(float(point.x), int_iter, bool_ok)
+
+
+class _Chord(NamedTuple):
+    x_prev: float
+    f_prev: float
+    x: float
+    fx: float
+    step: float
+
+
+@type_checker
+def _secant_step(func: Callable[[float], float], *, chord: _Chord) -> _Chord:
+    """Move to the zero of the line through the last two iterates."""
+    float_run = chord.fx - chord.f_prev
+    _require_slope(float_run, x=chord.x)
+    float_x = chord.x - chord.fx * (chord.x - chord.x_prev) / float_run
+    return _Chord(chord.x, chord.fx, float_x, func(float_x), abs(float_x - chord.x))
+
+
+@type_checker
+def _secant_start(func: Callable[[float], float], *, x0: float, x1: float) -> _Chord:
+    """Build the first chord, putting ``x0`` last when it is already an exact root."""
+    float_f0, float_f1 = func(x0), func(x1)
+    if float_f0 == 0:
+        return _Chord(x1, float_f1, x0, float_f0, math.inf)
+    return _Chord(x0, float_f0, x1, float_f1, math.inf)
+
+
+@type_checker
+def secant(
+    func: Callable[[float], float],
+    *,
+    x0: float,
+    x1: float,
+    tol: float = FLOAT_DEFAULT_TOL,
+    max_iter: int = INT_DEFAULT_MAX_ITER,
+) -> RootResult:
+    """Find a root of ``func`` from two starting points by the secant method.
+
+    Superlinear convergence (order about 1.618) with one evaluation per iteration and no
+    derivative; neither start has to bracket the root.
+
+    Parameters
+    ----------
+    func : Callable[[float], float]
+        Function to solve.
+    x0 : float
+        First starting point.
+    x1 : float
+        Second starting point, distinct from ``x0``.
+    tol : float
+        Stop when the step is at most ``tol + 4 * sys.float_info.epsilon * abs(x)`` or
+        ``func`` is exactly zero.
+    max_iter : int
+        Iteration budget.
+
+    Returns
+    -------
+    RootResult
+        Root, iteration count and convergence flag, which is ``False`` when ``func`` is not
+        finite at the root.
+
+    Raises
+    ------
+    ValueError
+        If the starts are not distinct, a chord is flat or infinitely steep, ``tol`` is not
+        positive and finite, or ``max_iter`` is below 1.
+    Exception
+        Whatever the caller's function raises propagates unchanged.
+
+    Notes
+    -----
+    The chord iteration is described in [1]_.
+
+    References
+    ----------
+    .. [1] PRESS, W. H.; TEUKOLSKY, S. A.; VETTERLING, W. T.; FLANNERY, B. P.
+       *Numerical Recipes: The Art of Scientific Computing*. 3rd ed. Cambridge:
+       Cambridge University Press, 2007. ISBN 978-0-521-88068-8. Chap. 9.
+    """
+    _check_options(tol=tol, max_iter=max_iter)
+    if x0 == x1:
+        raise ValueError("the two starting points must be distinct")
+    chord, int_iter, bool_ok = _drive(
+        lambda c: _secant_step(func, chord=c),
+        converged=lambda c: _open_done(c.x, fx=c.fx, step=c.step, tol=tol),
+        state=_secant_start(func, x0=float(x0), x1=float(x1)),
+        max_iter=max_iter,
+    )
+    return RootResult(float(chord.x), int_iter, bool_ok)
+
+
+class _Brent(NamedTuple):
+    a: float
+    b: float
+    c: float
+    d: float
+    fa: float
+    fb: float
+    fc: float
+    last_bisected: bool
+
+
+@type_checker
+def _brent_order(state: _Brent) -> _Brent:
+    """Swap the ends so that ``b`` is the better estimate."""
+    if abs(state.fa) < abs(state.fb):
+        return state._replace(a=state.b, b=state.a, fa=state.fb, fb=state.fa)
+    return state
+
+
+@type_checker
+def _brent_candidate(state: _Brent) -> float:
+    """Inverse quadratic interpolation, or the secant point when two values coincide."""
+    float_scale = abs(state.fa)
+    float_fa, float_fb, float_fc = (f / float_scale for f in (state.fa, state.fb, state.fc))
+    if float_fc not in {float_fa, float_fb}:
+        return (
+            state.a * float_fb * float_fc / ((float_fa - float_fb) * (float_fa - float_fc))
+            + state.b * float_fa * float_fc / ((float_fb - float_fa) * (float_fb - float_fc))
+            + state.c * float_fa * float_fb / ((float_fc - float_fa) * (float_fc - float_fb))
+        )
+    return state.b - float_fb * (state.b - state.a) / (float_fb - float_fa)
+
+
+@type_checker
+def _brent_must_bisect(state: _Brent, *, candidate: float, tol: float) -> bool:
+    """Reject an interpolated point that is outside the safe zone or shrinks too slowly."""
+    float_edge = (1 - FLOAT_QUARTER) * state.a + FLOAT_QUARTER * state.b
+    float_gap = abs(state.b - state.c) if state.last_bisected else abs(state.c - state.d)
+    return (
+        not min(float_edge, state.b) < candidate < max(float_edge, state.b)
+        or abs(candidate - state.b) >= 0.5 * float_gap
+        or float_gap < tol
+    )
+
+
+@type_checker
+def _brent_point(state: _Brent, *, tol: float) -> tuple[float, bool]:
+    """Choose the next point to evaluate, and say whether it came from bisection.
+
+    A point closer to ``b`` than half the threshold is pushed that far toward ``a``, so the
+    far end of the bracket moves once ``b`` has reached the root (Brent's minimum step).
+    The pushed point still has to pass the bisection test, so tiny steps cannot repeat.
+    """
+    float_cand = _brent_candidate(state)
+    float_delta = 0.5 * _slack(tol, x=state.b)
+    if abs(float_cand - state.b) < float_delta:
+        float_cand = state.b + math.copysign(float_delta, state.a - state.b)
+    bool_bisect = bool(_brent_must_bisect(state, candidate=float_cand, tol=tol))
+    return (_midpoint(state.a, high=state.b) if bool_bisect else float_cand), bool_bisect
+
+
+@type_checker
+def _brent_step(func: Callable[[float], float], *, state: _Brent, tol: float) -> _Brent:
+    """One Brent iteration: interpolate or bisect, then keep the sign-changing side."""
+    float_s, bool_bisect = _brent_point(state, tol=tol)
+    float_fs = func(float_s)
+    if (state.fa > 0) != (float_fs > 0) and float_fs != 0:
+        moved = state._replace(b=float_s, fb=float_fs)
+    else:
+        moved = state._replace(a=float_s, fa=float_fs)
+    return _brent_order(
+        moved._replace(c=state.b, fc=state.fb, d=state.c, last_bisected=bool_bisect)
+    )
+
+
+@type_checker
+def brent(
+    func: Callable[[float], float],
+    *,
+    low: float,
+    high: float,
+    tol: float = FLOAT_DEFAULT_TOL,
+    max_iter: int = INT_DEFAULT_MAX_ITER,
+) -> RootResult:
+    """Find a root of ``func`` on ``[low, high]`` by Brent's method (the robust default).
+
+    Combines inverse quadratic interpolation and secant steps with a bisection fallback, so
+    it keeps the bracket guarantee of bisection and is usually superlinear. Worst case about
+    the square of bisection's iteration count; O(1) memory.
+
+    Parameters
+    ----------
+    func : Callable[[float], float]
+        Continuous function.
+    low : float
+        One end of the bracket.
+    high : float
+        The other end; the order of the two ends does not matter.
+    tol : float
+        Stop when the bracket width is at most ``tol + 4 * sys.float_info.epsilon * abs(x)``
+        or ``func`` is exactly zero.
+    max_iter : int
+        Iteration budget.
+
+    Returns
+    -------
+    RootResult
+        Root, iteration count and convergence flag.
+
+    Raises
+    ------
+    ValueError
+        If ``func(low)`` and ``func(high)`` share a strict sign, ``func`` returns NaN, an
+        end is not finite, ``tol`` is not positive and finite, or ``max_iter`` is below 1.
+    Exception
+        Whatever the caller's function raises propagates unchanged.
+
+    Notes
+    -----
+    A textbook variant of Brent's zero finder [1]_, with its minimum step.
+
+    References
+    ----------
+    .. [1] BRENT, R. P. *Algorithms for Minimization without Derivatives*.
+       Englewood Cliffs: Prentice-Hall, 1973. ISBN 0-13-022335-2. Chap. 4.
+    """
+    _check_options(tol=tol, max_iter=max_iter)
+    float_low, float_high = _ordered_bounds(low, high=high)
+    func = _reject_nan(func)
+    float_f_low, float_f_high = func(float_low), func(float_high)
+    _check_bracket(f_low=float_f_low, f_high=float_f_high)
+    start = _brent_order(
+        _Brent(float_low, float_high, float_low, float_low, float_f_low, float_f_high, 0.0, True)
+    )
+    start = start._replace(c=start.a, d=start.a, fc=start.fa)
+    state, int_iter, bool_ok = _drive(
+        lambda s: _brent_step(func, state=s, tol=tol),
+        converged=lambda s: abs(s.b - s.a) <= _slack(tol, x=s.b) or s.fb == 0,
+        state=start,
+        max_iter=max_iter,
+    )
+    return RootResult(float(state.b), int_iter, bool_ok)
+
+
+class _Vector(NamedTuple):
+    x: NDArray[np.float64]
+    fx: NDArray[np.float64]
+    step: NDArray[np.float64]
+
+
+@type_checker
+def _swap_pivot_row(augmented: NDArray[np.float64], *, col: int, floor: float) -> None:
+    """Swap the row with the largest entry in column ``col`` (at or below it) into place."""
+    int_pivot = col + int(np.argmax(np.abs(augmented[col:, col])))
+    if abs(augmented[int_pivot, col]) <= floor:
+        raise ValueError("singular Jacobian: no usable pivot")
+    augmented[[col, int_pivot]] = augmented[[int_pivot, col]]
+
+
+@type_checker
+def _eliminate_below(augmented: NDArray[np.float64], *, col: int, floor: float) -> None:
+    """Zero the entries under the pivot of column ``col``."""
+    _swap_pivot_row(augmented, col=col, floor=floor)
+    arr_factor = augmented[col + 1 :, col] / augmented[col, col]
+    augmented[col + 1 :] -= arr_factor[:, np.newaxis] * augmented[col]
+
+
+@type_checker
+def _back_substitute(augmented: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Solve the upper-triangular system held in the augmented matrix."""
+    int_n = augmented.shape[0]
+    arr_x = np.zeros(int_n)
+    for int_row in range(int_n - 1, -1, -1):
+        arr_x[int_row] = (
+            augmented[int_row, -1]
+            - np.sum(augmented[int_row, int_row + 1 : int_n] * arr_x[int_row + 1 :])
+        ) / augmented[int_row, int_row]
+    return arr_x
+
+
+@type_checker
+def _solve_linear(matrix: NDArray[np.float64], *, rhs: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Solve ``matrix @ x = rhs`` by Gaussian elimination with partial pivoting, O(n^3).
+
+    Switch to ``puremaths.linear_algebra`` once #17 lands.
+    """
+    augmented = np.column_stack((matrix, rhs)).astype(np.float64)
+    arr_scale = np.max(np.abs(matrix), axis=1)
+    augmented /= np.where(arr_scale > 0, arr_scale, 1.0)[:, np.newaxis]
+    float_floor = augmented.shape[0] * sys.float_info.epsilon
+    for int_col in range(augmented.shape[0]):
+        _eliminate_below(augmented, col=int_col, floor=float_floor)
+    return _back_substitute(augmented)
+
+
+@type_checker
+def _require_unknowns(size: int) -> None:
+    """Raise ``ValueError`` when there is no unknown to solve for."""
+    if size == 0:
+        raise ValueError("x0 must hold at least one unknown")
+
+
+@type_checker
+def _require_shape(array: NDArray[np.float64], *, shape: tuple[int, ...], name: str) -> None:
+    """Raise ``ValueError`` when ``array`` does not have the expected shape."""
+    if array.shape != shape:
+        raise ValueError(f"{name} must have shape {shape}, got {array.shape}")
+
+
+@type_checker
+def _checked_jacobian(
+    jac: Callable[[NDArray[np.float64]], ArrayLike], *, x: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    """Evaluate an analytic Jacobian and check it is ``n x n``."""
+    arr_jac = as_float_array(jac(x.copy()))
+    _require_shape(arr_jac, shape=(x.size, x.size), name="jac(x)")
+    return arr_jac
+
+
+@type_checker
+def _rise_along(
+    step: float,
+    *,
+    func: Callable[[NDArray[np.float64]], NDArray[np.float64]],
+    x: NDArray[np.float64],
+    direction: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """Return ``func(x + step * direction) - func(x - step * direction)``."""
+    return func(x + step * direction) - func(x - step * direction)
+
+
+@type_checker
+def _central_jacobian(
+    func: Callable[[NDArray[np.float64]], NDArray[np.float64]], *, x: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    """Central finite-difference Jacobian, one column per variable."""
+    list_cols = []
+    for int_j in range(x.size):
+        arr_unit = np.zeros(x.size)
+        arr_unit[int_j] = 1.0
+        rise_over = partial(_rise_along, func=func, x=x, direction=arr_unit)
+        list_cols.append(_central_quotient(rise_over, x=float(x[int_j])))
+    return np.column_stack(list_cols)
+
+
+@type_checker
+def _make_jacobian(
+    func: Callable[[NDArray[np.float64]], NDArray[np.float64]],
+    *,
+    jac: Callable[[NDArray[np.float64]], ArrayLike] | None,
+) -> Callable[[NDArray[np.float64]], NDArray[np.float64]]:
+    """Wrap the analytic Jacobian, or build a finite-difference one when none is given."""
+    if jac is None:
+        return lambda x: _central_jacobian(func, x=x)
+    return lambda x: _checked_jacobian(jac, x=x)
+
+
+@type_checker
+def _vector_step(
+    func: Callable[[NDArray[np.float64]], NDArray[np.float64]],
+    *,
+    jacobian: Callable[[NDArray[np.float64]], NDArray[np.float64]],
+    state: _Vector,
+) -> _Vector:
+    """Solve ``J dx = -F`` and move by ``dx``."""
+    arr_dx = _solve_linear(jacobian(state.x), rhs=-state.fx)
+    arr_x = state.x + arr_dx
+    return _Vector(arr_x, func(arr_x), np.abs(arr_dx))
+
+
+@type_checker
+def _vector_done(state: _Vector, *, tol: float) -> bool:
+    """Stop when every step component is within its own tolerance, or ``F`` is zero."""
+    arr_slack = tol + INT_ULP_FACTOR * sys.float_info.epsilon * np.abs(state.x)
+    bool_done = (state.step <= arr_slack).all() or not np.any(state.fx)
+    return bool(np.isfinite(state.x).all() and np.isfinite(state.fx).all() and bool_done)
+
+
+@type_checker
+def newton_system(
+    func: Callable[[NDArray[np.float64]], ArrayLike],
+    *,
+    x0: ArrayLike,
+    jac: Callable[[NDArray[np.float64]], ArrayLike] | None = None,
+    tol: float = FLOAT_DEFAULT_TOL,
+    max_iter: int = INT_DEFAULT_MAX_ITER,
+) -> VectorRootResult:
+    """Solve the square system ``func(x) = 0`` by multivariate Newton.
+
+    Each iteration solves ``J(x) dx = -F(x)`` with Gaussian elimination and partial
+    pivoting (O(n^3)) and sets ``x += dx``. Quadratic convergence near a regular root.
+    Equations are scaled but unknowns are not, so a regular system whose unknowns differ
+    by about ``1e16`` in magnitude is rejected as singular.
+
+    Parameters
+    ----------
+    func : Callable[[NDArray[np.float64]], ArrayLike]
+        Maps a vector of length ``n`` to a vector of length ``n``.
+    x0 : ArrayLike
+        Starting vector.
+    jac : Callable[[NDArray[np.float64]], ArrayLike] | None
+        Analytic ``n x n`` Jacobian; a central finite difference is used when omitted.
+    tol : float
+        Stop when every step component is at most
+        ``tol + 4 * sys.float_info.epsilon * abs(x_i)``, or ``func`` is exactly zero.
+    max_iter : int
+        Iteration budget.
+
+    Returns
+    -------
+    VectorRootResult
+        Root vector, iteration count and convergence flag, which is ``False`` when ``func`` is
+        not finite at the root.
+
+    Raises
+    ------
+    ValueError
+        If the Jacobian is singular, ``x0`` is empty, ``x0``, ``func(x)`` or ``jac(x)`` has the
+        wrong shape, ``tol`` is not positive and finite, or ``max_iter`` is below 1.
+    Exception
+        Whatever the caller's function raises propagates unchanged, except a ``ValueError``
+        or ``ArithmeticError`` from the widened finite-difference sample (no ``jac``),
+        which is suppressed and leaves that Jacobian entry at zero.
+
+    Notes
+    -----
+    Each step solves the linear system by Gaussian elimination with partial pivoting [1]_.
+
+    References
+    ----------
+    .. [1] GOLUB, G. H.; VAN LOAN, C. F. *Matrix Computations*. 4th ed.
+       Baltimore: Johns Hopkins University Press, 2013. ISBN 978-1-4214-0794-4.
+       Chap. 3.
+    """
+    _check_options(tol=tol, max_iter=max_iter)
+
+    def vector_func(x: NDArray[np.float64]) -> NDArray[np.float64]:
+        arr_f = as_float_array(func(x.copy())).copy()
+        _require_shape(arr_f, shape=x.shape, name="func(x)")
+        return arr_f
+
+    jacobian = _make_jacobian(vector_func, jac=jac)
+    arr_x0 = as_float_array(x0).copy()
+    _require_shape(arr_x0, shape=(arr_x0.size,), name="x0")
+    _require_unknowns(arr_x0.size)
+    state, int_iter, bool_ok = _drive(
+        lambda s: _vector_step(vector_func, jacobian=jacobian, state=s),
+        converged=lambda s: _vector_done(s, tol=tol),
+        state=_Vector(arr_x0, vector_func(arr_x0), np.full(arr_x0.shape, math.inf)),
+        max_iter=max_iter,
+    )
+    return VectorRootResult(state.x, int_iter, bool_ok)
