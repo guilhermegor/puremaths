@@ -24,12 +24,12 @@ The law has infinitely many points, so it is a `DiscreteDistribution` with close
 
 | $r$, $p$ | `cdf` | `sf` |
 |---|---|---|
-| $r \le 10$, $p \ge 10^{-3}$ | $10^{-11}$ | $5 \cdot 10^{-11}$ |
+| $r \le 10$, $p \ge 10^{-3}$ | $10^{-11}$ | $3 \cdot 10^{-10}$ |
 | $r \le 3$, $p$ near $10^{-7}$ | $10^{-15}$ | $10^{-6}$ |
 | $r = 10^5$ or $10^6$ | $10^{-9}$ | $2 \cdot 10^{-9}$ |
 | $r = 5 \cdot 10^6$ | $2 \cdot 10^{-8}$ | $10^{-8}$ |
 
-The second row loses digits because $q = 1 - p$ keeps few digits of a small $p$. The last two rows are against SciPy, the first two against 40-digit sums.
+The second row loses digits because $q = 1 - p$ keeps few digits of a small $p$; there a value above one half can also be off by $3 \cdot 10^{-8}$. The last two rows are against SciPy, the first two against 40-digit sums.
 
 **Quantiles.** `ppf` and `isf` search the law's own `cdf` and `sf`. At a level that is exactly a step, such as `cdf(9) = 1/2` for $r = 5$, $p = 1/2$, rounding in the last digits can give the next point.
 

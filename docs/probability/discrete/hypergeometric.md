@@ -22,7 +22,7 @@ $$P(X = k) = \frac{b(k; K, p)\, b(n-k; N-K, p)}{b(n; N, p)}$$
 
 with $b$ the binomial mass, each in Loader's saddle-point form; $p = n/N$, after swapping to the elements left if $n > N/2$.
 
-**Tails.** The tail on the far side of the mean is summed term by term from the ratio of neighbouring masses, over at most $12\sigma + 60$ terms, and the other tail is one minus it.
+**Tails.** A tail is summed term by term from the ratio of neighbouring masses, over at most $12\sigma + 60$ terms: `cdf` at $k < E(X)$ and `sf` at $k > E(X) - 1$. Elsewhere each is one minus the other sum, where it is not small.
 
 **Error.** Largest relative error seen: $3 \cdot 10^{-13}$ for `pmf`, `cdf` and `sf` against exact fractions up to $N = 10^5$, and $2 \cdot 10^{-13}$ for `pmf` and `sf` against 40-digit values up to $N = 10^9$, from the mean to $+20\sigma$ (samples, not a proof).
 

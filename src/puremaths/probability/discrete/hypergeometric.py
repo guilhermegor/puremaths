@@ -100,10 +100,10 @@ class Hypergeometric(FiniteDiscreteDistribution):
 
     The population holds ``N`` elements, ``K`` of them successes. SciPy names these
     ``hypergeom(M=N, n=K, N=n)``. ``pmf`` is a ratio of binomial masses in Loader's
-    saddle-point form [2]_, so no factorial or ``ln Γ`` difference cancels. The tail on the far
-    side of the mean is summed term by term and the other is ``1 -`` it, so both keep relative
-    precision where they are small. ``mean`` and ``var`` are closed forms; the other summaries
-    sum over the points.
+    saddle-point form [2]_, so no factorial or ``ln Γ`` difference cancels. ``cdf`` is summed
+    term by term below the mean and ``sf`` above ``mean - 1``; elsewhere each is ``1 -`` the
+    other sum, so both keep relative precision where they are small. ``mean`` and ``var`` are
+    closed forms; the other summaries sum over the points.
 
     Notes
     -----
@@ -260,7 +260,8 @@ class Hypergeometric(FiniteDiscreteDistribution):
         if not float_low <= x < float_high:
             return float(x < float_low)
         int_k = math.floor(x)
-        return 1.0 - self._lower(int_k) if int_k < self.mean() else self._upper(int_k + 1)
+        bool_direct = int_k + 1 > self.mean()
+        return self._upper(int_k + 1) if bool_direct else 1.0 - self._lower(int_k)
 
     def isf(self, q: float) -> float:
         """Return the smallest point whose ``sf`` is at most ``q``.

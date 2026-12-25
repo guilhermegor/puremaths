@@ -165,3 +165,9 @@ def test_too_many_points_to_sum_are_refused() -> None:
     cls_law = Hypergeometric(10**9, int_successes=5 * 10**8, int_draws=5 * 10**8)
     with pytest.raises(ValueError, match="points"):
         cls_law.entropy()
+
+
+def test_a_rare_success_keeps_its_survival_digits() -> None:
+    """One success in ``10**9`` and 10 draws: ``sf(0)`` is exactly ``1e-8``."""
+    cls_law = Hypergeometric(10**9, int_successes=1, int_draws=10)
+    assert cls_law.sf(0) == pytest.approx(1e-8, rel=1e-12, abs=0.0)
