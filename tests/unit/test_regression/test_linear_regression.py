@@ -257,3 +257,30 @@ def test_linear_regression_subnormal_standard_error_is_returned() -> None:
     array_x = np.arange(1.0, 7.0)
     cls_result = LinearRegression().fit(1e307 * array_x, array_y=[2, 4, 6, 8, 10, 12.1]).result
     assert cls_result.arr_standard_errors[1] > 0.0
+
+
+@pytest.mark.parametrize(
+    ("array_x", "str_message"),
+    [({1.0, 2.0, 3.0}, "not accepted"), ([1j, 2.0, 3.0], "complex values")],
+    ids=["set", "complex"],
+)
+def test_linear_regression_fit_refuses_unordered_and_complex_input(
+    *, array_x: object, str_message: str
+) -> None:
+    """``fit`` refuses what every array parameter of the package refuses.
+
+    Parameters
+    ----------
+    array_x : object
+        The rejected features.
+    str_message : str
+        Part of the message.
+    """
+    with pytest.raises(TypeError, match=str_message):
+        LinearRegression().fit(array_x, array_y=[1.0, 2.0, 3.0])
+
+
+def test_linear_regression_fit_accepts_a_tuple_of_mixed_numbers() -> None:
+    """A tuple of integers and floats is a valid feature column."""
+    cls_model = LinearRegression().fit((1, 2.0, 3), array_y=(2, 4.0, 6))
+    assert cls_model.result.arr_coefficients == pytest.approx([0.0, 2.0], abs=1e-14)
