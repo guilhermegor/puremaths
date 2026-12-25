@@ -222,6 +222,12 @@ def test_public_function_complex_input_raises_type_error(
 
 ARRAY_DATA = np.arange(1.0, 201.0)
 DICT_ARGUMENTS = {
+    "arr_x": ARRAY_DATA,
+    "arr_y": ARRAY_DATA**2,
+    "arr_x_new": ARRAY_DATA,
+    "int_derivative": 1,
+    "float_slope_start": 1.0,
+    "float_slope_end": 1.0,
     "func": math.exp,
     "array_input": ARRAY_DATA,
     "array_x": ARRAY_DATA,
