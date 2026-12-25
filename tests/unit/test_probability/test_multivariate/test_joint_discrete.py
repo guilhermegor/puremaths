@@ -1,6 +1,7 @@
 """The joint discrete law, on a hand-worked table and on NumPy's expanded sample."""
 
 import math
+import re
 
 import numpy as np
 import pytest
@@ -421,6 +422,71 @@ def test_the_variance_of_a_marginal_too_wide_for_float64_raises(list_point: list
     cls_law = _joint([[0.5], [0.5]], array_x_points=list_point).marginal_x()
     with pytest.raises(OverflowError):
         cls_law.var()
+
+
+def _two_points(list_point: list[float], *, list_mass: list[float]) -> object:
+    """Return the marginal of ``X`` with these masses on these points."""
+    arr_table = [[float_mass] for float_mass in list_mass]
+    return _joint(arr_table, array_x_points=list_point).marginal_x()
+
+
+@pytest.mark.parametrize(
+    ("list_point", "list_mass", "str_method", "float_expected"),
+    [
+        ([0, 1e162], [1.0, 5e-324], "var", 4.940656458412465),
+        ([0, 1e162], [1.0, 5e-324], "std", math.sqrt(4.940656458412465)),
+        ([0, 1], [1.0, 5e-324], "skewness", 1.0 / math.sqrt(5e-324)),
+        ([0, 1e200], [0.5, 0.5], "std", 5e199),
+        ([0, 1e-200], [0.5, 0.5], "std", 5e-201),
+    ],
+)
+def test_a_marginal_summary_at_the_edges_of_float64(
+    *, list_point: list, list_mass: list, str_method: str, float_expected: float
+) -> None:
+    """A term or a variance is out of range on the way, though the result is not."""
+    cls_law = _two_points(list_point, list_mass=list_mass)
+    assert getattr(cls_law, str_method)() == pytest.approx(float_expected, rel=1e-12, abs=0.0)
+
+
+def test_the_kurtosis_beyond_float64_raises() -> None:
+    """About ``1 / 5e-324``."""
+    with pytest.raises(OverflowError):
+        _two_points([0, 1], list_mass=[1.0, 5e-324]).kurtosis()
+
+
+@pytest.mark.parametrize(
+    ("float_total", "float_cdf"), [(1.0 + 9e-7, 1.0), (1.0 - 9e-7, 1.0 - 9e-7)]
+)
+def test_the_cdf_at_the_last_point_of_a_total_off_one(
+    *, float_total: float, float_cdf: float
+) -> None:
+    """Capped at 1 from above, and the total itself from below."""
+    cls_law = _two_points([0, 1], list_mass=[0.5 * float_total] * 2)
+    assert (cls_law.cdf(1), cls_law.sf(1)) == pytest.approx((float_cdf, 1.0 - float_cdf))
+
+
+@pytest.mark.parametrize("float_total", [1.0 + 9e-7, 1.0 - 9e-7])
+@pytest.mark.parametrize("float_q", [0.99999995, 1.0])
+def test_a_quantile_near_1_of_a_total_off_one_is_the_last_point(
+    *, float_total: float, float_q: float
+) -> None:
+    """Even a level the masses do not reach."""
+    assert _two_points([0, 1], list_mass=[0.5 * float_total] * 2).ppf(float_q) == 1.0
+
+
+def test_a_raw_moment_ignores_a_distant_point_without_mass() -> None:
+    """``1e300**2`` would overflow."""
+    cls_law = _two_points([0, 1, 1e300], list_mass=[0.5, 0.5, 0.0])
+    assert cls_law.moment(2) == 0.5
+
+
+@pytest.mark.parametrize(
+    ("list_table", "str_total"), [([[3, 4]], "7.0"), ([[1e308, 1e308]], "inf")]
+)
+def test_the_error_names_the_total_of_the_table(*, list_table: list, str_total: str) -> None:
+    """Not the largest cell."""
+    with pytest.raises(ValueError, match=re.escape(f"total 1 within 1e-06: {str_total}")):
+        _joint(list_table)
 
 
 def test_the_marginal_pmf_of_nan_is_nan(joint: JointDiscreteDistribution) -> None:

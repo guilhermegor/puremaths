@@ -47,11 +47,10 @@ def _check_cells(arr_pmf: NDArray[np.float64]) -> None:
 @type_checker
 def _check_total(arr_pmf: NDArray[np.float64]) -> None:
     """Raise ``ValueError`` when the table does not total 1; it is never renormalised."""
-    float_largest = float(np.max(arr_pmf))
+    with np.errstate(over="ignore"):
+        float_rough = float(np.sum(arr_pmf))
     float_total = (
-        math.fsum(arr_pmf.ravel().tolist())
-        if float_largest < _FLOAT_SUMMABLE_BELOW
-        else float_largest
+        math.fsum(arr_pmf.ravel().tolist()) if float_rough < _FLOAT_SUMMABLE_BELOW else float_rough
     )
     if not abs(float_total - 1.0) <= FLOAT_MAX_EXCESS_MASS:
         raise ValueError(f"array_pmf must total 1 within {FLOAT_MAX_EXCESS_MASS}: {float_total}")

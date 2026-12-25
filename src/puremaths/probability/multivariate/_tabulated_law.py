@@ -111,41 +111,55 @@ class _TabulatedLaw(FiniteDiscreteDistribution):
         )
         return float_first + 2.0 * (float_rest / self._float_total)
 
-    def _central_moment(self, k: int) -> float:
-        """Return ``E[(X - mean)**k]``, centred as the covariance is.
+    def std(self) -> float:
+        """Return the standard deviation, without forming the variance.
 
-        The mean is not subtracted as one rounded ``float``: at points ``1e16`` and
-        ``1e16 + 2`` it would double the variance.
+        It is representable for spreads whose square is not, such as points ``0`` and ``1e200``.
+
+        Returns
+        -------
+        float
+            The standard deviation.
         """
-        list_pair, int_exponent = self._massed_deviations()
-        float_sum = math.fsum(float_d**k * float_p for float_d, float_p in list_pair)
-        return math.ldexp(float_sum / self._float_total, k * int_exponent)
+        return math.ldexp(*self._spread())
+
+    def _central_moment(self, k: int) -> float:
+        """Return ``E[(X - mean)**k]``, centred as the covariance is."""
+        return math.ldexp(*self._power_sum(k))
 
     def _standardised_moment(self, k: int) -> float:
-        """Return ``E[(X - mean)**k] / sigma**k``, in which the unit of the deviations cancels."""
-        list_pair, _ = self._massed_deviations()
-        float_square = math.fsum(float_d**2 * float_p for float_d, float_p in list_pair)
-        float_std = math.sqrt(float_square / self._float_total)
-        if float_std == 0.0:
+        """Return ``E[(X - mean)**k] / sigma**k``, divided before the exponents are applied."""
+        float_root, int_half = self._spread()
+        if float_root == 0.0:
             raise ValueError("the variance is zero, so the standardised moment is undefined")
-        return (
-            math.fsum(
-                (z := float_d / float_std) ** (k - 2) * (z * z * float_p)
-                for float_d, float_p in list_pair
-            )
-            / self._float_total
-        )
+        float_sum, int_exponent = self._power_sum(k)
+        return math.ldexp(float_sum / float_root**k, int_exponent - k * int_half)
 
-    def _massed_deviations(self) -> tuple[list[tuple[float, float]], int]:
-        """Return ``(deviation, mass)`` for every point with mass, and the deviations' exponent."""
+    def _spread(self) -> tuple[float, int]:
+        """Return ``(root, exponent)`` with ``sigma = root * 2**exponent``."""
+        float_sum, int_exponent = self._power_sum(2)
+        int_parity = int_exponent % 2
+        return math.sqrt(math.ldexp(float_sum, int_parity)), (int_exponent - int_parity) // 2
+
+    def _power_sum(self, k: int) -> tuple[float, int]:
+        """Return ``(value, exponent)`` with ``E[(X - mean)**k] = value * 2**exponent``.
+
+        Mantissas and exponents are kept apart, so a mass of ``5e-324`` times a squared
+        deviation is not lost before the unit of the deviations is restored. The mean is not
+        subtracted as one rounded ``float``: at points ``1e16`` and ``1e16 + 2`` it would
+        double the variance.
+        """
         arr_point = np.array(list(self._dict_mass), dtype=np.float64)
         arr_mass = np.array(list(self._dict_mass.values()), dtype=np.float64)
-        arr_deviation, int_exponent = _deviations(arr_point, arr_mass=arr_mass)
-        bool_massed = arr_mass > 0.0
-        list_pair = list(
-            zip(arr_deviation[bool_massed].tolist(), arr_mass[bool_massed].tolist(), strict=True)
-        )
-        return list_pair, int_exponent
+        arr_deviation, int_unit = _deviations(arr_point, arr_mass=arr_mass)
+        bool_term = (arr_mass > 0.0) & (arr_deviation != 0.0)
+        arr_mantissa, arr_exponent = np.frexp(arr_deviation[bool_term])
+        arr_mass_mantissa, arr_mass_exponent = np.frexp(arr_mass[bool_term])
+        arr_power = k * arr_exponent + arr_mass_exponent
+        int_largest = int(np.max(arr_power)) if arr_power.size else 0
+        arr_term = np.ldexp(arr_mantissa**k * arr_mass_mantissa, arr_power - int_largest)
+        float_value = math.fsum(arr_term.tolist()) / self._float_total
+        return float_value, int_largest + k * int_unit
 
     def _sorted_points(self, *, str_method: str) -> list[float]:  # noqa: ARG002
         """Return the sorted points; the joint law validated them and their masses."""
