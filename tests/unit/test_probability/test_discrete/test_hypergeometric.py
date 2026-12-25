@@ -171,3 +171,63 @@ def test_a_rare_success_keeps_its_survival_digits() -> None:
     """One success in ``10**9`` and 10 draws: ``sf(0)`` is exactly ``1e-8``."""
     cls_law = Hypergeometric(10**9, int_successes=1, int_draws=10)
     assert cls_law.sf(0) == pytest.approx(1e-8, rel=1e-12, abs=0.0)
+
+
+LIST_SHAPE = [(2, 1, 1), (3, 1, 1), (4, 1, 3), (10, 4, 3), (60, 25, 13), (500, 7, 400)]
+
+
+def _exact_summary(str_method: str, *, tuple_law: tuple[int, int, int]) -> float:
+    """Return one summary of the law from its exact fractions."""
+    int_population, int_successes, int_draws = tuple_law
+    list_mass = _exact(int_population, int_successes=int_successes, int_draws=int_draws)["pmf"]
+    int_low = max(0, int_draws - (int_population - int_successes))
+    list_pair = [(int_low + i, mass) for i, mass in enumerate(list_mass)]
+    fraction_mean = sum(k * mass for k, mass in list_pair)
+    list_central = [
+        sum((k - fraction_mean) ** j * mass for k, mass in list_pair) for j in (2, 3, 4)
+    ]
+    return {
+        "skewness": lambda: float(list_central[1]) / float(list_central[0]) ** 1.5,
+        "kurtosis": lambda: float(list_central[2] / list_central[0] ** 2 - 3),
+        "entropy": lambda: -math.fsum(float(mass) * math.log(mass) for _, mass in list_pair),
+        "moment": lambda: float(sum(k**3 * mass for k, mass in list_pair)),
+    }[str_method]()
+
+
+@pytest.mark.parametrize("str_method", ["skewness", "kurtosis", "entropy", "moment"])
+def test_the_summaries_match_exact_fractions(str_method: str) -> None:
+    """Including populations too small for the closed forms."""
+    list_argument = {"moment": [3]}.get(str_method, [])
+    list_got = [
+        getattr(Hypergeometric(big, int_successes=succ, int_draws=draws), str_method)(
+            *list_argument
+        )
+        for big, succ, draws in LIST_SHAPE
+    ]
+    list_want = [_exact_summary(str_method, tuple_law=tuple_law) for tuple_law in LIST_SHAPE]
+    assert list_got == pytest.approx(list_want, rel=1e-12, abs=1e-14)
+
+
+@pytest.mark.parametrize("str_method", ["skewness", "kurtosis"])
+def test_the_shape_of_a_point_mass_is_refused(str_method: str) -> None:
+    """Every element drawn."""
+    with pytest.raises(ValueError, match="variance"):
+        getattr(Hypergeometric(10, int_successes=4, int_draws=10), str_method)()
+
+
+@pytest.mark.parametrize(
+    ("str_method", "float_expected"),
+    [("entropy", 6.0), ("skewness", 0.0), ("kurtosis", 0.0)],
+)
+def test_the_summaries_of_a_large_law_are_fast_and_nearly_normal(
+    *, str_method: str, float_expected: float
+) -> None:
+    """``10**5`` points: skewness 0 by symmetry, tail weight close to a normal law's."""
+    cls_law = Hypergeometric(10**6, int_successes=5 * 10**5, int_draws=10**5)
+    float_got = getattr(cls_law, str_method)()
+    float_want = {
+        "entropy": 0.5 * math.log(2.0 * math.pi * math.e * cls_law.var()),
+        "skewness": float_expected,
+        "kurtosis": float_expected,
+    }[str_method]
+    assert float_got == pytest.approx(float_want, abs=1e-4)

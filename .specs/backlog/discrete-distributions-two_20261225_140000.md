@@ -9,7 +9,9 @@ Branch `feat/42-discrete-distributions-ii`.
 ## Open
 
 - [ ] Pascal beyond a mean of `10**7` needs an incomplete beta for larger shapes.
-- [ ] `skewness`, `kurtosis` and `entropy` of Pascal; closed forms for the hypergeometric ones.
+- [ ] `skewness`, `kurtosis` and `entropy` of Pascal.
+- [x] Hypergeometric `skewness` and `kurtosis` in closed form; `moment` and `entropy` from masses
+  built by neighbour ratios.
 
 ## Decisions
 

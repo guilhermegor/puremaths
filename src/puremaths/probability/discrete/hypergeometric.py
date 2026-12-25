@@ -3,6 +3,7 @@
 import math
 
 import numpy as np
+from numpy.typing import NDArray
 
 from puremaths._internal.utils.typing import type_checker
 from puremaths.probability.discrete._quantile import _check_not_nan, _inverse_survival, _quantile
@@ -15,6 +16,7 @@ __all__ = ["Hypergeometric"]
 
 _MAX_POPULATION = 10**9
 _MAX_SUMMED_POINTS = 10**6
+_SMALL_POPULATION = 3
 
 
 @type_checker
@@ -95,6 +97,38 @@ def _upper_tail(int_k: int, *, int_population: int, int_successes: int, int_draw
     return math.exp(float_first) * (1.0 + float(np.sum(arr_relative)))
 
 
+@type_checker
+def _support_masses(
+    *, int_population: int, int_successes: int, int_draws: int
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Return the points of the support and the log of their masses, in one pass.
+
+    Only the mode is computed by the mass function. Every other point follows from its
+    neighbour by the ratio of the two masses, summed in logs outwards from the mode.
+    """
+    int_low = max(0, int_draws - (int_population - int_successes))
+    int_high = min(int_draws, int_successes)
+    int_mode = (int_draws + 1) * (int_successes + 1) // (int_population + 2)
+    int_mode = min(max(int_mode, int_low), int_high)
+    arr_point = np.arange(int_low, int_high + 1, dtype=np.float64)
+    arr_j = arr_point[:-1]
+    float_rest = float(int_population - int_successes - int_draws)
+    arr_step = np.log(
+        ((int_successes - arr_j) / (arr_j + 1.0))
+        * ((int_draws - arr_j) / (float_rest + arr_j + 1.0))
+    )
+    int_index = int_mode - int_low
+    arr_above = np.cumsum(arr_step[int_index:])
+    arr_below = -np.cumsum(arr_step[:int_index][::-1])[::-1]
+    float_mode = _log_hypergeometric(
+        int_mode,
+        int_population=int_population,
+        int_successes=int_successes,
+        int_draws=int_draws,
+    )
+    return arr_point, float_mode + np.concatenate([arr_below, [0.0], arr_above])
+
+
 class Hypergeometric(FiniteDiscreteDistribution):
     r"""The successes among ``n`` draws without replacement, as in [1]_.
 
@@ -102,8 +136,9 @@ class Hypergeometric(FiniteDiscreteDistribution):
     ``hypergeom(M=N, n=K, N=n)``. ``pmf`` is a ratio of binomial masses in Loader's
     saddle-point form [2]_, so no factorial or ``ln Γ`` difference cancels. ``cdf`` is summed
     term by term below the mean and ``sf`` above ``mean - 1``; elsewhere each is ``1 -`` the
-    other sum, so both keep relative precision where they are small. ``mean`` and ``var`` are
-    closed forms; the other summaries sum over the points.
+    other sum, so both keep relative precision where they are small. ``mean``, ``var``,
+    ``skewness`` and ``kurtosis`` are closed forms [3]_; ``moment`` and ``entropy`` sum over the
+    points, whose masses follow from one another, and are refused above ``10**6`` points.
 
     Notes
     -----
@@ -120,6 +155,8 @@ class Hypergeometric(FiniteDiscreteDistribution):
        São Paulo: Blucher, 2006. ISBN 978-85-212-0383-4. Chap. 4.
     .. [2] LOADER, C. Fast and accurate computation of binomial probabilities. 2002.
        Sec. 2. https://www.r-project.org/doc/reports/CLoader-dbinom-2002.pdf
+    .. [3] WIKIPEDIA. Hypergeometric distribution, table of properties.
+       en.wikipedia.org/wiki/Hypergeometric_distribution
     """
 
     def __init__(self, int_population: int, *, int_successes: int, int_draws: int) -> None:
@@ -155,12 +192,8 @@ class Hypergeometric(FiniteDiscreteDistribution):
         ValueError
             If there are more than ``10**6`` of them, too many to sum one by one.
         """
+        self._check_point_count()
         int_low, int_high = map(int, self.support())
-        if int_high - int_low >= _MAX_SUMMED_POINTS:
-            raise ValueError(
-                f"summing over the points needs at most {_MAX_SUMMED_POINTS} of them, "
-                f"got {int_high - int_low + 1}"
-            )
         return tuple(map(float, range(int_low, int_high + 1)))
 
     def support(self) -> tuple[float, float]:
@@ -178,6 +211,72 @@ class Hypergeometric(FiniteDiscreteDistribution):
         int_left = self._int_population - self._int_draws
         int_product = self._int_draws * self._int_successes * int_others * int_left
         return int_product / (self._int_population**2 * max(self._int_population - 1, 1))
+
+    def skewness(self) -> float:
+        """Return the standardised third central moment, in closed form.
+
+        Raises
+        ------
+        ValueError
+            If the variance is zero.
+        """
+        int_population, int_successes, int_draws = self._parameters()
+        if int_population <= _SMALL_POPULATION:
+            return super().skewness()
+        int_spread = self._nonzero_spread()
+        int_lean = (int_population - 2 * int_successes) * (int_population - 2 * int_draws)
+        float_scale = math.sqrt((int_population - 1) / int_spread)
+        return int_lean * float_scale / (int_population - 2)
+
+    def kurtosis(self) -> float:
+        """Return the excess kurtosis, in closed form.
+
+        Raises
+        ------
+        ValueError
+            If the variance is zero.
+        """
+        int_population, int_successes, int_draws = self._parameters()
+        if int_population <= _SMALL_POPULATION:
+            return super().kurtosis()
+        int_spread = self._nonzero_spread()
+        int_pairs = int_successes * (int_population - int_successes)
+        int_split = int_draws * (int_population - int_draws)
+        int_bracket = int_population * (int_population + 1) - 6 * (int_pairs + int_split)
+        int_top = (int_population - 1) * int_population**2 * int_bracket
+        int_top += 6 * int_spread * (5 * int_population - 6)
+        return int_top / (int_spread * (int_population - 2) * (int_population - 3))
+
+    def moment(self, k: int) -> float:
+        """Return the raw moment ``E[X**k]``.
+
+        Parameters
+        ----------
+        k : int
+            The order of the moment.
+
+        Raises
+        ------
+        ValueError
+            If there are more than ``10**6`` points.
+        """
+        arr_point, arr_log = self._masses()
+        return math.fsum(
+            x**k * p
+            for x, p in zip(arr_point.tolist(), np.exp(arr_log).tolist(), strict=True)
+            if p != 0.0
+        )
+
+    def entropy(self) -> float:
+        """Return the Shannon entropy ``-sum(p * log(p))`` in nats.
+
+        Raises
+        ------
+        ValueError
+            If there are more than ``10**6`` points.
+        """
+        arr_log = self._masses()[1]
+        return -math.fsum((np.exp(arr_log) * arr_log).tolist())
 
     def pmf(self, x: float) -> float:
         """Return ``P(X = x)``, zero off the support.
@@ -295,6 +394,37 @@ class Hypergeometric(FiniteDiscreteDistribution):
             float_upper=float_high,
             float_guess=self.mean(),
         )
+
+    def _parameters(self) -> tuple[int, int, int]:
+        """Return ``(N, K, n)``."""
+        return self._int_population, self._int_successes, self._int_draws
+
+    def _nonzero_spread(self) -> int:
+        """Return ``n K (N - K) (N - n)``, exact, refusing zero: the law is then one point."""
+        int_population, int_successes, int_draws = self._parameters()
+        int_spread = int_draws * int_successes * (int_population - int_successes)
+        int_spread *= int_population - int_draws
+        if int_spread == 0:
+            raise ValueError("the variance is zero, so the standardised moment is undefined")
+        return int_spread
+
+    def _masses(self) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        """Return the points and log masses, refusing a support too long to sum."""
+        self._check_point_count()
+        return _support_masses(
+            int_population=self._int_population,
+            int_successes=self._int_successes,
+            int_draws=self._int_draws,
+        )
+
+    def _check_point_count(self) -> None:
+        """Refuse more than ``10**6`` points."""
+        int_low, int_high = map(int, self.support())
+        if int_high - int_low >= _MAX_SUMMED_POINTS:
+            raise ValueError(
+                f"summing over the points needs at most {_MAX_SUMMED_POINTS} of them, "
+                f"got {int_high - int_low + 1}"
+            )
 
     def _upper(self, int_k: int) -> float:
         """Return ``P(X >= k)`` for ``k`` beyond the mean."""

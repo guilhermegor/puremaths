@@ -26,7 +26,7 @@ with $b$ the binomial mass, each in Loader's saddle-point form; $p = n/N$, after
 
 **Error.** Largest relative error seen: $3 \cdot 10^{-13}$ for `pmf`, `cdf` and `sf` against exact fractions up to $N = 10^5$, and $2 \cdot 10^{-13}$ for `pmf` and `sf` against 40-digit values up to $N = 10^9$, from the mean to $+20\sigma$ (samples, not a proof).
 
-**Cost.** `pmf` is $O(1)$, `cdf` and `sf` are $O(\sigma)$, a few milliseconds at the largest, and a quantile is a few dozen of them, under half a second. `moment`, `skewness`, `kurtosis`, `entropy` and `points` sum over the support and are refused above $10^6$ points; near that size they take many seconds.
+**Cost.** `pmf` is $O(1)$, `cdf` and `sf` are $O(\sigma)$, a few milliseconds at the largest, and a quantile is a few dozen of them, under half a second. `skewness` and `kurtosis` are closed forms in exact integers, $O(1)$. `moment`, `entropy` and `points` cost $O(m)$ for $m$ support points and are refused above $10^6$: each mass follows from its neighbour's by their ratio, outwards from the mode.
 
 ## Usage
 

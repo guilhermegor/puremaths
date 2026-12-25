@@ -14,3 +14,5 @@ Probability distributions behind one SciPy-style interface (`pdf`, `pmf`, `cdf`,
 | [Pascal](discrete/pascal.md) | Trials up to the r-th success |
 | [Hypergeometric](discrete/hypergeometric.md) | Successes in draws without replacement |
 | [Poisson](discrete/poisson.md) | Events in an interval at a constant rate |
+| [Chebyshev bound](tail_bounds/chebyshev.md) | Two-sided tail from the variance alone |
+| [Camp-Meidell bound](tail_bounds/camp_meidell.md) | Sharper bound for unimodal symmetric laws |
