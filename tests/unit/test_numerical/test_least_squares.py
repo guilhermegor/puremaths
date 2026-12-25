@@ -389,3 +389,34 @@ def _is_wrong_convergence(solver: Callable, *, seed: int) -> bool:
 def test_solver_huge_offset_does_not_report_a_wrong_convergence(solver: Callable) -> None:
     """Solver huge offset does not report a wrong convergence."""
     assert not any(_is_wrong_convergence(solver, seed=seed) for seed in range(20))
+
+
+@SOLVERS
+def test_solver_model_that_holds_the_data_converges_on_zero_ydata(solver: Callable) -> None:
+    """Solver model that holds the data converges on zero ydata."""
+    arr_x = np.linspace(0, 1, 20)
+    list_converged = [
+        solver(
+            lambda x, p, s=slope: p[0] + p[1] * x - s * x,
+            xdata=arr_x,
+            ydata=np.zeros(20),
+            p0=np.random.default_rng(seed).uniform(-1, 1, 2),
+        ).converged
+        for seed, slope in enumerate(np.linspace(1, 3, 50))
+    ]
+    assert all(list_converged)
+
+
+def test_levenberg_marquardt_hopeless_offset_stops_early() -> None:
+    """Levenberg marquardt hopeless offset stops early."""
+    arr_x = np.linspace(0, 1, 20)
+    arr_y = 1e8 + 2 * arr_x + np.random.default_rng(1).standard_normal(20)
+    result = levenberg_marquardt(MODELS["line"], xdata=arr_x, ydata=arr_y, p0=[1e8, 2.4])
+    assert (result.converged, result.iterations < 20) == (False, True)
+
+
+def test_results_compare_by_identity() -> None:
+    """Results compare by identity."""
+    result = gauss_newton(MODELS["line"], xdata=[0.0, 1.0], ydata=[1.0, 3.0], p0=[0.0, 0.0])
+    other = gauss_newton(MODELS["line"], xdata=[0.0, 1.0], ydata=[1.0, 3.0], p0=[0.0, 0.0])
+    assert result != other

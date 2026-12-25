@@ -103,3 +103,25 @@ def test_oracle_rejects_a_point_that_is_not_a_minimum(name: str) -> None:
     """Oracle rejects a point that is not a minimum."""
     arr_y, arr_p0 = _sample(name, seed=0)
     assert _agrees_with_oracle(arr_p0, name=name, arr_y=arr_y) is False
+
+
+def _small_rate_agrees(solver: Callable, *, seed: int) -> bool:
+    """Whether the analytic-Jacobian fit of ``small_rate`` converges and agrees with scipy."""
+    model, _, x = FAMILIES["small_rate"]
+    arr_y, arr_p0 = _sample("small_rate", seed=seed)
+    result = solver(
+        model,
+        xdata=x,
+        ydata=arr_y,
+        p0=arr_p0,
+        jac=lambda x, p: (-x * np.exp(-p[0] * x))[:, np.newaxis],
+    )
+    return result.converged and _agrees_with_oracle(
+        result.parameters, name="small_rate", arr_y=arr_y
+    )
+
+
+@pytest.mark.parametrize("solver", [gauss_newton, levenberg_marquardt])
+def test_small_rate_with_analytic_jacobian_converges_and_agrees(solver: Callable) -> None:
+    """Small rate with analytic jacobian converges and agrees."""
+    assert sum(_small_rate_agrees(solver, seed=seed) for seed in range(INT_SEEDS)) >= 38

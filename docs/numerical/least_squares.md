@@ -37,6 +37,14 @@ $\lVert r(p) \rVert^2$. Sections and equations below are those of
   a line and no `jac`: offsets up to $10^3$ converged in every trial; from $10^6$ many fits
   end `converged=False` although the parameters are close (about $10^{-5}$ off at $10^6$,
   $10^{-2}$ at $10^9$). At $10^{12}$ a slope is not resolved at all. Subtract the offset.
+- The differences also sample `model` one step on each side, so a parameter at the edge of the
+  model's domain (`sqrt(p)` at `p = 0`) gives a non-finite Jacobian: it raises at the start and
+  is rejected later. Pass `jac` there.
+- A fit gives up early, with `converged=False`, when the Jacobian fails the half-step check and
+  no step could lower the residual by more than rounding.
+- Parameters the data do not determine (`p[0] * p[1] * x`) raise only on an exact fit. With
+  noisy data the fit normally spends its whole budget and returns `converged=False` with an
+  all-`inf` covariance, which is how to tell it apart from slow convergence.
 - `model` and `jac` receive copies of `xdata` and of the parameters, and their outputs are
   copied, so a callback may work in place or reuse a buffer.
 - The damping update (accept when the residual norm does not grow, factor 10), the stopping rule,
@@ -44,10 +52,11 @@ $\lVert r(p) \rVert^2$. Sections and equations below are those of
   a gain ratio and stop on other criteria.
 - Convergence is tested on the **undamped** step, so a heavily damped, tiny step never passes. Each
   component must be at most `tol * abs(p_j)`, or move the model by less than 64 ulps of
-  $\lVert y \rVert$ (which is what lets a parameter whose true value is zero converge). A zero
-  residual also stops.
+  $\lVert y \rVert + \lVert\, |J|\, |p| \,\rVert$ (which is what lets a parameter whose true
+  value is zero converge, also when the data sit inside the model and `ydata` is zero). Terms
+  that cancel inside the model are not seen. A zero residual also stops.
 - Levenberg–Marquardt keeps a step that does not increase $\lVert r \rVert$ (up to rounding, 4
-  ulps of $\lVert y \rVert$) and divides $\lambda$ by 10; otherwise, a non-finite residual or
+  ulps of the same scale) and divides $\lambda$ by 10; otherwise, a non-finite residual or
   Jacobian included, it multiplies $\lambda$ by 10.
   `iterations` counts both kinds.
 - A rank-deficient Jacobian raises `ValueError` rather than returning a meaningless covariance.

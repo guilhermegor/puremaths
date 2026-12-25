@@ -35,14 +35,14 @@ INT_COST_ULPS = 4
 FLOAT_NOISE_SHARE = 0.1
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class LeastSquaresResult(metaclass=TypeChecker):
     """Outcome of a nonlinear least-squares fit.
 
     Attributes
     ----------
     parameters : NDArray[np.float64]
-        The best estimate of the ``n`` parameters.
+        The last iterate, ``n`` values.
     residuals : NDArray[np.float64]
         ``ydata - model(xdata, parameters)``, length ``m``.
     iterations : int
@@ -64,8 +64,7 @@ class _Problem(NamedTuple):
     residuals: Callable[[NDArray[np.float64]], NDArray[np.float64]]
     jacobian: Callable[[NDArray[np.float64]], NDArray[np.float64]]
     rank_tol: float
-    floor: float
-    cost_slack: float
+    data_norm: float
     tol: float
     is_reliable: Callable[[NDArray[np.float64], NDArray[np.float64]], bool]
 
@@ -174,28 +173,73 @@ def _gauss_newton_step(problem: _Problem, *, state: _State) -> NDArray[np.float6
 
 
 @type_checker
-def _is_converged(problem: _Problem, *, state: _State) -> bool:
-    """Whether the residual is zero, or the step is negligible and the Jacobian holds up."""
-    return not np.any(state.residuals) or (
-        _is_step_negligible(problem, state=state)
-        and problem.is_reliable(state.parameters, state.jacobian)
-    )
+def _rounding_scale(
+    problem: _Problem,
+    *,
+    parameters: NDArray[np.float64],
+    jacobian: NDArray[np.float64],
+) -> float:
+    """Size of what the residuals are computed from: the data and the model's linear terms.
+
+    ``|J| |p|`` sees terms that cancel between parameters, not ones that cancel inside the model.
+    """
+    return problem.data_norm + _norm(np.abs(jacobian) @ np.abs(parameters))
 
 
 @type_checker
-def _is_step_negligible(problem: _Problem, *, state: _State) -> bool:
+def _assess(problem: _Problem, *, state: _State) -> tuple[bool, bool]:
+    """Return whether to stop, and whether the stop is a convergence.
+
+    It converges on a zero residual, or on a negligible step with a Jacobian that holds up. It
+    gives up when the Jacobian does not hold up and no step can gain a measurable amount.
+    """
+    return (True, True) if not np.any(state.residuals) else _assess_step(problem, state=state)
+
+
+@type_checker
+def _assess_step(problem: _Problem, *, state: _State) -> tuple[bool, bool]:
+    """Judge a non-zero residual by the undamped step; see ``_assess``."""
+    arr_step = _gauss_newton_step(problem, state=state)
+    if arr_step is None or not np.isfinite(arr_step).all():
+        return False, False
+    return _assess_finite_step(problem, state=state, step=arr_step)
+
+
+@type_checker
+def _assess_finite_step(
+    problem: _Problem, *, state: _State, step: NDArray[np.float64]
+) -> tuple[bool, bool]:
+    """Stop on a negligible step that holds up, or give up where nothing can be gained."""
+    float_scale = _rounding_scale(problem, parameters=state.parameters, jacobian=state.jacobian)
+    bool_small = _is_negligible(problem, state=state, step=step, scale=float_scale)
+    if not (bool_small or _is_gainless(state, step=step, scale=float_scale)):
+        return False, False
+    bool_reliable = problem.is_reliable(state.parameters, state.jacobian)
+    return bool_small or not bool_reliable, bool_small and bool_reliable
+
+
+@type_checker
+def _is_negligible(
+    problem: _Problem, *, state: _State, step: NDArray[np.float64], scale: float
+) -> bool:
     """Test each component of the undamped step against its own tolerance.
 
     The undamped step is tested, so a heavily damped (tiny) step never counts as convergence.
     A component is negligible relative to its own parameter, or when it moves the model by
-    less than the rounding of ``ydata``. A NaN or infinite component fails.
+    less than the rounding of the data and of the model's terms.
     """
-    arr_step = _gauss_newton_step(problem, state=state)
-    if arr_step is None:
-        return False
+    float_floor = INT_ROUNDING_ULPS * sys.float_info.epsilon * scale
     arr_norms = _scale_columns(state.jacobian)[1]
-    arr_slack = np.maximum(problem.tol * np.abs(state.parameters), problem.floor / arr_norms)
-    return bool((np.isfinite(arr_step) & (np.abs(arr_step) <= arr_slack)).all())
+    arr_slack = np.maximum(problem.tol * np.abs(state.parameters), float_floor / arr_norms)
+    return bool((np.abs(step) <= arr_slack).all())
+
+
+@type_checker
+def _is_gainless(state: _State, *, step: NDArray[np.float64], scale: float) -> bool:
+    """Whether the linearised model says the step lowers the residual norm only by rounding."""
+    float_gain = _norm(state.jacobian @ step) ** 2
+    float_slack = INT_COST_ULPS * sys.float_info.epsilon * scale
+    return float_gain <= 2 * _norm(state.residuals) * float_slack
 
 
 @type_checker
@@ -231,7 +275,9 @@ def _advance_levenberg_marquardt(problem: _Problem, *, state: _State) -> _State:
         else np.full_like(state.residuals, np.nan)
     )
     float_slack = 1 + state.residuals.size * sys.float_info.epsilon
-    bool_no_worse = _norm(arr_res) <= _norm(state.residuals) * float_slack + problem.cost_slack
+    float_scale = _rounding_scale(problem, parameters=state.parameters, jacobian=state.jacobian)
+    float_extra = INT_COST_ULPS * sys.float_info.epsilon * float_scale
+    bool_no_worse = _norm(arr_res) <= _norm(state.residuals) * float_slack + float_extra
     arr_j = problem.jacobian(arr_p) if bool_no_worse else None
     return (
         state._replace(damping=min(state.damping * FLOAT_DAMPING_FACTOR, FLOAT_MAX_DAMPING))
@@ -375,24 +421,30 @@ def _build_problem(
     def predict(p: NDArray[np.float64]) -> NDArray[np.float64]:
         return _predict(p, model=model, x=x, size=y.size)
 
-    noise = INT_NOISE_ULPS * sys.float_info.epsilon * _norm(y)
     differentiate = (
         (lambda p: _central_jacobian(predict, p=p, step=FLOAT_DIFFERENCE_STEP))
         if jac is None
         else (lambda p: _evaluate_jacobian(p, jac=jac, x=x, size=y.size))
     )
     float_eps = sys.float_info.epsilon
+    data_norm = _norm(y)
+
     return _Problem(
         residuals=lambda p: y - predict(p),
         jacobian=differentiate,
         rank_tol=FLOAT_DIFFERENCE_RANK_TOL
         if jac is None
         else max(y.size, INT_ROUNDING_ULPS) * float_eps,
-        floor=INT_ROUNDING_ULPS * float_eps * _norm(y),
-        cost_slack=INT_COST_ULPS * float_eps * _norm(y),
+        data_norm=data_norm,
         tol=tol,
         is_reliable=lambda p, j: (
-            jac is not None or _matches_half_step(j, p=p, func=predict, noise=noise)
+            jac is not None
+            or _matches_half_step(
+                j,
+                p=p,
+                func=predict,
+                noise=INT_NOISE_ULPS * float_eps * (data_norm + _norm(np.abs(j) @ np.abs(p))),
+            )
         ),
     )
 
@@ -401,13 +453,13 @@ def _build_problem(
 def _iterate(
     problem: _Problem, *, state: _State, advance: _Advance, max_iter: int
 ) -> tuple[_State, int, bool]:
-    """Apply ``advance`` until converged or ``max_iter`` iterations were done."""
+    """Apply ``advance`` until ``_assess`` says to stop or ``max_iter`` iterations were done."""
     int_count = 0
-    bool_converged = _is_converged(problem, state=state)
-    while not bool_converged and int_count < max_iter:
+    bool_stop, bool_converged = _assess(problem, state=state)
+    while not bool_stop and int_count < max_iter:
         state = advance(problem, state=state)
         int_count += 1
-        bool_converged = _is_converged(problem, state=state)
+        bool_stop, bool_converged = _assess(problem, state=state)
     return state, int_count, bool_converged
 
 
@@ -592,7 +644,7 @@ def levenberg_marquardt(
         If ``xdata``, ``ydata``, ``p0`` or the output of ``model`` or ``jac`` holds complex
         values, or an input is a ``dict`` or a ``set``.
     ValueError
-        If an input, the residual at ``p0`` or a Jacobian is not finite or has the wrong
+        If an input, or the residual or Jacobian at ``p0``, is not finite or has the wrong
         shape, if ``m < n``, if the Jacobian at a converged point is rank deficient,
         or the options are invalid.
 
