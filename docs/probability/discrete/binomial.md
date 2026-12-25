@@ -32,6 +32,8 @@ $$\ln P(X = k) = \delta(n) - \delta(k) - \delta(n-k) - D(k, np) - D(n-k, nq) + \
 
 $$P(X \le k) = I_q(n-k,\, k+1), \qquad P(X > k) = I_p(k+1,\, n-k)$$
 
+Below $p = 10^{-8}$ the one exception applies: `cdf` is $1 - $ `sf`. There $q = 1 - p$ keeps few digits of $p$, or none below $10^{-16}$, where `cdf(0)` would be exactly 1 although $P(X > 0) \approx np$. The mean is then at most 10, so `cdf` is at least $4 \cdot 10^{-5}$ and the subtraction costs about $10^{-11}$ relative at worst.
+
 **Quantiles.** `ppf` and `isf` search the law's own `cdf` and `sf` for the first integer that reaches the level, so they agree with them at every step. `ppf(0)` and `isf(1)` are 0 (SciPy's `ppf(0)` is $-1$). `ppf(1)` and `isf(0)` are $n$, or 0 when $p = 0$.
 
 **Summaries.** `mean`, `var`, `skewness` and `kurtosis` are closed forms. `moment` and `entropy` sum over all $n + 1$ points, so they and `points` raise `ValueError` above $n = 10^6$.

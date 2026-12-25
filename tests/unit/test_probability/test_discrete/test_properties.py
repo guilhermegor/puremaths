@@ -78,6 +78,67 @@ def test_large_parameter_mass(*, fn_got: Callable[[], float], float_want: float)
 
 
 @pytest.mark.parametrize(
+    ("fn_got", "float_want", "float_relative"),
+    [
+        (lambda: Binomial(10**7, float_p=0.3).cdf(2_988_000), 5.9774525222532302e-17, 5e-8),
+        (lambda: Binomial(10**7, float_p=0.3).sf(3_004_000), 0.0028873892955112199, 5e-8),
+        (lambda: Binomial(10**9, float_p=0.5).cdf(499_874_000), 8.0041207252369009e-16, 1e-5),
+        (lambda: Binomial(10**9, float_p=0.5).sf(500_047_000), 0.0014765766766634316, 1e-5),
+        (lambda: Poisson(1e7).cdf(9_975_000), 1.2996105758380771e-15, 5e-8),
+        (lambda: Poisson(1e7).sf(10_009_500), 0.0013327186759573832, 5e-8),
+        (lambda: Poisson(9.9e7).cdf(98_920_000), 4.4438371262238184e-16, 1e-6),
+        (lambda: Poisson(9.9e7).sf(99_030_000), 0.0012847768895488336, 1e-6),
+    ],
+)
+def test_large_parameter_tail(
+    *, fn_got: Callable[[], float], float_want: float, float_relative: float
+) -> None:
+    """``cdf`` and ``sf`` against 40-digit sums, at the tolerance the law's page states.
+
+    Parameters
+    ----------
+    fn_got : Callable[[], float]
+        The tail under test.
+    float_want : float
+        The reference value, computed once with ``mpmath``.
+    float_relative : float
+        The documented relative error.
+    """
+    assert fn_got() == pytest.approx(float_want, rel=float_relative, abs=0.0)
+
+
+@pytest.mark.parametrize("float_p", [1e-17, 1.1e-16])
+def test_binomial_tiny_probability_keeps_it_in_the_cdf(*, float_p: float) -> None:
+    """``1 - p`` rounds ``p`` away, yet ``P(X = 0) = exp(n log(1 - p))`` stays below 1.
+
+    Parameters
+    ----------
+    float_p : float
+        A success probability that ``1 - p`` cannot hold.
+    """
+    float_want = math.exp(10**9 * math.log1p(-float_p))
+    assert Binomial(10**9, float_p=float_p).cdf(0) == pytest.approx(float_want, rel=1e-13)
+
+
+def test_binomial_tiny_probability_quantile_passes_the_first_point() -> None:
+    """``cdf(0)`` is ``1 - 1e-8``, so a level of ``1 - 5e-9`` needs one success."""
+    assert Binomial(10**9, float_p=1e-17).ppf(1.0 - 5e-9) == 1.0
+
+
+@pytest.mark.parametrize("float_trials", [5.7, 5.0])
+def test_binomial_refuses_a_fractional_trial_count(*, float_trials: float) -> None:
+    """A ``float`` count is a type error, never truncated.
+
+    Parameters
+    ----------
+    float_trials : float
+        The wrong-typed count.
+    """
+    with pytest.raises(TypeError, match="int_trials"):
+        Binomial(float_trials, float_p=0.5)
+
+
+@pytest.mark.parametrize(
     ("cls_law", "float_q"),
     [
         (Binomial(10**9, float_p=0.5), 0.5),

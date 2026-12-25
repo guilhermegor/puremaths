@@ -15,6 +15,7 @@ __all__ = ["Binomial"]
 
 _MAX_TRIALS = 10**9
 _MAX_SUMMED_TRIALS = 10**6
+_SMALL_P = 1e-8
 
 
 @type_checker
@@ -42,7 +43,8 @@ class Binomial(FiniteDiscreteDistribution):
 
     ``pmf`` uses Loader's saddle-point expansion [2]_, so it stays accurate for large ``n``.
     ``cdf`` and ``sf`` are regularised incomplete beta functions [3]_, each tail computed on
-    its own side and never as ``1 -`` the other. ``mean``, ``var``, ``skewness`` and
+    its own side and never as ``1 -`` the other; only below ``p = 1e-8``, where ``1 - p``
+    would drop digits of ``p``, is ``cdf`` taken as ``1 - sf``. ``mean``, ``var``, ``skewness`` and
     ``kurtosis`` are closed forms. ``moment`` and ``entropy`` sum over all ``n + 1`` points,
     so they and ``points`` are refused above ``n = 10**6``.
 
@@ -189,8 +191,14 @@ class Binomial(FiniteDiscreteDistribution):
         if not 0.0 <= x < self._int_trials:
             return float(x >= 0.0)
         int_k = math.floor(x)
-        return regularized_incomplete_beta(
-            float(self._int_trials - int_k), float_b=int_k + 1.0, float_x=1.0 - self._float_p
+        return (
+            1.0 - self.sf(x)
+            if self._float_p < _SMALL_P
+            else regularized_incomplete_beta(
+                float(self._int_trials - int_k),
+                float_b=int_k + 1.0,
+                float_x=1.0 - self._float_p,
+            )
         )
 
     def sf(self, x: float) -> float:
