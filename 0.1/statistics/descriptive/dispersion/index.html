@@ -1,0 +1,2942 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Hand-written numerical mathematics on a NumPy-container core: probability, interpolation, root finding, linear algebra, statistics and regression">
+      
+      
+      
+      
+        <link rel="prev" href="../central_tendency/">
+      
+      
+        <link rel="next" href="../quantiles/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../../assets/logo.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>Dispersion - puremaths</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../../assets/_mkdocstrings.css">
+    
+      <link rel="stylesheet" href="../../../stylesheets/brand.css">
+    
+    <script>__md_scope=new URL("../../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#dispersion" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../../.." title="puremaths" class="md-header__button md-logo" aria-label="puremaths" data-md-component="logo">
+      
+  <img src="../../../assets/logo.png" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            puremaths
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Dispersion
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="indigo"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="indigo"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m3.55 19.09 1.41 1.41 1.8-1.79-1.42-1.42M12 6c-3.31 0-6 2.69-6 6s2.69 6 6 6 6-2.69 6-6c0-3.32-2.69-6-6-6m8 7h3v-2h-3m-2.76 7.71 1.8 1.79 1.41-1.41-1.79-1.8M20.45 5l-1.41-1.4-1.8 1.79 1.42 1.42M13 1h-2v3h2M6.76 5.39 4.96 3.6 3.55 5l1.79 1.81zM1 13h3v-2H1m12 9h-2v3h2"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/guilhermegor/puremaths" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../usage/" class="md-tabs__link">
+          
+  
+  
+  Guide
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../../../special/" class="md-tabs__link">
+          
+  
+  
+  Modules
+
+        </a>
+      </li>
+    
+  
+
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../api/" class="md-tabs__link">
+          
+  
+  
+  API Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../faq/" class="md-tabs__link">
+          
+  
+  
+  Project
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../../.." title="puremaths" class="md-nav__button md-logo" aria-label="puremaths" data-md-component="logo">
+      
+  <img src="../../../assets/logo.png" alt="logo">
+
+    </a>
+    puremaths
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/guilhermegor/puremaths" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guide
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guide
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../usage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Usage
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../examples/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Examples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Modules
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Modules
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_1" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_1" id="__nav_3_1_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Special functions
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Special functions
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../special/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Special functions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../special/gamma_beta/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Gamma and beta
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_2" id="__nav_3_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Numerical methods
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Numerical methods
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../numerical/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Numerical methods
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../numerical/interpolation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Interpolation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../numerical/root_finding/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Root finding
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../numerical/differentiation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Differentiation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_3" id="__nav_3_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Probability
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Probability
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../probability/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Probability
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_3_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_3_2" id="__nav_3_3_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Distribution interface
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_3_3_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_3_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Distribution interface
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../probability/interface/distribution/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Distribution
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../probability/interface/discrete_distribution/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Discrete distribution
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../probability/interface/finite_discrete_distribution/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Finite discrete distribution
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../probability/interface/continuous_distribution/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Continuous distribution
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_4" id="__nav_3_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Linear algebra
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Linear algebra
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../linear_algebra/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Linear algebra
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../linear_algebra/core/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core operations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_5" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_3_5" id="__nav_3_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Statistics
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_5_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_3_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Statistics
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Statistics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_5_2" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_3_5_2" id="__nav_3_5_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Descriptive statistics
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_3_5_2_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_3_5_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Descriptive statistics
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../central_tendency/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Central tendency
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dispersion
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dispersion
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#theory" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Theory
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#from-formula-to-code" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        From formula to code
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#usage" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Usage
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#use-cases" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Use cases
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Use cases">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#when-to-use-which" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When to use which
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#api-reference" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        API reference
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#puremaths.statistics.descriptive.dispersion" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        dispersion
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="dispersion">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#puremaths.statistics.descriptive.dispersion.variance" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        variance
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#puremaths.statistics.descriptive.dispersion.standard_deviation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        standard_deviation
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#puremaths.statistics.descriptive.dispersion.ewma_variance" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        ewma_variance
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../quantiles/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quantiles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../moments/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Moments
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../covariance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Covariance and correlation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    API Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/reference/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Project
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Project
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../faq/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FAQ
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../contributing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contributing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../releasing-1-0-0/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Releasing 1.0.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../changelog/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Changelog
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../incidents/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Incidents
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#theory" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Theory
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#from-formula-to-code" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        From formula to code
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#usage" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Usage
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#use-cases" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Use cases
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Use cases">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#when-to-use-which" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When to use which
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#api-reference" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        API reference
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#puremaths.statistics.descriptive.dispersion" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        dispersion
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="dispersion">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#puremaths.statistics.descriptive.dispersion.variance" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        variance
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#puremaths.statistics.descriptive.dispersion.standard_deviation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        standard_deviation
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#puremaths.statistics.descriptive.dispersion.ewma_variance" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        ewma_variance
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="dispersion">Dispersion<a class="headerlink" href="#dispersion" title="Permanent link">&para;</a></h1>
+<p>Sample and population variance and standard deviation, plus the exponentially weighted (EWMA) variance series used in market risk.</p>
+<h2 id="theory">Theory<a class="headerlink" href="#theory" title="Permanent link">&para;</a></h2>
+<div class="arithmatex">\[s^2=\frac{1}{n-d}\sum_i (x_i-\bar{x})^2,\]</div>
+<p>with <span class="arithmatex">\(d=1\)</span> for the sample variance and <span class="arithmatex">\(d=0\)</span> for the population one. The EWMA (RiskMetrics) recursion for zero-mean returns is</p>
+<div class="arithmatex">\[\sigma_t^2=\lambda\,\sigma_{t-1}^2+(1-\lambda)\,r_t^2,\qquad \sigma_0^2=r_0^2,\]</div>
+<p>with <span class="arithmatex">\(\lambda=0.94\)</span> for daily data.</p>
+<h2 id="from-formula-to-code">From formula to code<a class="headerlink" href="#from-formula-to-code" title="Permanent link">&para;</a></h2>
+<ul>
+<li><code>variance</code> uses Welford's one-pass update: with running mean <span class="arithmatex">\(m_k\)</span>, <span class="arithmatex">\(m_k=m_{k-1}+\delta/k\)</span> and <span class="arithmatex">\(M_k=M_{k-1}+\delta\,(x_k-m_k)\)</span> where <span class="arithmatex">\(\delta=x_k-m_{k-1}\)</span>. It never forms <span class="arithmatex">\(\sum x^2-n\bar{x}^2\)</span>, so it does not cancel catastrophically: data near <span class="arithmatex">\(10^9\)</span> with spread 10 keeps full precision. O(n) time, O(n) extra space for the rescaled copy.</li>
+<li>Before the update the sample is divided by a power of two, which is exact, and shifted by its first value. The standard deviation therefore stays finite when only the variance is too large for a float; a result that is itself too large comes back as <code>inf</code>.</li>
+<li><code>ddof</code> outside <code>0 &lt;= ddof &lt; n</code> raises <code>ValueError</code>.</li>
+<li><code>ewma_variance</code> returns the whole conditional-variance series (same length as the input); <code>v[t]</code> includes <code>r[t]</code>, so it is the forecast for step <code>t + 1</code>: take <code>[-1]</code> for the latest one. The seed <span class="arithmatex">\(r_0^2\)</span> is a convention; other seeds differ only in the first few steps because the weight decays as <span class="arithmatex">\(\lambda^t\)</span>.</li>
+</ul>
+<h2 id="usage">Usage<a class="headerlink" href="#usage" title="Permanent link">&para;</a></h2>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="sd">"""Sample and population variance, and a data set shifted by a huge offset."""</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">puremaths.statistics.descriptive.dispersion</span><span class="w"> </span><span class="kn">import</span> <span class="n">ewma_variance</span><span class="p">,</span> <span class="n">standard_deviation</span><span class="p">,</span> <span class="n">variance</span>
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="n">list_sample</span> <span class="o">=</span> <span class="p">[</span><span class="mi">2</span><span class="p">,</span> <span class="mi">8</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">9</span><span class="p">,</span> <span class="mi">9</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span>
+</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>
+</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="k">assert</span> <span class="nb">abs</span><span class="p">(</span><span class="n">variance</span><span class="p">(</span><span class="n">list_sample</span><span class="p">)</span> <span class="o">-</span> <span class="mf">15.839285714285714</span><span class="p">)</span> <span class="o">&lt;</span> <span class="mf">1e-12</span>
+</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="k">assert</span> <span class="nb">abs</span><span class="p">(</span><span class="n">variance</span><span class="p">(</span><span class="n">list_sample</span><span class="p">,</span> <span class="n">int_ddof</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span> <span class="o">-</span> <span class="mf">13.859375</span><span class="p">)</span> <span class="o">&lt;</span> <span class="mf">1e-12</span>
+</span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="k">assert</span> <span class="nb">abs</span><span class="p">(</span><span class="n">standard_deviation</span><span class="p">(</span><span class="n">list_sample</span><span class="p">)</span> <span class="o">-</span> <span class="mf">3.9798600118956085</span><span class="p">)</span> <span class="o">&lt;</span> <span class="mf">1e-12</span>
+</span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>
+</span><span id="__span-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a><span class="n">list_shifted</span> <span class="o">=</span> <span class="p">[</span><span class="mf">1e9</span> <span class="o">+</span> <span class="mi">4</span><span class="p">,</span> <span class="mf">1e9</span> <span class="o">+</span> <span class="mi">7</span><span class="p">,</span> <span class="mf">1e9</span> <span class="o">+</span> <span class="mi">13</span><span class="p">,</span> <span class="mf">1e9</span> <span class="o">+</span> <span class="mi">16</span><span class="p">]</span>
+</span><span id="__span-0-13"><a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a><span class="k">assert</span> <span class="nb">abs</span><span class="p">(</span><span class="n">variance</span><span class="p">(</span><span class="n">list_shifted</span><span class="p">)</span> <span class="o">-</span> <span class="mf">30.0</span><span class="p">)</span> <span class="o">&lt;</span> <span class="mf">1e-6</span>
+</span><span id="__span-0-14"><a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a>
+</span><span id="__span-0-15"><a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a><span class="n">array_ewma</span> <span class="o">=</span> <span class="n">ewma_variance</span><span class="p">([</span><span class="mf">0.01</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.02</span><span class="p">,</span> <span class="mf">0.015</span><span class="p">,</span> <span class="mf">0.03</span><span class="p">])</span>
+</span><span id="__span-0-16"><a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a><span class="k">assert</span> <span class="nb">abs</span><span class="p">(</span><span class="n">array_ewma</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">-</span> <span class="mf">0.0001709548</span><span class="p">)</span> <span class="o">&lt;</span> <span class="mf">1e-12</span>
+</span></code></pre></div>
+<h2 id="use-cases">Use cases<a class="headerlink" href="#use-cases" title="Permanent link">&para;</a></h2>
+<p>Volatility of returns, measurement noise of a sensor, risk models that weight recent observations more.</p>
+<h3 id="when-to-use-which">When to use which<a class="headerlink" href="#when-to-use-which" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Situation</th>
+<th>Use</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Sample drawn from a larger population</td>
+<td><code>variance(..., int_ddof=1)</code></td>
+<td>Unbiased estimator</td>
+</tr>
+<tr>
+<td>The data is the whole population</td>
+<td><code>variance(..., int_ddof=0)</code></td>
+<td>No correction needed</td>
+</tr>
+<tr>
+<td>Same units as the data</td>
+<td><code>standard_deviation</code></td>
+<td>Square root of the variance</td>
+</tr>
+<tr>
+<td>Volatility that reacts to recent shocks</td>
+<td><code>ewma_variance</code></td>
+<td>Exponentially decaying weights</td>
+</tr>
+</tbody>
+</table>
+<h2 id="api-reference">API reference<a class="headerlink" href="#api-reference" title="Permanent link">&para;</a></h2>
+
+
+<div class="doc doc-object doc-module">
+
+
+
+<h2 id="puremaths.statistics.descriptive.dispersion" class="doc doc-heading">
+            <code>puremaths.statistics.descriptive.dispersion</code>
+
+
+<a href="#puremaths.statistics.descriptive.dispersion" class="headerlink" title="Permanent link">&para;</a></h2>
+
+    <div class="doc doc-contents first">
+
+        <p>Measures of spread: sample and population variance (Welford) and EWMA variance.</p>
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="puremaths.statistics.descriptive.dispersion.variance" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">variance</span><span class="p">(</span><span class="n">array_input</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">int_ddof</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span></code>
+
+<a href="#puremaths.statistics.descriptive.dispersion.variance" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Return the variance with Welford's one-pass update, stable under a large offset.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>array_input</code>
+            </td>
+            <td>
+                  <code><span title="numpy.typing.ArrayLike">ArrayLike</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>A one-dimensional sample of finite values.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>int_ddof</code>
+            </td>
+            <td>
+                  <code><span title="int">int</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Delta degrees of freedom: <code>1</code> for the sample variance, <code>0</code> for the population one.</p>
+              </div>
+            </td>
+            <td>
+                  <code>1</code>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="float">float</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p><code>sum((x - mean)**2) / (n - int_ddof)</code>.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="ValueError">ValueError</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If the sample is invalid, <code>int_ddof</code> is negative, or <code>n &lt;= int_ddof</code>.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<details class="note" open>
+  <summary>Notes</summary>
+  <p>The one-pass update is Welford's [1]_.</p>
+</details>
+
+<details class="references" open>
+  <summary>References</summary>
+  <p>.. [1] WELFORD, B. P. Note on a method for calculating corrected sums of
+   squares and products. <em>Technometrics</em>, v. 4, n. 3, p. 419-420, 1962.</p>
+</details>
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>src/puremaths/statistics/descriptive/dispersion.py</code></summary>
+              <div class="language-python highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-40">40</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-41">41</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-42">42</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-43">43</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-44">44</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-45">45</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-46">46</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-47">47</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-48">48</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-49">49</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-50">50</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-51">51</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-52">52</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-53">53</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-54">54</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-55">55</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-56">56</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-57">57</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-58">58</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-59">59</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-60">60</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-61">61</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-62">62</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-63">63</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-64">64</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-65">65</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-66">66</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-67">67</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-68">68</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-69">69</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-70">70</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-71">71</a></span></pre></div></td><td class="code"><div><pre><span></span><code><span id="puremaths.statistics.descriptive.dispersion.variance--source--__span-0-40"><a id="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-40" name="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-40"></a><span class="nd">@type_checker</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.variance--source--__span-0-41"><a id="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-41" name="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-41"></a><span class="k">def</span><span class="w"> </span><span class="nf">variance</span><span class="p">(</span><span class="n">array_input</span><span class="p">:</span> <span class="n">ArrayLike</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">int_ddof</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.variance--source--__span-0-42"><a id="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-42" name="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-42"></a><span class="w">    </span><span class="sd">"""Return the variance with Welford's one-pass update, stable under a large offset.</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.variance--source--__span-0-43"><a id="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-43" name="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-43"></a>
+</span><span id="puremaths.statistics.descriptive.dispersion.variance--source--__span-0-44"><a id="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-44" name="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-44"></a><span class="sd">    Parameters</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.variance--source--__span-0-45"><a id="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-45" name="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-45"></a><span class="sd">    ----------</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.variance--source--__span-0-46"><a id="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-46" name="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-46"></a><span class="sd">    array_input : ArrayLike</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.variance--source--__span-0-47"><a id="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-47" name="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-47"></a><span class="sd">        A one-dimensional sample of finite values.</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.variance--source--__span-0-48"><a id="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-48" name="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-48"></a><span class="sd">    int_ddof : int, optional</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.variance--source--__span-0-49"><a id="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-49" name="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-49"></a><span class="sd">        Delta degrees of freedom: ``1`` for the sample variance, ``0`` for the population one.</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.variance--source--__span-0-50"><a id="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-50" name="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-50"></a>
+</span><span id="puremaths.statistics.descriptive.dispersion.variance--source--__span-0-51"><a id="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-51" name="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-51"></a><span class="sd">    Returns</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.variance--source--__span-0-52"><a id="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-52" name="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-52"></a><span class="sd">    -------</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.variance--source--__span-0-53"><a id="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-53" name="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-53"></a><span class="sd">    float</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.variance--source--__span-0-54"><a id="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-54" name="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-54"></a><span class="sd">        ``sum((x - mean)**2) / (n - int_ddof)``.</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.variance--source--__span-0-55"><a id="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-55" name="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-55"></a>
+</span><span id="puremaths.statistics.descriptive.dispersion.variance--source--__span-0-56"><a id="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-56" name="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-56"></a><span class="sd">    Raises</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.variance--source--__span-0-57"><a id="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-57" name="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-57"></a><span class="sd">    ------</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.variance--source--__span-0-58"><a id="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-58" name="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-58"></a><span class="sd">    ValueError</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.variance--source--__span-0-59"><a id="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-59" name="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-59"></a><span class="sd">        If the sample is invalid, ``int_ddof`` is negative, or ``n &lt;= int_ddof``.</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.variance--source--__span-0-60"><a id="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-60" name="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-60"></a>
+</span><span id="puremaths.statistics.descriptive.dispersion.variance--source--__span-0-61"><a id="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-61" name="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-61"></a><span class="sd">    Notes</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.variance--source--__span-0-62"><a id="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-62" name="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-62"></a><span class="sd">    -----</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.variance--source--__span-0-63"><a id="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-63" name="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-63"></a><span class="sd">    The one-pass update is Welford's [1]_.</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.variance--source--__span-0-64"><a id="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-64" name="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-64"></a>
+</span><span id="puremaths.statistics.descriptive.dispersion.variance--source--__span-0-65"><a id="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-65" name="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-65"></a><span class="sd">    References</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.variance--source--__span-0-66"><a id="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-66" name="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-66"></a><span class="sd">    ----------</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.variance--source--__span-0-67"><a id="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-67" name="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-67"></a><span class="sd">    .. [1] WELFORD, B. P. Note on a method for calculating corrected sums of</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.variance--source--__span-0-68"><a id="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-68" name="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-68"></a><span class="sd">       squares and products. *Technometrics*, v. 4, n. 3, p. 419-420, 1962.</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.variance--source--__span-0-69"><a id="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-69" name="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-69"></a><span class="sd">    """</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.variance--source--__span-0-70"><a id="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-70" name="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-70"></a>    <span class="n">float_scaled</span><span class="p">,</span> <span class="n">int_exponent</span> <span class="o">=</span> <span class="n">_scaled_variance</span><span class="p">(</span><span class="n">array_input</span><span class="p">,</span> <span class="n">int_ddof</span><span class="o">=</span><span class="n">int_ddof</span><span class="p">)</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.variance--source--__span-0-71"><a id="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-71" name="puremaths.statistics.descriptive.dispersion.variance--source--__codelineno-0-71"></a>    <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">ldexp</span><span class="p">(</span><span class="n">float_scaled</span><span class="p">,</span> <span class="mi">2</span> <span class="o">*</span> <span class="n">int_exponent</span><span class="p">))</span>
+</span></code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="puremaths.statistics.descriptive.dispersion.standard_deviation" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">standard_deviation</span><span class="p">(</span><span class="n">array_input</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">int_ddof</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span></code>
+
+<a href="#puremaths.statistics.descriptive.dispersion.standard_deviation" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Return the standard deviation, the square root of :func:<code>variance</code>.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>array_input</code>
+            </td>
+            <td>
+                  <code><span title="numpy.typing.ArrayLike">ArrayLike</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>A one-dimensional sample of finite values.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>int_ddof</code>
+            </td>
+            <td>
+                  <code><span title="int">int</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Delta degrees of freedom: <code>1</code> for the sample, <code>0</code> for the population.</p>
+              </div>
+            </td>
+            <td>
+                  <code>1</code>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="float">float</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p><code>sqrt(variance)</code>.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="ValueError">ValueError</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If the sample is invalid, <code>int_ddof</code> is negative, or <code>n &lt;= int_ddof</code>.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>src/puremaths/statistics/descriptive/dispersion.py</code></summary>
+              <div class="language-python highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-74">74</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-75">75</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-76">76</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-77">77</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-78">78</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-79">79</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-80">80</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-81">81</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-82">82</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-83">83</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-84">84</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-85">85</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-86">86</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-87">87</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-88">88</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-89">89</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-90">90</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-91">91</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-92">92</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-93">93</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-94">94</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-95">95</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-96">96</a></span></pre></div></td><td class="code"><div><pre><span></span><code><span id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__span-0-74"><a id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-74" name="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-74"></a><span class="nd">@type_checker</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__span-0-75"><a id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-75" name="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-75"></a><span class="k">def</span><span class="w"> </span><span class="nf">standard_deviation</span><span class="p">(</span><span class="n">array_input</span><span class="p">:</span> <span class="n">ArrayLike</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">int_ddof</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__span-0-76"><a id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-76" name="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-76"></a><span class="w">    </span><span class="sd">"""Return the standard deviation, the square root of :func:`variance`.</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__span-0-77"><a id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-77" name="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-77"></a>
+</span><span id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__span-0-78"><a id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-78" name="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-78"></a><span class="sd">    Parameters</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__span-0-79"><a id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-79" name="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-79"></a><span class="sd">    ----------</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__span-0-80"><a id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-80" name="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-80"></a><span class="sd">    array_input : ArrayLike</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__span-0-81"><a id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-81" name="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-81"></a><span class="sd">        A one-dimensional sample of finite values.</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__span-0-82"><a id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-82" name="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-82"></a><span class="sd">    int_ddof : int, optional</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__span-0-83"><a id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-83" name="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-83"></a><span class="sd">        Delta degrees of freedom: ``1`` for the sample, ``0`` for the population.</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__span-0-84"><a id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-84" name="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-84"></a>
+</span><span id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__span-0-85"><a id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-85" name="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-85"></a><span class="sd">    Returns</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__span-0-86"><a id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-86" name="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-86"></a><span class="sd">    -------</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__span-0-87"><a id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-87" name="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-87"></a><span class="sd">    float</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__span-0-88"><a id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-88" name="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-88"></a><span class="sd">        ``sqrt(variance)``.</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__span-0-89"><a id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-89" name="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-89"></a>
+</span><span id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__span-0-90"><a id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-90" name="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-90"></a><span class="sd">    Raises</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__span-0-91"><a id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-91" name="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-91"></a><span class="sd">    ------</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__span-0-92"><a id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-92" name="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-92"></a><span class="sd">    ValueError</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__span-0-93"><a id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-93" name="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-93"></a><span class="sd">        If the sample is invalid, ``int_ddof`` is negative, or ``n &lt;= int_ddof``.</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__span-0-94"><a id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-94" name="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-94"></a><span class="sd">    """</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__span-0-95"><a id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-95" name="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-95"></a>    <span class="n">float_scaled</span><span class="p">,</span> <span class="n">int_exponent</span> <span class="o">=</span> <span class="n">_scaled_variance</span><span class="p">(</span><span class="n">array_input</span><span class="p">,</span> <span class="n">int_ddof</span><span class="o">=</span><span class="n">int_ddof</span><span class="p">)</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__span-0-96"><a id="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-96" name="puremaths.statistics.descriptive.dispersion.standard_deviation--source--__codelineno-0-96"></a>    <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">ldexp</span><span class="p">(</span><span class="n">math</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="n">float_scaled</span><span class="p">),</span> <span class="n">int_exponent</span><span class="p">))</span>
+</span></code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="puremaths.statistics.descriptive.dispersion.ewma_variance" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">ewma_variance</span><span class="p">(</span><span class="n">array_returns</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">float_decay</span><span class="o">=</span><span class="mf">0.94</span><span class="p">)</span></code>
+
+<a href="#puremaths.statistics.descriptive.dispersion.ewma_variance" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Return the exponentially weighted variance series (RiskMetrics recursion).</p>
+<p><code>v[0] = r[0]**2</code> and <code>v[t] = decay * v[t-1] + (1 - decay) * r[t]**2</code>; returns are
+taken as zero-mean, as in RiskMetrics.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>array_returns</code>
+            </td>
+            <td>
+                  <code><span title="numpy.typing.ArrayLike">ArrayLike</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>A non-empty one-dimensional series of returns, oldest first.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>float_decay</code>
+            </td>
+            <td>
+                  <code><span title="float">float</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The decay factor in <code>(0, 1)</code>; <code>0.94</code> is the RiskMetrics daily value.</p>
+              </div>
+            </td>
+            <td>
+                  <code>0.94</code>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="numpy.typing.NDArray">NDArray</span>[<span title="numpy.float64">float64</span>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The variance estimate at every time step, same length as the input.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="ValueError">ValueError</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If the series is invalid or <code>float_decay</code> is outside <code>(0, 1)</code>.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<details class="note" open>
+  <summary>Notes</summary>
+  <p>The recursion is the RiskMetrics one [1]_.</p>
+</details>
+
+<details class="references" open>
+  <summary>References</summary>
+  <p>.. [1] J.P. MORGAN; REUTERS. <em>RiskMetrics: technical document</em>. 4th ed.
+   New York: Morgan Guaranty Trust Company, 1996.</p>
+</details>
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>src/puremaths/statistics/descriptive/dispersion.py</code></summary>
+              <div class="language-python highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-106">106</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-107">107</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-108">108</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-109">109</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-110">110</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-111">111</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-112">112</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-113">113</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-114">114</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-115">115</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-116">116</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-117">117</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-118">118</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-119">119</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-120">120</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-121">121</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-122">122</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-123">123</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-124">124</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-125">125</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-126">126</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-127">127</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-128">128</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-129">129</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-130">130</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-131">131</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-132">132</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-133">133</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-134">134</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-135">135</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-136">136</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-137">137</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-138">138</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-139">139</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-140">140</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-141">141</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-142">142</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-143">143</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-144">144</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-145">145</a></span>
+<span class="normal"><a href="#puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-146">146</a></span></pre></div></td><td class="code"><div><pre><span></span><code><span id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__span-0-106"><a id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-106" name="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-106"></a><span class="nd">@type_checker</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__span-0-107"><a id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-107" name="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-107"></a><span class="k">def</span><span class="w"> </span><span class="nf">ewma_variance</span><span class="p">(</span><span class="n">array_returns</span><span class="p">:</span> <span class="n">ArrayLike</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">float_decay</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.94</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">NDArray</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">]:</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__span-0-108"><a id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-108" name="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-108"></a><span class="w">    </span><span class="sd">"""Return the exponentially weighted variance series (RiskMetrics recursion).</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__span-0-109"><a id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-109" name="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-109"></a>
+</span><span id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__span-0-110"><a id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-110" name="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-110"></a><span class="sd">    ``v[0] = r[0]**2`` and ``v[t] = decay * v[t-1] + (1 - decay) * r[t]**2``; returns are</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__span-0-111"><a id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-111" name="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-111"></a><span class="sd">    taken as zero-mean, as in RiskMetrics.</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__span-0-112"><a id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-112" name="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-112"></a>
+</span><span id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__span-0-113"><a id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-113" name="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-113"></a><span class="sd">    Parameters</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__span-0-114"><a id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-114" name="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-114"></a><span class="sd">    ----------</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__span-0-115"><a id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-115" name="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-115"></a><span class="sd">    array_returns : ArrayLike</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__span-0-116"><a id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-116" name="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-116"></a><span class="sd">        A non-empty one-dimensional series of returns, oldest first.</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__span-0-117"><a id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-117" name="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-117"></a><span class="sd">    float_decay : float, optional</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__span-0-118"><a id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-118" name="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-118"></a><span class="sd">        The decay factor in ``(0, 1)``; ``0.94`` is the RiskMetrics daily value.</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__span-0-119"><a id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-119" name="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-119"></a>
+</span><span id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__span-0-120"><a id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-120" name="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-120"></a><span class="sd">    Returns</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__span-0-121"><a id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-121" name="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-121"></a><span class="sd">    -------</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__span-0-122"><a id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-122" name="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-122"></a><span class="sd">    NDArray[np.float64]</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__span-0-123"><a id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-123" name="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-123"></a><span class="sd">        The variance estimate at every time step, same length as the input.</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__span-0-124"><a id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-124" name="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-124"></a>
+</span><span id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__span-0-125"><a id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-125" name="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-125"></a><span class="sd">    Raises</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__span-0-126"><a id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-126" name="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-126"></a><span class="sd">    ------</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__span-0-127"><a id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-127" name="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-127"></a><span class="sd">    ValueError</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__span-0-128"><a id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-128" name="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-128"></a><span class="sd">        If the series is invalid or ``float_decay`` is outside ``(0, 1)``.</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__span-0-129"><a id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-129" name="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-129"></a>
+</span><span id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__span-0-130"><a id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-130" name="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-130"></a><span class="sd">    Notes</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__span-0-131"><a id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-131" name="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-131"></a><span class="sd">    -----</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__span-0-132"><a id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-132" name="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-132"></a><span class="sd">    The recursion is the RiskMetrics one [1]_.</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__span-0-133"><a id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-133" name="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-133"></a>
+</span><span id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__span-0-134"><a id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-134" name="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-134"></a><span class="sd">    References</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__span-0-135"><a id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-135" name="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-135"></a><span class="sd">    ----------</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__span-0-136"><a id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-136" name="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-136"></a><span class="sd">    .. [1] J.P. MORGAN; REUTERS. *RiskMetrics: technical document*. 4th ed.</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__span-0-137"><a id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-137" name="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-137"></a><span class="sd">       New York: Morgan Guaranty Trust Company, 1996.</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__span-0-138"><a id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-138" name="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-138"></a><span class="sd">    """</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__span-0-139"><a id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-139" name="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-139"></a>    <span class="n">array_sample</span> <span class="o">=</span> <span class="n">as_sample</span><span class="p">(</span><span class="n">array_returns</span><span class="p">)</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__span-0-140"><a id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-140" name="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-140"></a>    <span class="n">_check_decay</span><span class="p">(</span><span class="n">float_decay</span><span class="p">)</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__span-0-141"><a id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-141" name="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-141"></a>    <span class="n">array_weighted</span> <span class="o">=</span> <span class="p">(</span><span class="mf">1.0</span> <span class="o">-</span> <span class="n">float_decay</span><span class="p">)</span> <span class="o">*</span> <span class="n">array_sample</span> <span class="o">*</span> <span class="n">array_sample</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__span-0-142"><a id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-142" name="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-142"></a>    <span class="n">array_variance</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">empty_like</span><span class="p">(</span><span class="n">array_sample</span><span class="p">)</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__span-0-143"><a id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-143" name="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-143"></a>    <span class="n">array_variance</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">=</span> <span class="n">array_sample</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">**</span> <span class="mi">2</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__span-0-144"><a id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-144" name="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-144"></a>    <span class="k">for</span> <span class="n">int_t</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="n">array_sample</span><span class="o">.</span><span class="n">size</span><span class="p">):</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__span-0-145"><a id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-145" name="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-145"></a>        <span class="n">array_variance</span><span class="p">[</span><span class="n">int_t</span><span class="p">]</span> <span class="o">=</span> <span class="n">float_decay</span> <span class="o">*</span> <span class="n">array_variance</span><span class="p">[</span><span class="n">int_t</span> <span class="o">-</span> <span class="mi">1</span><span class="p">]</span> <span class="o">+</span> <span class="n">array_weighted</span><span class="p">[</span><span class="n">int_t</span><span class="p">]</span>
+</span><span id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__span-0-146"><a id="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-146" name="puremaths.statistics.descriptive.dispersion.ewma_variance--source--__codelineno-0-146"></a>    <span class="k">return</span> <span class="n">array_variance</span>
+</span></code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      Generated from the lib-minimal template via <a href="https://github.com/guilhermegor/blueprintx">BlueprintX</a>. Logo photo by <a href="https://www.pexels.com/photo/notebook-1314540/">Black ice</a> on Pexels.
+    </div>
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../../..", "features": ["navigation.tabs", "navigation.sections"], "search": "../../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
+    
+    
+      <script src="../../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+        <script src="../../../javascripts/mathjax.js"></script>
+      
+        <script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script>
+      
+    
+  </body>
+</html>
