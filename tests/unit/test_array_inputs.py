@@ -15,7 +15,7 @@ import pytest
 import puremaths
 
 
-SET_MATRIX_PARAMETERS = {"array_data", "arr_matrix", "array_matrix"}
+SET_MATRIX_PARAMETERS = {"array_data", "arr_matrix"}
 DICT_SCALAR_ARGUMENTS = {"float_q": 0.5, "float_scalar": 2.5, "int_exponent": 3}
 LIST_VECTOR = [1, 2, 3, 4, 5]
 LIST_ROWS = [range(1, 4), range(2, 8, 2), range(9, 6, -1), range(1, 10, 4)]
@@ -28,9 +28,9 @@ DICT_SHAPE_OVERRIDES = {
     ("matrix_multiply", "arr_right"): "square",
     ("solve", "arr_coefficients"): "square",
     ("solve", "arr_constants"): "pair",
-    ("cholesky_decomposition", "array_matrix"): "symmetric",
-    ("matrix_square_root", "array_matrix"): "symmetric",
-    ("symmetric_eigendecomposition", "array_matrix"): "symmetric",
+    ("cholesky_decomposition", "arr_matrix"): "symmetric",
+    ("matrix_square_root", "arr_matrix"): "symmetric",
+    ("symmetric_eigendecomposition", "arr_matrix"): "symmetric",
 }
 DICT_VECTORS = {
     "tuple": tuple(LIST_VECTOR),

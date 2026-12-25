@@ -24,8 +24,9 @@ largest to the smallest singular value, $\kappa = \sigma_{max} / \sigma_{min}$.
   sweeps, then `RuntimeError`. Eigenvalues are ascending, and the largest entry of each
   eigenvector is positive. With a repeated eigenvalue any orthonormal basis of its space is
   valid, so compare projections, not vectors.
-- **Square root.** An eigenvalue below $-4n\varepsilon \max|\lambda|$ raises; smaller negatives,
-  on the diagonal too, are rounding of zero.
+- **Square root.** An eigenvalue below $-n(4\varepsilon \max|\lambda| + \max|a_{ij} - a_{ji}|)$
+  raises; smaller negatives, on the diagonal too, are taken as zero. The asymmetry the input
+  arrived with measures its own noise.
 - **Condition number** rotates the columns of $A$ (one-sided Jacobi). Forming $A^T A$ would
   square $\kappa$: measured on 5 x 5 matrices with known singular values, the worst relative
   error was:
@@ -33,7 +34,7 @@ largest to the smallest singular value, $\kappa = \sigma_{max} / \sigma_{min}$.
 | $\kappa$ | one-sided Jacobi | through $A^T A$ |
 |---|---|---|
 | 1e4 | 5e-13 | 5e-9 |
-| 1e8 | 6e-9 | 7e-1 |
+| 1e8 | 6e-9 | 2 |
 | 1e12 | 7e-5 | 1 |
 | 1e14 | 4e-3 | 1 |
 
@@ -45,13 +46,16 @@ largest to the smallest singular value, $\kappa = \sigma_{max} / \sigma_{min}$.
 - **Errors elsewhere.** For $n \le 8$ the tests hold $LL^T$ to $10^{-14}\max|A|$, and
   $V\Lambda V^T$ and $S^2$ to $10^{-13}\max|A|$. Jacobi's eigenvalues are accurate to about
   $\varepsilon \max|A|$; a much smaller one may have few correct digits.
-- **Range.** Entries near 1e300 or 1e-300 work. Mixed magnitudes that cannot be scaled without
-  losing an entry raise `ArithmeticError` (Cholesky has no such limit), and an overflowing
-  result raises `OverflowError`. The condition number also raises `ArithmeticError` for a column
-  below about $2 \times 10^{-308}$ of the largest, which `float64` holds with too few digits.
-- **Cost.** Cholesky $O(n^3)$, $O(n^2)$ memory. Jacobi $O(n^3)$ per sweep, under ten sweeps in
-  practice. The condition number $O(m n^2)$ per sweep, run twice. The loops are in Python:
-  these are meant for matrices of tens or a few hundred rows.
+- **Range.** The data is scaled by its own largest entry, so the same matrix at another scale
+  gets the same answer. Entries near 1e300 or 1e-300 work. An entry more than about
+  $10^{385}$ times smaller than the largest cannot be kept beside it and raises
+  `ArithmeticError` (Cholesky has no such limit); an overflowing result raises `OverflowError`.
+- **Cost.** Cholesky $O(n^3)$, $O(n^2)$ memory. Jacobi $O(n^3)$ per sweep, about ten sweeps.
+  The condition number is $O(m n^2)$ per sweep and decomposes twice, three times for a square
+  matrix judged by its rows. Each sweep is applied in rounds of disjoint pairs, with array
+  operations. On random matrices on a desktop CPU the eigendecomposition took 0.4 s at
+  $n = 100$ and 5 s at $n = 200$, and the condition number 1 s and 6 s: meant for orders up to
+  a few hundred.
 
 ## Usage
 

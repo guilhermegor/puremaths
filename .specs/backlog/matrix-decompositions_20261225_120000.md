@@ -8,7 +8,8 @@ Branch `feat/27-matrix-decompositions`.
 
 ## Open
 
-- [ ] Open the PR.
+- [x] Open the PR (#108).
+- [x] Answer reviews 6506506138 and 6507031572.
 
 ## Decisions
 

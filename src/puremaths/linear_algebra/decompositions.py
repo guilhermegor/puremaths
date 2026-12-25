@@ -1,12 +1,15 @@
 r"""Matrix decompositions written by hand: Cholesky, Jacobi eigendecomposition and relatives.
 
 Symmetric inputs are never symmetrised in silence: an asymmetry beyond ``FLOAT_SYMMETRY``
+(and, for the eigendecomposition and the square root, beyond rounding of the largest entry)
 raises, and below it only the lower triangle is read.
+
+The Jacobi sweeps visit the pairs in rounds of disjoint pairs, whose rotations commute, so a
+round is applied with array operations.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-import itertools
 import math
 
 import numpy as np
@@ -18,10 +21,10 @@ from puremaths.linear_algebra.core import _matrix, _square, matrix_multiply
 
 FLOAT_SYMMETRY = 1e-10
 INT_MAX_SWEEPS = 30
-_SAFE_EXPONENT = 256
+_LARGEST_EXPONENT = 256
 _EPS = float(np.finfo(np.float64).eps)
-_TINY = float(np.finfo(np.float64).tiny)
 _PROJECT_ABOVE = 1e150
+_Pair = tuple[NDArray[np.intp], NDArray[np.intp]]
 
 
 @dataclass(frozen=True, eq=False)
@@ -49,14 +52,14 @@ def _require(bool_ok: bool, *, str_message: str) -> None:
 
 
 @type_checker
-def _symmetric(array_matrix: ArrayLike, *, bool_floor: bool) -> NDArray[np.float64]:
+def _symmetric(arr_matrix: ArrayLike, *, bool_floor: bool) -> NDArray[np.float64]:
     """Return the lower triangle mirrored, refusing a matrix that is not symmetric.
 
     The allowed difference is relative to the two entries and to the geometric mean of their
     diagonal entries, so rescaling rows and columns together does not change the verdict.
     With ``bool_floor`` a difference of rounding size beside the largest entry also passes.
     """
-    arr_a = _square(array_matrix)
+    arr_a = _square(arr_matrix)
     float_floor = bool_floor * 4 * arr_a.shape[0] * _EPS * float(np.max(np.abs(arr_a)))
     arr_root = np.sqrt(np.abs(np.diag(arr_a)))
     arr_scale = np.maximum(np.abs(arr_a), np.abs(arr_a.T))
@@ -64,15 +67,17 @@ def _symmetric(array_matrix: ArrayLike, *, bool_floor: bool) -> NDArray[np.float
         arr_scale = np.maximum(arr_scale, np.outer(arr_root, arr_root))
         arr_allowed = np.maximum(FLOAT_SYMMETRY * arr_scale, float_floor)
         bool_symmetric = bool(np.all(np.abs(arr_a - arr_a.T) <= arr_allowed))
-    _require(bool_symmetric, str_message="array_matrix is not symmetric")
+    _require(bool_symmetric, str_message="arr_matrix is not symmetric")
     return np.asarray(np.tril(arr_a) + np.tril(arr_a, -1).T)
 
 
 @type_checker
 def _rescale(arr_a: NDArray[np.float64]) -> tuple[NDArray[np.float64], int]:
-    """Return ``arr_a * 2**-e`` and ``e``, with ``e = 0`` unless the magnitudes are extreme."""
-    int_exponent = int(np.frexp(np.max(np.abs(arr_a), initial=0.0))[1])
-    int_exponent *= int(abs(int_exponent) > _SAFE_EXPONENT)
+    """Return ``arr_a * 2**-e`` and ``e``, putting the largest entry just below ``2**256``.
+
+    The scale follows the data, so the same matrix times a power of two is treated alike.
+    """
+    int_exponent = int(np.frexp(np.max(np.abs(arr_a), initial=0.0))[1]) - _LARGEST_EXPONENT
     with np.errstate(under="ignore"):
         arr_scaled = np.ldexp(arr_a, -int_exponent)
         bool_exact = np.array_equal(np.ldexp(arr_scaled, int_exponent), arr_a)
@@ -82,73 +87,100 @@ def _rescale(arr_a: NDArray[np.float64]) -> tuple[NDArray[np.float64], int]:
 
 
 @type_checker
-def _sweep_until_still(fn_rotate: Callable[[int, int], bool], *, int_size: int) -> None:
-    """Sweep every pair of indices until a whole sweep rotates nothing."""
-    list_pairs = list(itertools.combinations(range(int_size), 2))
-    bool_still = any(
-        not sum([fn_rotate(int_p, int_q) for int_p, int_q in list_pairs])
-        for _ in range(INT_MAX_SWEEPS)
-    )
-    if not bool_still:
+def _make_rounds(int_size: int) -> list[_Pair]:
+    """Return every pair of indices once, grouped in rounds of disjoint pairs (round robin)."""
+    int_seats = int_size + int_size % 2
+    list_rounds = []
+    for int_turn in range(int_seats - 1):
+        arr_others = np.roll(np.arange(1, int_seats), int_turn)
+        arr_order = np.concatenate([np.zeros(1, dtype=np.intp), arr_others])
+        arr_first = arr_order[: int_seats // 2]
+        arr_second = arr_order[int_seats // 2 :][::-1]
+        arr_low = np.minimum(arr_first, arr_second)
+        arr_high = np.maximum(arr_first, arr_second)
+        list_rounds.append((arr_low[arr_high < int_size], arr_high[arr_high < int_size]))
+    return list_rounds
+
+
+@type_checker
+def _sweep_outcomes(
+    arr_work: NDArray[np.float64],
+    *,
+    fn_round: Callable[[_Pair], None],
+    list_rounds: list[_Pair],
+) -> Iterator[bool]:
+    """Sweep again and again, telling after each sweep whether it left the matrix as it was."""
+    for _ in range(INT_MAX_SWEEPS):
+        arr_before = arr_work.copy()
+        list(map(fn_round, list_rounds))
+        yield np.array_equal(arr_work, arr_before)
+
+
+@type_checker
+def _sweep_until_still(
+    arr_work: NDArray[np.float64], *, fn_round: Callable[[_Pair], None]
+) -> None:
+    """Sweep until a whole sweep rotates nothing."""
+    list_rounds = _make_rounds(arr_work.shape[1])
+    if not any(_sweep_outcomes(arr_work, fn_round=fn_round, list_rounds=list_rounds)):
         raise RuntimeError(f"Jacobi did not converge in {INT_MAX_SWEEPS} sweeps")
 
 
 @type_checker
-def _rotate_pair(
-    arr_columns: NDArray[np.float64], *, int_p: int, int_q: int, float_tangent: float
+def _rotate_columns(
+    arr_columns: NDArray[np.float64], *, tuple_pair: _Pair, arr_tangent: NDArray[np.float64]
 ) -> None:
-    """Apply the plane rotation with tangent ``float_tangent`` to two columns, in place."""
-    float_cos = 1.0 / math.hypot(1.0, float_tangent)
-    float_sin = float_cos * float_tangent
-    arr_p, arr_q = arr_columns[:, int_p].copy(), arr_columns[:, int_q].copy()
-    arr_columns[:, int_p] = float_cos * arr_p - float_sin * arr_q
-    arr_columns[:, int_q] = float_sin * arr_p + float_cos * arr_q
+    """Rotate each pair of columns by its tangent, in place; a zero tangent changes nothing."""
+    arr_p, arr_q = tuple_pair
+    arr_cos = 1.0 / np.hypot(1.0, arr_tangent)
+    arr_sin = arr_cos * arr_tangent
+    arr_first, arr_second = arr_columns[:, arr_p], arr_columns[:, arr_q]
+    arr_columns[:, arr_p] = arr_cos * arr_first - arr_sin * arr_second
+    arr_columns[:, arr_q] = arr_sin * arr_first + arr_cos * arr_second
 
 
 @type_checker
-def _small_tangent(float_zeta: float) -> float:
-    """Return the smaller root of ``t**2 + 2 zeta t - 1 = 0``."""
-    return math.copysign(1.0, float_zeta) / (abs(float_zeta) + math.hypot(1.0, float_zeta))
+def _small_tangents(arr_zeta: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Return the smaller root of ``t**2 + 2 zeta t - 1 = 0`` for each ``zeta``."""
+    return np.asarray(np.copysign(1.0, arr_zeta) / (np.abs(arr_zeta) + np.hypot(1.0, arr_zeta)))
 
 
 @type_checker
-def _annihilate(
+def _annihilate_round(
     arr_a: NDArray[np.float64],
     *,
     arr_v: NDArray[np.float64],
-    int_p: int,
-    int_q: int,
+    tuple_pair: _Pair,
     float_floor: float,
-) -> bool:
-    """Zero ``a[p, q]`` by a two-sided rotation, unless it is already negligible."""
-    float_pq = float(arr_a[int_p, int_q])
-    float_pp, float_qq = float(arr_a[int_p, int_p]), float(arr_a[int_q, int_q])
-    float_local = math.sqrt(abs(float_pp)) * math.sqrt(abs(float_qq))
-    if abs(float_pq) <= _EPS * max(float_local, float_floor):
-        return False
-    float_tangent = _small_tangent((float_qq - float_pp) / (2.0 * float_pq))
-    _rotate_pair(arr_a, int_p=int_p, int_q=int_q, float_tangent=float_tangent)
-    _rotate_pair(arr_a.T, int_p=int_p, int_q=int_q, float_tangent=float_tangent)
-    _rotate_pair(arr_v, int_p=int_p, int_q=int_q, float_tangent=float_tangent)
-    arr_a[int_p, int_q] = arr_a[int_q, int_p] = 0.0
-    arr_a[int_p, int_p] = float_pp - float_tangent * float_pq
-    arr_a[int_q, int_q] = float_qq + float_tangent * float_pq
-    return True
+) -> None:
+    """Zero every non-negligible ``a[p, q]`` of a round by two-sided rotations."""
+    arr_p, arr_q = tuple_pair
+    arr_pq = arr_a[arr_p, arr_q]
+    arr_pp, arr_qq = arr_a[arr_p, arr_p], arr_a[arr_q, arr_q]
+    arr_local = np.sqrt(np.abs(arr_pp)) * np.sqrt(np.abs(arr_qq))
+    arr_active = np.abs(arr_pq) > _EPS * np.maximum(arr_local, float_floor)
+    arr_zeta = (arr_qq - arr_pp) / (2.0 * np.where(arr_active, arr_pq, 1.0))
+    arr_tangent = np.where(arr_active, _small_tangents(arr_zeta), 0.0)
+    _rotate_columns(arr_a, tuple_pair=tuple_pair, arr_tangent=arr_tangent)
+    _rotate_columns(arr_a.T, tuple_pair=tuple_pair, arr_tangent=arr_tangent)
+    _rotate_columns(arr_v, tuple_pair=tuple_pair, arr_tangent=arr_tangent)
+    arr_a[arr_p, arr_q] = arr_a[arr_q, arr_p] = np.where(arr_active, 0.0, arr_pq)
+    arr_a[arr_p, arr_p] = arr_pp - arr_tangent * arr_pq
+    arr_a[arr_q, arr_q] = arr_qq + arr_tangent * arr_pq
 
 
 @type_checker
 def _jacobi(arr_a: NDArray[np.float64]) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
     """Return the eigenvalues and eigenvectors of a symmetric matrix, unordered."""
     arr_work, int_exponent = _rescale(arr_a)
-    arr_work = arr_work.copy()
     arr_v = np.eye(arr_a.shape[0])
     float_floor = _EPS * float(np.max(np.abs(arr_work)))
     with np.errstate(under="ignore"):
         _sweep_until_still(
-            lambda int_p, int_q: _annihilate(
-                arr_work, arr_v=arr_v, int_p=int_p, int_q=int_q, float_floor=float_floor
+            arr_work,
+            fn_round=lambda pair: _annihilate_round(
+                arr_work, arr_v=arr_v, tuple_pair=pair, float_floor=float_floor
             ),
-            int_size=arr_a.shape[0],
         )
     with np.errstate(over="ignore", under="ignore"):
         arr_values = np.ldexp(np.diag(arr_work), int_exponent)
@@ -158,12 +190,12 @@ def _jacobi(arr_a: NDArray[np.float64]) -> tuple[NDArray[np.float64], NDArray[np
 
 
 @type_checker
-def symmetric_eigendecomposition(array_matrix: ArrayLike) -> EigenDecomposition:
+def symmetric_eigendecomposition(arr_matrix: ArrayLike) -> EigenDecomposition:
     r"""Return :math:`A = V \Lambda V^T` of a symmetric matrix by cyclic Jacobi rotations [1]_.
 
     Parameters
     ----------
-    array_matrix : ArrayLike
+    arr_matrix : ArrayLike
         Symmetric ``n x n`` matrix.
 
     Returns
@@ -192,7 +224,7 @@ def symmetric_eigendecomposition(array_matrix: ArrayLike) -> EigenDecomposition:
     .. [1] JACOBI eigenvalue algorithm. In: *Wikipedia*. Available at:
        https://en.wikipedia.org/wiki/Jacobi_eigenvalue_algorithm. Accessed: 25 Dec. 2026.
     """
-    arr_values, arr_vectors = _jacobi(_symmetric(array_matrix, bool_floor=True))
+    arr_values, arr_vectors = _jacobi(_symmetric(arr_matrix, bool_floor=True))
     arr_order = np.argsort(arr_values, kind="stable")
     arr_vectors = arr_vectors[:, arr_order]
     arr_largest = arr_vectors[
@@ -210,7 +242,7 @@ def _cholesky_column(
     float_pivot = float(arr_b[int_j, int_j] - np.sum(arr_row * arr_row))
     _require(
         float_pivot > arr_b.shape[0] * _EPS * float(arr_b[int_j, int_j]),
-        str_message="array_matrix is not positive definite to working precision",
+        str_message="arr_matrix is not positive definite to working precision",
     )
     arr_lower[int_j, int_j] = math.sqrt(float_pivot)
     arr_lower[int_j + 1 :, int_j] = (
@@ -219,12 +251,12 @@ def _cholesky_column(
 
 
 @type_checker
-def cholesky_decomposition(array_matrix: ArrayLike) -> NDArray[np.float64]:
+def cholesky_decomposition(arr_matrix: ArrayLike) -> NDArray[np.float64]:
     r"""Return the lower triangular :math:`L` with :math:`A = L L^T` [1]_.
 
     Parameters
     ----------
-    array_matrix : ArrayLike
+    arr_matrix : ArrayLike
         Symmetric positive definite ``n x n`` matrix.
 
     Returns
@@ -249,10 +281,10 @@ def cholesky_decomposition(array_matrix: ArrayLike) -> NDArray[np.float64]:
     .. [1] CHOLESKY decomposition. In: *Wikipedia*. Available at:
        https://en.wikipedia.org/wiki/Cholesky_decomposition. Accessed: 25 Dec. 2026.
     """
-    arr_a = _symmetric(array_matrix, bool_floor=False)
+    arr_a = _symmetric(arr_matrix, bool_floor=False)
     _require(
         bool(np.all(np.diag(arr_a) > 0)),
-        str_message="array_matrix is not positive definite: a diagonal entry is not positive",
+        str_message="arr_matrix is not positive definite: a diagonal entry is not positive",
     )
     arr_half = np.frexp(np.diag(arr_a))[1] // 2
     arr_lower = np.zeros_like(arr_a)
@@ -264,12 +296,12 @@ def cholesky_decomposition(array_matrix: ArrayLike) -> NDArray[np.float64]:
 
 
 @type_checker
-def matrix_square_root(array_matrix: ArrayLike) -> NDArray[np.float64]:
+def matrix_square_root(arr_matrix: ArrayLike) -> NDArray[np.float64]:
     r"""Return the symmetric positive semi-definite :math:`S` with :math:`S^2 = A` [1]_.
 
     Parameters
     ----------
-    array_matrix : ArrayLike
+    arr_matrix : ArrayLike
         Symmetric positive semi-definite ``n x n`` matrix.
 
     Returns
@@ -281,7 +313,8 @@ def matrix_square_root(array_matrix: ArrayLike) -> NDArray[np.float64]:
     ------
     ValueError
         If the matrix is not square, finite and symmetric, or has an eigenvalue below
-        ``-4 n eps max|eigenvalue|``. A negative diagonal entry inside that bound is accepted.
+        ``-n (4 eps max|eigenvalue| + max|a_ij - a_ji|)``. A negative diagonal entry inside
+        that bound is accepted.
     ArithmeticError
         If the entries span more than float64 can scale, or an eigenvalue overflows.
     RuntimeError
@@ -289,8 +322,9 @@ def matrix_square_root(array_matrix: ArrayLike) -> NDArray[np.float64]:
 
     Notes
     -----
-    Negative eigenvalues within that bound are rounding of zero and are taken as zero. The
-    error of :math:`S^2` is of order ``eps max|A|``; for a singular matrix the entries of
+    Negative eigenvalues within that bound are rounding of zero and are taken as zero; the
+    asymmetry the input arrived with measures its own noise. The error of :math:`S^2` is of
+    order ``eps max|A|`` plus that noise; for a singular matrix the entries of
     :math:`S` are only good to about ``sqrt(eps max|A|)``. O(n^3) time, O(n^2) memory.
 
     References
@@ -298,10 +332,13 @@ def matrix_square_root(array_matrix: ArrayLike) -> NDArray[np.float64]:
     .. [1] SQUARE root of a matrix. In: *Wikipedia*. Available at:
        https://en.wikipedia.org/wiki/Square_root_of_a_matrix. Accessed: 25 Dec. 2026.
     """
-    arr_a = _symmetric(array_matrix, bool_floor=True)
-    str_message = "array_matrix is not positive semi-definite"
+    arr_a = _symmetric(arr_matrix, bool_floor=True)
+    arr_input = _square(arr_matrix)
+    float_asymmetry = float(np.max(np.abs(arr_input - arr_input.T)))
+    str_message = "arr_matrix is not positive semi-definite"
     arr_values, arr_vectors = _jacobi(arr_a)
-    float_bound = 4 * arr_a.shape[0] * _EPS * float(np.max(np.abs(arr_values)))
+    float_rounding = 4 * _EPS * float(np.max(np.abs(arr_values)))
+    float_bound = arr_a.shape[0] * (float_rounding + float_asymmetry)
     _require(bool(np.min(arr_values) >= -float_bound), str_message=str_message)
     arr_scaled = arr_vectors * np.sqrt(np.clip(arr_values, 0.0, None))
     arr_root = matrix_multiply(arr_scaled, arr_right=arr_vectors.T)
@@ -317,56 +354,47 @@ def _column_norms(arr_a: NDArray[np.float64]) -> NDArray[np.float64]:
 
 
 @type_checker
-def _cosine(arr_a: NDArray[np.float64], *, int_p: int, int_q: int) -> tuple[float, float, float]:
-    """Return the cosine between two columns (0 if one is zero) and their norms."""
-    float_p, float_q = (float(x) for x in _column_norms(arr_a[:, [int_p, int_q]]))
-    if float_p == 0.0 or float_q == 0.0:
-        return 0.0, float_p, float_q
-    float_cos = float(np.sum((arr_a[:, int_p] / float_p) * (arr_a[:, int_q] / float_q)))
-    return float_cos, float_p, float_q
-
-
-@type_checker
 def _project_out(
-    arr_a: NDArray[np.float64], *, tuple_columns: tuple[int, int], float_cos: float
+    arr_a: NDArray[np.float64],
+    *,
+    tuple_pair: _Pair,
+    arr_cos: NDArray[np.float64],
+    arr_norms: NDArray[np.float64],
 ) -> None:
-    """Remove from the much smaller column its part along the larger one.
+    """Remove from the much smaller column of each pair its part along the larger one.
 
     This is the limit of the rotation when its tangent is too small for float64.
     """
-    arr_norms = _column_norms(arr_a[:, list(tuple_columns)])
-    int_small = tuple_columns[int(np.argmin(arr_norms))]
-    int_big = tuple_columns[int(np.argmax(arr_norms))]
-    arr_a[:, int_small] -= (
-        float_cos * float(np.min(arr_norms)) * (arr_a[:, int_big] / float(np.max(arr_norms)))
+    arr_p, arr_q = tuple_pair
+    arr_first_is_small = arr_norms[0] <= arr_norms[1]
+    arr_small = np.where(arr_first_is_small, arr_p, arr_q)
+    arr_big = np.where(arr_first_is_small, arr_q, arr_p)
+    arr_a[:, arr_small] -= (arr_cos * np.min(arr_norms, axis=0)) * (
+        arr_a[:, arr_big] / np.max(arr_norms, axis=0)
     )
 
 
 @type_checker
-def _rotate_or_project(
-    arr_a: NDArray[np.float64],
-    *,
-    tuple_columns: tuple[int, int],
-    tuple_angle: tuple[float, float],
-) -> None:
-    """Rotate the two columns, or project when the rotation's tangent would be lost."""
-    float_cos, float_zeta = tuple_angle
-    if abs(float_zeta) > _PROJECT_ABOVE:
-        _project_out(arr_a, tuple_columns=tuple_columns, float_cos=float_cos)
-        return
-    int_p, int_q = tuple_columns
-    _rotate_pair(arr_a, int_p=int_p, int_q=int_q, float_tangent=_small_tangent(float_zeta))
-
-
-@type_checker
-def _orthogonalise(arr_a: NDArray[np.float64], *, int_p: int, int_q: int) -> bool:
-    """Rotate two columns until orthogonal, unless they already are."""
-    float_cos, float_p, float_q = _cosine(arr_a, int_p=int_p, int_q=int_q)
-    if abs(float_cos) <= arr_a.shape[0] * _EPS:
-        return False
-    float_zeta = (float_q / float_p - float_p / float_q) / (2.0 * float_cos)
-    _rotate_or_project(arr_a, tuple_columns=(int_p, int_q), tuple_angle=(float_cos, float_zeta))
-    return True
+def _orthogonalise_round(arr_a: NDArray[np.float64], *, tuple_pair: _Pair) -> None:
+    """Make every pair of columns of a round orthogonal, unless it already is."""
+    arr_p, arr_q = tuple_pair
+    arr_norms = np.stack([_column_norms(arr_a[:, arr_p]), _column_norms(arr_a[:, arr_q])])
+    arr_safe = np.where(arr_norms > 0, arr_norms, 1.0)
+    arr_cos = np.sum((arr_a[:, arr_p] / arr_safe[0]) * (arr_a[:, arr_q] / arr_safe[1]), axis=0)
+    arr_active = np.abs(arr_cos) > arr_a.shape[0] * _EPS
+    with np.errstate(over="ignore"):
+        arr_zeta = (arr_safe[1] / arr_safe[0] - arr_safe[0] / arr_safe[1]) / (
+            2.0 * np.where(arr_active, arr_cos, 1.0)
+        )
+        arr_far = arr_active & (np.abs(arr_zeta) > _PROJECT_ABOVE)
+        arr_tangent = np.where(arr_active & ~arr_far, _small_tangents(arr_zeta), 0.0)
+    _rotate_columns(arr_a, tuple_pair=tuple_pair, arr_tangent=arr_tangent)
+    _project_out(
+        arr_a,
+        tuple_pair=(arr_p[arr_far], arr_q[arr_far]),
+        arr_cos=arr_cos[arr_far],
+        arr_norms=arr_safe[:, arr_far],
+    )
 
 
 @type_checker
@@ -375,8 +403,7 @@ def _singular_values(arr_a: NDArray[np.float64]) -> NDArray[np.float64]:
     arr_work = arr_a.copy()
     with np.errstate(under="ignore"):
         _sweep_until_still(
-            lambda int_p, int_q: _orthogonalise(arr_work, int_p=int_p, int_q=int_q),
-            int_size=arr_work.shape[1],
+            arr_work, fn_round=lambda pair: _orthogonalise_round(arr_work, tuple_pair=pair)
         )
         return _column_norms(arr_work)
 
@@ -400,13 +427,6 @@ def _decidable_side(arr_tall: NDArray[np.float64]) -> NDArray[np.float64] | None
 
 
 @type_checker
-def _require_normal_columns(arr_a: NDArray[np.float64]) -> None:
-    """Refuse a column so small beside the rest that float64 holds only some of its digits."""
-    if np.any(_column_norms(arr_a) < _TINY):
-        raise ArithmeticError("a column is below the normal float64 range beside the others")
-
-
-@type_checker
 def _ratio_of_extremes(arr_values: NDArray[np.float64]) -> float:
     """Return the largest singular value over the smallest, refusing an overflow."""
     with np.errstate(over="ignore", divide="ignore"):
@@ -417,12 +437,12 @@ def _ratio_of_extremes(arr_values: NDArray[np.float64]) -> float:
 
 
 @type_checker
-def condition_number(array_matrix: ArrayLike) -> float:
+def condition_number(arr_matrix: ArrayLike) -> float:
     r"""Return the 2-norm condition number :math:`\sigma_{max} / \sigma_{min}`.
 
     Parameters
     ----------
-    array_matrix : ArrayLike
+    arr_matrix : ArrayLike
         Matrix of any shape ``m x n``.
 
     Returns
@@ -437,8 +457,7 @@ def condition_number(array_matrix: ArrayLike) -> float:
     ValueError
         If the input is not a non-empty finite matrix.
     ArithmeticError
-        If the entries span more than float64 can scale, a column is below the normal range
-        beside the others, or the ratio overflows.
+        If the entries span more than float64 can scale, or the ratio overflows.
     RuntimeError
         If Jacobi does not converge.
 
@@ -454,13 +473,12 @@ def condition_number(array_matrix: ArrayLike) -> float:
        Available at:
        https://en.wikipedia.org/wiki/Jacobi_eigenvalue_algorithm. Accessed: 25 Dec. 2026.
     """
-    arr_a = _matrix(array_matrix)
-    _require(arr_a.size > 0, str_message="array_matrix must not be empty")
+    arr_a = _matrix(arr_matrix)
+    _require(arr_a.size > 0, str_message="arr_matrix must not be empty")
     arr_tall = arr_a if arr_a.shape[0] >= arr_a.shape[1] else arr_a.T
     arr_scaled, _ = _rescale(np.asarray(arr_tall))
     arr_side = _decidable_side(arr_scaled)
     if arr_side is None:
         return math.inf
-    _require_normal_columns(arr_side)
     with np.errstate(under="ignore"):
         return _ratio_of_extremes(_singular_values(arr_side))

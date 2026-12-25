@@ -504,3 +504,101 @@ def test_eigendecomposition_results_compare_by_identity() -> None:
     cls_result = symmetric_eigendecomposition(ARRAY_SPD)
 
     assert cls_result != symmetric_eigendecomposition(ARRAY_SPD)
+
+
+@pytest.mark.parametrize("float_top", [1e80, 1e77, 1.0, 1e-70, 1e-80])
+@pytest.mark.parametrize(
+    "fn_compute",
+    [condition_number, lambda a: symmetric_eigendecomposition(a).array_eigenvalues],
+)
+def test_decompositions_wide_ratio_is_accepted_at_every_scale(
+    *, float_top: float, fn_compute: Callable[[np.ndarray], object]
+) -> None:
+    """A ratio of 1e-230 between entries works whatever the largest one is.
+
+    Parameters
+    ----------
+    float_top : float
+        Largest entry.
+    fn_compute : Callable[[np.ndarray], object]
+        Decomposition.
+    """
+    np.testing.assert_allclose(
+        fn_compute(np.diag([float_top, float_top * 1e-230])) / fn_compute(np.diag([1.0, 1e-230])),
+        fn_compute(np.diag([float_top, float_top])) / fn_compute(np.eye(2)),
+        rtol=1e-12,
+    )
+
+
+@pytest.mark.parametrize("float_top", [1e250, 1e100, 1.0])
+@pytest.mark.parametrize("fn_compute", [symmetric_eigendecomposition, condition_number])
+def test_decompositions_ratio_beyond_the_range_raises_at_every_scale(
+    *, float_top: float, fn_compute: Callable[[np.ndarray], object]
+) -> None:
+    """An entry 2**-1400 of the largest one cannot be kept beside it, at any scale.
+
+    Parameters
+    ----------
+    float_top : float
+        Largest entry, times 2**400.
+    fn_compute : Callable[[np.ndarray], object]
+        Decomposition.
+    """
+    float_large = float(np.ldexp(float_top, 400 if float_top <= 1.0 else 0))
+    arr_a = np.diag([float_large, float(np.ldexp(float_large, -1400)) * (1 + 2.0**-40)])
+
+    with pytest.raises(ArithmeticError):
+        fn_compute(arr_a)
+
+
+@pytest.mark.parametrize("int_seed", range(200))
+def test_matrix_square_root_semi_definite_with_accepted_asymmetry_returns(
+    *, int_seed: int
+) -> None:
+    """Noise of 1e-12 on a singular matrix is not indefiniteness.
+
+    Parameters
+    ----------
+    int_seed : int
+        Seed.
+    """
+    cls_rng = np.random.default_rng(int_seed)
+    arr_b = cls_rng.standard_normal((4, 2))
+    arr_a = arr_b @ arr_b.T * (1 + 1e-12 * cls_rng.standard_normal((4, 4)))
+    arr_root = matrix_square_root(arr_a)
+
+    np.testing.assert_allclose(
+        arr_root @ arr_root, arr_a, rtol=0, atol=1e-10 * np.abs(arr_a).max()
+    )
+
+
+@pytest.mark.parametrize("float_negative", [-1e-6, -1.0])
+def test_matrix_square_root_indefinite_with_asymmetry_raises(*, float_negative: float) -> None:
+    """Accepted asymmetry does not hide a truly negative eigenvalue.
+
+    Parameters
+    ----------
+    float_negative : float
+        Eigenvalue.
+    """
+    with pytest.raises(ValueError, match="semi-definite"):
+        matrix_square_root([[1.0, 1e-12, 0.0], [2e-12, 1.0, 0.0], [0.0, 0.0, float_negative]])
+
+
+@pytest.mark.parametrize("int_size", [33, 64])
+def test_eigendecomposition_larger_matrix_reconstructs(*, int_size: int) -> None:
+    """Odd and even sizes visit every pair.
+
+    Parameters
+    ----------
+    int_size : int
+        Order.
+    """
+    arr_a = np.random.default_rng(int_size).standard_normal((int_size, int_size))
+    arr_a += arr_a.T.copy()
+    cls_result = symmetric_eigendecomposition(arr_a)
+    arr_v = cls_result.array_eigenvectors
+
+    np.testing.assert_allclose(
+        (arr_v * cls_result.array_eigenvalues) @ arr_v.T, arr_a, rtol=0, atol=1e-12
+    )
