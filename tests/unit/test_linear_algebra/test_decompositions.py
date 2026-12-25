@@ -1,6 +1,7 @@
 """Decompositions against NumPy and SciPy, and their reconstruction properties."""
 
 from collections.abc import Callable
+from decimal import Decimal, localcontext
 import math
 
 import numpy as np
@@ -33,6 +34,36 @@ def _random_matrix(int_seed: int) -> np.ndarray:
 def _random_spd(int_seed: int) -> np.ndarray:
     arr_m = _random_matrix(int_seed)
     return arr_m @ arr_m.T + 1e-3 * np.eye(arr_m.shape[0])
+
+
+def _block_values(arr_block: np.ndarray) -> list[Decimal]:
+    a, b, c, d = (Decimal(float(v)) for v in arr_block.ravel())
+    cls_total, cls_det = a * a + b * b + c * c + d * d, abs(a * d - b * c)
+    cls_root = max(cls_total * cls_total - 4 * cls_det * cls_det, Decimal(0)).sqrt()
+    cls_top = ((cls_total + cls_root) / 2).sqrt()
+    return [cls_top, cls_det / cls_top]
+
+
+def _scaled_blocks(int_seed: int) -> tuple[np.ndarray, float]:
+    cls_rng = np.random.default_rng(int_seed)
+    list_blocks = [
+        np.array([[1.0, cls_rng.integers(0, 4)], [1.0, 5.0]])
+        * 10.0 ** -float(cls_rng.choice([0, 20, 150, 170, 200, 300]))
+        for _ in range(int(cls_rng.integers(2, 4)))
+    ]
+    int_size = 2 * len(list_blocks)
+    arr_matrix = _place_blocks(list_blocks)
+    with localcontext(prec=60):
+        list_values = [v for arr_block in list_blocks for v in _block_values(arr_block)]
+        float_true = float(max(list_values) / min(list_values))
+    return arr_matrix[cls_rng.permutation(int_size)][:, cls_rng.permutation(int_size)], float_true
+
+
+def _place_blocks(list_blocks: list) -> np.ndarray:
+    return sum(
+        np.kron(np.diag(np.eye(len(list_blocks))[i]), arr_block)
+        for i, arr_block in enumerate(list_blocks)
+    )
 
 
 def _known_condition(int_seed: int, *, float_condition: float) -> np.ndarray:
@@ -313,7 +344,7 @@ def test_cholesky_not_positive_definite_raises(*, list_matrix: list) -> None:
         cholesky_decomposition(list_matrix)
 
 
-@pytest.mark.parametrize("list_matrix", [[[1, 2], [2, 1]], [[1e20, 0], [0, -1]]])
+@pytest.mark.parametrize("list_matrix", [[[1, 2], [2, 1]], [[1e20, 0], [0, -1e6]]])
 def test_matrix_square_root_indefinite_matrix_raises(*, list_matrix: list) -> None:
     """A negative eigenvalue or diagonal entry is refused.
 
@@ -403,3 +434,73 @@ def test_eigendecomposition_without_convergence_raises(monkeypatch: pytest.Monke
 
     with pytest.raises(RuntimeError, match="did not converge"):
         symmetric_eigendecomposition(ARRAY_SPD)
+
+
+@pytest.mark.parametrize("int_seed", range(200))
+def test_condition_number_blocks_of_very_different_scale_is_exact(*, int_seed: int) -> None:
+    """Never a wrong finite value: each block has singular values known to 60 digits.
+
+    Parameters
+    ----------
+    int_seed : int
+        Seed.
+    """
+    arr_a, float_true = _scaled_blocks(int_seed)
+
+    assert condition_number(arr_a) == pytest.approx(float_true, rel=1e-12)
+
+
+@pytest.mark.parametrize(
+    ("list_matrix", "float_expected"),
+    [
+        ([[1, 0, 0], [0, 1e-170, 1e-170], [0, 1e-170, 2e-170]], 2.618033988749895e170),
+        ([[1, 1], [1e-20, 2e-20]], 2e20),
+        ([[1, 1e-20], [1, 2e-20]], 2e20),
+        ([[1e77, 1e-231], [0, 1e-231]], 1e308),
+    ],
+)
+def test_condition_number_graded_rows_or_columns_is_accurate(
+    *, list_matrix: list, float_expected: float
+) -> None:
+    """Rows and columns are treated alike, and tiny norms are not multiplied.
+
+    Parameters
+    ----------
+    list_matrix : list
+        Matrix.
+    float_expected : float
+        Exact condition number.
+    """
+    assert condition_number(list_matrix) == pytest.approx(float_expected, rel=1e-12)
+
+
+def test_condition_number_beyond_float64_raises_overflow() -> None:
+    """A ratio of 1.4e309 is the documented overflow, not a failure to converge."""
+    with pytest.raises(OverflowError, match="condition number"):
+        condition_number([[1e77, 1e-232], [0, 1e-232]])
+
+
+@pytest.mark.parametrize("fn_compute", [symmetric_eigendecomposition, matrix_square_root])
+def test_decompositions_rounding_asymmetry_beside_zero_diagonal_is_accepted(
+    *, fn_compute: Callable[[list], object]
+) -> None:
+    """An asymmetry of 1e-17 of the largest entry is rounding, whatever the diagonal.
+
+    Parameters
+    ----------
+    fn_compute : Callable[[list], object]
+        Decomposition.
+    """
+    assert fn_compute([[2, 1e-17, 0], [2e-17, 0, 0], [0, 0, 1]]) is not None
+
+
+def test_matrix_square_root_rounded_zero_on_the_diagonal_is_accepted() -> None:
+    """A diagonal of -1e-18 is inside the eigenvalue bound."""
+    np.testing.assert_array_equal(matrix_square_root([[1, 0], [0, -1e-18]]), [[1, 0], [0, 0]])
+
+
+def test_eigendecomposition_results_compare_by_identity() -> None:
+    """Array fields have no single truth value, so equality is identity."""
+    cls_result = symmetric_eigendecomposition(ARRAY_SPD)
+
+    assert cls_result != symmetric_eigendecomposition(ARRAY_SPD)

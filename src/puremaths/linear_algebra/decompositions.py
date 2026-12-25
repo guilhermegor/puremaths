@@ -20,9 +20,11 @@ FLOAT_SYMMETRY = 1e-10
 INT_MAX_SWEEPS = 30
 _SAFE_EXPONENT = 256
 _EPS = float(np.finfo(np.float64).eps)
+_TINY = float(np.finfo(np.float64).tiny)
+_PROJECT_ABOVE = 1e150
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class EigenDecomposition(metaclass=TypeChecker):
     """Eigenvalues and eigenvectors of a symmetric matrix.
 
@@ -47,18 +49,21 @@ def _require(bool_ok: bool, *, str_message: str) -> None:
 
 
 @type_checker
-def _symmetric(array_matrix: ArrayLike) -> NDArray[np.float64]:
+def _symmetric(array_matrix: ArrayLike, *, bool_floor: bool) -> NDArray[np.float64]:
     """Return the lower triangle mirrored, refusing a matrix that is not symmetric.
 
     The allowed difference is relative to the two entries and to the geometric mean of their
     diagonal entries, so rescaling rows and columns together does not change the verdict.
+    With ``bool_floor`` a difference of rounding size beside the largest entry also passes.
     """
     arr_a = _square(array_matrix)
+    float_floor = bool_floor * 4 * arr_a.shape[0] * _EPS * float(np.max(np.abs(arr_a)))
     arr_root = np.sqrt(np.abs(np.diag(arr_a)))
     arr_scale = np.maximum(np.abs(arr_a), np.abs(arr_a.T))
     with np.errstate(over="ignore", under="ignore"):
         arr_scale = np.maximum(arr_scale, np.outer(arr_root, arr_root))
-        bool_symmetric = bool(np.all(np.abs(arr_a - arr_a.T) <= FLOAT_SYMMETRY * arr_scale))
+        arr_allowed = np.maximum(FLOAT_SYMMETRY * arr_scale, float_floor)
+        bool_symmetric = bool(np.all(np.abs(arr_a - arr_a.T) <= arr_allowed))
     _require(bool_symmetric, str_message="array_matrix is not symmetric")
     return np.asarray(np.tril(arr_a) + np.tril(arr_a, -1).T)
 
@@ -187,7 +192,7 @@ def symmetric_eigendecomposition(array_matrix: ArrayLike) -> EigenDecomposition:
     .. [1] JACOBI eigenvalue algorithm. In: *Wikipedia*. Available at:
        https://en.wikipedia.org/wiki/Jacobi_eigenvalue_algorithm. Accessed: 25 Dec. 2026.
     """
-    arr_values, arr_vectors = _jacobi(_symmetric(array_matrix))
+    arr_values, arr_vectors = _jacobi(_symmetric(array_matrix, bool_floor=True))
     arr_order = np.argsort(arr_values, kind="stable")
     arr_vectors = arr_vectors[:, arr_order]
     arr_largest = arr_vectors[
@@ -244,7 +249,7 @@ def cholesky_decomposition(array_matrix: ArrayLike) -> NDArray[np.float64]:
     .. [1] CHOLESKY decomposition. In: *Wikipedia*. Available at:
        https://en.wikipedia.org/wiki/Cholesky_decomposition. Accessed: 25 Dec. 2026.
     """
-    arr_a = _symmetric(array_matrix)
+    arr_a = _symmetric(array_matrix, bool_floor=False)
     _require(
         bool(np.all(np.diag(arr_a) > 0)),
         str_message="array_matrix is not positive definite: a diagonal entry is not positive",
@@ -275,8 +280,8 @@ def matrix_square_root(array_matrix: ArrayLike) -> NDArray[np.float64]:
     Raises
     ------
     ValueError
-        If the matrix is not square, finite and symmetric, has a negative diagonal entry, or
-        has an eigenvalue below ``-4 n eps max|eigenvalue|``.
+        If the matrix is not square, finite and symmetric, or has an eigenvalue below
+        ``-4 n eps max|eigenvalue|``. A negative diagonal entry inside that bound is accepted.
     ArithmeticError
         If the entries span more than float64 can scale, or an eigenvalue overflows.
     RuntimeError
@@ -293,9 +298,8 @@ def matrix_square_root(array_matrix: ArrayLike) -> NDArray[np.float64]:
     .. [1] SQUARE root of a matrix. In: *Wikipedia*. Available at:
        https://en.wikipedia.org/wiki/Square_root_of_a_matrix. Accessed: 25 Dec. 2026.
     """
-    arr_a = _symmetric(array_matrix)
+    arr_a = _symmetric(array_matrix, bool_floor=True)
     str_message = "array_matrix is not positive semi-definite"
-    _require(bool(np.all(np.diag(arr_a) >= 0)), str_message=str_message)
     arr_values, arr_vectors = _jacobi(arr_a)
     float_bound = 4 * arr_a.shape[0] * _EPS * float(np.max(np.abs(arr_values)))
     _require(bool(np.min(arr_values) >= -float_bound), str_message=str_message)
@@ -316,10 +320,42 @@ def _column_norms(arr_a: NDArray[np.float64]) -> NDArray[np.float64]:
 def _cosine(arr_a: NDArray[np.float64], *, int_p: int, int_q: int) -> tuple[float, float, float]:
     """Return the cosine between two columns (0 if one is zero) and their norms."""
     float_p, float_q = (float(x) for x in _column_norms(arr_a[:, [int_p, int_q]]))
-    if not float_p * float_q:
+    if float_p == 0.0 or float_q == 0.0:
         return 0.0, float_p, float_q
     float_cos = float(np.sum((arr_a[:, int_p] / float_p) * (arr_a[:, int_q] / float_q)))
     return float_cos, float_p, float_q
+
+
+@type_checker
+def _project_out(
+    arr_a: NDArray[np.float64], *, tuple_columns: tuple[int, int], float_cos: float
+) -> None:
+    """Remove from the much smaller column its part along the larger one.
+
+    This is the limit of the rotation when its tangent is too small for float64.
+    """
+    arr_norms = _column_norms(arr_a[:, list(tuple_columns)])
+    int_small = tuple_columns[int(np.argmin(arr_norms))]
+    int_big = tuple_columns[int(np.argmax(arr_norms))]
+    arr_a[:, int_small] -= (
+        float_cos * float(np.min(arr_norms)) * (arr_a[:, int_big] / float(np.max(arr_norms)))
+    )
+
+
+@type_checker
+def _rotate_or_project(
+    arr_a: NDArray[np.float64],
+    *,
+    tuple_columns: tuple[int, int],
+    tuple_angle: tuple[float, float],
+) -> None:
+    """Rotate the two columns, or project when the rotation's tangent would be lost."""
+    float_cos, float_zeta = tuple_angle
+    if abs(float_zeta) > _PROJECT_ABOVE:
+        _project_out(arr_a, tuple_columns=tuple_columns, float_cos=float_cos)
+        return
+    int_p, int_q = tuple_columns
+    _rotate_pair(arr_a, int_p=int_p, int_q=int_q, float_tangent=_small_tangent(float_zeta))
 
 
 @type_checker
@@ -329,7 +365,7 @@ def _orthogonalise(arr_a: NDArray[np.float64], *, int_p: int, int_q: int) -> boo
     if abs(float_cos) <= arr_a.shape[0] * _EPS:
         return False
     float_zeta = (float_q / float_p - float_p / float_q) / (2.0 * float_cos)
-    _rotate_pair(arr_a, int_p=int_p, int_q=int_q, float_tangent=_small_tangent(float_zeta))
+    _rotate_or_project(arr_a, tuple_columns=(int_p, int_q), tuple_angle=(float_cos, float_zeta))
     return True
 
 
@@ -357,6 +393,20 @@ def _is_rank_deficient(arr_a: NDArray[np.float64]) -> bool:
 
 
 @type_checker
+def _decidable_side(arr_tall: NDArray[np.float64]) -> NDArray[np.float64] | None:
+    """Return the matrix, or its transpose if square, whose unit columns have full rank."""
+    list_sides = [arr_tall, arr_tall.T][: 1 + (arr_tall.shape[0] == arr_tall.shape[1])]
+    return next((side for side in list_sides if not _is_rank_deficient(side)), None)
+
+
+@type_checker
+def _require_normal_columns(arr_a: NDArray[np.float64]) -> None:
+    """Refuse a column so small beside the rest that float64 holds only some of its digits."""
+    if np.any(_column_norms(arr_a) < _TINY):
+        raise ArithmeticError("a column is below the normal float64 range beside the others")
+
+
+@type_checker
 def _ratio_of_extremes(arr_values: NDArray[np.float64]) -> float:
     """Return the largest singular value over the smallest, refusing an overflow."""
     with np.errstate(over="ignore", divide="ignore"):
@@ -378,9 +428,9 @@ def condition_number(array_matrix: ArrayLike) -> float:
     Returns
     -------
     float
-        At least 1, or ``inf`` when the matrix is singular to working precision: with its
-        columns made unit length, the smallest singular value is at most ``max(m, n) eps``
-        times the largest.
+        At least 1, or ``inf`` when rank cannot be told from float64: with the columns made
+        unit length (and also the rows, for a square matrix) the smallest singular value is at
+        most ``max(m, n) eps`` times the largest.
 
     Raises
     ------
@@ -407,6 +457,9 @@ def condition_number(array_matrix: ArrayLike) -> float:
     _require(arr_a.size > 0, str_message="array_matrix must not be empty")
     arr_tall = arr_a if arr_a.shape[0] >= arr_a.shape[1] else arr_a.T
     arr_scaled, _ = _rescale(np.asarray(arr_tall))
-    if _is_rank_deficient(arr_scaled):
+    arr_side = _decidable_side(arr_scaled)
+    if arr_side is None:
         return math.inf
-    return _ratio_of_extremes(_singular_values(arr_scaled))
+    _require_normal_columns(arr_side)
+    with np.errstate(under="ignore"):
+        return _ratio_of_extremes(_singular_values(arr_side))
