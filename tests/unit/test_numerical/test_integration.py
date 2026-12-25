@@ -55,26 +55,26 @@ def _smooth(int_seed: int) -> tuple:
 
 
 @pytest.mark.parametrize(
-    ("float_result", "float_tol"),
+    ("fn_estimate", "float_tol"),
     [
-        (trapezoid([_bell(i / 100) for i in range(101)], dx=0.01), 2e-5),
-        (simpson([_bell(i / 100) for i in range(101)], dx=0.01), 1e-9),
-        (gauss_legendre(_bell, low=0, high=1), 1e-15),
-        (adaptive_simpson(_bell, low=0, high=1), 1e-10),
+        (functools.partial(trapezoid, [_bell(i / 100) for i in range(101)], dx=0.01), 2e-5),
+        (functools.partial(simpson, [_bell(i / 100) for i in range(101)], dx=0.01), 1e-9),
+        (functools.partial(gauss_legendre, _bell, low=0, high=1), 1e-15),
+        (functools.partial(adaptive_simpson, _bell, low=0, high=1), 1e-10),
     ],
     ids=["trapezoid", "simpson", "gauss_legendre", "adaptive_simpson"],
 )
-def test_integration_matches_erf(*, float_result: float, float_tol: float) -> None:
+def test_integration_matches_erf(*, fn_estimate: functools.partial, float_tol: float) -> None:
     """Every rule reaches the closed form of the Gaussian integral within its order.
 
     Parameters
     ----------
-    float_result : float
-        The rule's estimate of the Gaussian integral.
+    fn_estimate : functools.partial
+        The rule bound to the Gaussian integral.
     float_tol : float
         Absolute tolerance for this case.
     """
-    assert float_result == pytest.approx(FLOAT_GAUSSIAN, abs=float_tol, rel=0)
+    assert fn_estimate() == pytest.approx(FLOAT_GAUSSIAN, abs=float_tol, rel=0)
 
 
 @pytest.mark.parametrize("int_points", [2, 3, 4, 7, 50])
@@ -305,7 +305,7 @@ def test_adaptive_simpson_raises_at_a_jump(int_seed: int) -> None:
 
 @pytest.mark.parametrize(
     "dict_options",
-    [{"tol": 1e-300}, {"max_evaluations": 10}],
+    [{"tol": 1e-300}, {"max_evaluations": 65}],
     ids=["below-rounding", "too-few-evaluations"],
 )
 def test_adaptive_simpson_raises_when_the_tolerance_is_out_of_reach(dict_options: dict) -> None:
@@ -469,8 +469,19 @@ def test_function_rules_raise_on_overflow(fn_rule: object) -> None:
         (gauss_legendre, {"points": 1001}),
         (adaptive_simpson, {"tol": 0.0}),
         (adaptive_simpson, {"tol": math.inf}),
+        (adaptive_simpson, {"max_evaluations": 64}),
+        (adaptive_simpson, {"max_evaluations": 1}),
+        (adaptive_simpson, {"max_evaluations": 0}),
     ],
-    ids=["no-points", "too-many-points", "zero-tol", "infinite-tol"],
+    ids=[
+        "no-points",
+        "too-many-points",
+        "zero-tol",
+        "infinite-tol",
+        "one-below-minimum",
+        "one-evaluation",
+        "no-evaluations",
+    ],
 )
 def test_function_rules_reject_bad_options(*, fn_rule: object, dict_options: dict) -> None:
     """Out-of-range options raise ``ValueError``.
@@ -578,11 +589,11 @@ def _gauss_ratios(int_seed: int) -> list[float]:
     int_points = int(cls_rng.integers(1, 100))
     fn_scaled = lambda x: float_scale * func(x)  # noqa: E731
     return [
-        abs(result - integrate.fixed_quad(np.vectorize(fn_scaled), low, high, n=int_points)[0])
-        / (1e-11 * float_scale * abs(high - low) * 30)
+        abs(result - float_scale * float_unscaled) / (1e-11 * float_scale * abs(high - low) * 30)
         for result in _returned(
             gauss_legendre, func=fn_scaled, low=low, high=high, points=int_points
         )
+        for float_unscaled in integrate.fixed_quad(np.vectorize(func), low, high, n=int_points)[:1]
     ]
 
 
@@ -714,3 +725,88 @@ def test_function_rules_reject_complex_values(*, fn_rule: object, value: object)
     """
     with pytest.raises(TypeError, match="returned a complex value"):
         fn_rule(lambda _x: value, low=0, high=1)
+
+
+@pytest.mark.parametrize(
+    ("dx", "float_want"),
+    [(2, 4.0), (np.int8(100), 200.0), (2**62, 2.0**63), (2**63, 2.0**64)],
+    ids=["int", "numpy-int8", "sum-past-int64", "int-past-int64"],
+)
+def test_simpson_takes_an_integer_spacing_as_a_float(*, dx: int, float_want: float) -> None:
+    """An integer ``dx`` never wraps around in integer arithmetic.
+
+    Parameters
+    ----------
+    dx : int
+        Constant spacing.
+    float_want : float
+        Integral of 1 over two intervals.
+    """
+    assert simpson([1, 1, 1], dx=dx) == float_want
+
+
+@pytest.mark.parametrize(
+    ("func", "low", "high", "float_want"),
+    [
+        (math.exp, 1.0, 1.0 + 1e-15, math.e * ((1.0 + 1e-15) - 1.0)),
+        (math.exp, 1.0, math.nextafter(1.0, 2.0), math.e * sys.float_info.epsilon),
+        (math.ceil, 1e16, 1e16 + 8, 8e16 + 32),
+    ],
+    ids=["few-floats", "adjacent-floats", "large-limits"],
+)
+def test_adaptive_simpson_integrates_a_very_short_interval(
+    *, func: object, low: float, high: float, float_want: float
+) -> None:
+    """An interval too short to bisect is accepted when its samples meet the tolerance.
+
+    Parameters
+    ----------
+    func : object
+        Function to integrate.
+    low : float
+        Lower limit.
+    high : float
+        Upper limit.
+    float_want : float
+        The integral.
+    """
+    float_tol = 1e-10 if float_want < 1 else 1e3
+    float_got = adaptive_simpson(func, low=low, high=high, tol=float_tol)
+    assert float_got == pytest.approx(float_want, rel=1e-12, abs=0)
+
+
+def test_adaptive_simpson_raises_on_a_short_interval_that_can_miss_the_tolerance() -> None:
+    """A jump inside an interval too short to bisect is refused when it can exceed ``tol``."""
+    with pytest.raises(ArithmeticError, match="cannot be split further"):
+        adaptive_simpson(lambda x: float(x > 1.0), low=1.0, high=1.0 + 1e-15, tol=1e-300)
+
+
+def test_adaptive_simpson_needs_only_the_minimum_evaluations_for_a_line() -> None:
+    """The smallest accepted ``max_evaluations`` is enough when nothing needs refining."""
+    assert adaptive_simpson(lambda x: x, low=0, high=1, max_evaluations=65) == 0.5
+
+
+@pytest.mark.parametrize("int_seed", range(100))
+def test_gauss_legendre_reversal_is_exact_on_random_cases(int_seed: int) -> None:
+    """Swapping the limits negates the result bit for bit.
+
+    Parameters
+    ----------
+    int_seed : int
+        Seed of the random case.
+    """
+    func, low, high = _smooth(int_seed)
+    int_points = 1 + int_seed % 40
+    float_back = gauss_legendre(func, low=high, high=low, points=int_points)
+    assert float_back == -gauss_legendre(func, low=low, high=high, points=int_points)
+
+
+def test_gauss_legendre_returns_a_representable_integral_of_huge_values() -> None:
+    """The weighted sum does not overflow before the short interval scales it down."""
+    float_got = gauss_legendre(lambda _x: 1e308, low=0, high=1e-3)
+    assert float_got == pytest.approx(1e305, rel=1e-12, abs=0)
+
+
+def test_adaptive_simpson_integrates_zero_over_a_span_that_overflows() -> None:
+    """``high - low`` is infinite here, and the integral is still 0."""
+    assert adaptive_simpson(lambda _x: 0.0, low=-1e308, high=1e308) == 0.0

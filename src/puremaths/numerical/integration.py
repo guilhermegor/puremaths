@@ -29,6 +29,7 @@ INT_NEWTON_STEPS = 10
 FLOAT_DEFAULT_TOL = 1e-10
 INT_DEFAULT_MAX_EVALUATIONS = 100_000
 INT_MIN_DEPTH = 4
+INT_MIN_EVALUATIONS = 2 ** (INT_MIN_DEPTH + 2) + 1
 
 
 @type_checker
@@ -66,7 +67,7 @@ def _sampled(
     _require(x is None or dx is None, message="pass x or dx, not both")
     with np.errstate(over="ignore", invalid="ignore"):
         if x is None:
-            array_h = np.full(array_y.size - 1, 1.0 if dx is None else dx)
+            array_h = np.full(array_y.size - 1, 1.0 if dx is None else dx, dtype=np.float64)
         else:
             array_x = as_float_array(x)
             _require(array_x.shape == array_y.shape, message="x must have the shape of y")
@@ -390,13 +391,17 @@ def gauss_legendre(
     )
     if low == high:
         return 0.0
-    float_half = 0.5 * high - 0.5 * low
-    float_mid = 0.5 * low + 0.5 * high
+    float_low, float_high = min(low, high), max(low, high)
+    float_half = 0.5 * float_high - 0.5 * float_low
+    float_mid = 0.5 * float_low + 0.5 * float_high
+    float_outer = max(float_half, 1.0)
     array_nodes, array_weights = _nodes_and_weights(points)
     list_values = [_evaluate(func, x=float_mid + float_half * t) for t in array_nodes.tolist()]
+    array_scaled = array_weights * (float_half / float_outer)
     with np.errstate(over="ignore"):
-        float_result = float_half * _total(array_weights * np.array(list_values))
-    return float(_require_finite(np.array(float_result)))
+        float_result = float_outer * _total(array_scaled * np.array(list_values))
+    float_area = float(_require_finite(np.array(float_result)))
+    return float_area if low < high else -float_area
 
 
 class _Panel(NamedTuple):
@@ -412,22 +417,41 @@ class _Panel(NamedTuple):
 @type_checker
 def _panel(low: float, *, high: float, f_low: float, f_mid: float, f_high: float) -> _Panel:
     """Return the interval with its midpoint and its Simpson area."""
-    float_sixth = (high - low) / 6
+    float_sixth = (0.5 * high - 0.5 * low) / 3
     float_area = _total(
-        np.array([float_sixth * f_low, 4 * float_sixth * f_mid, float_sixth * f_high])
+        np.array([float_sixth * f_low, float_sixth * f_mid * 4, float_sixth * f_high])
     )
     return _Panel(low, 0.5 * low + 0.5 * high, high, f_low, f_mid, f_high, float_area)
 
 
 @type_checker
-def _halves(func: Callable[[float], float], *, panel: _Panel) -> tuple[_Panel, _Panel]:
-    """Split an interval in two, evaluating ``func`` at the two new midpoints."""
-    float_left = 0.5 * panel.low + 0.5 * panel.mid
-    float_right = 0.5 * panel.mid + 0.5 * panel.high
-    if not panel.low < float_left < panel.mid < float_right < panel.high:
+def _midpoints(panel: _Panel) -> tuple[float, float]:
+    """Return the midpoints of the two halves of an interval."""
+    return 0.5 * panel.low + 0.5 * panel.mid, 0.5 * panel.mid + 0.5 * panel.high
+
+
+@type_checker
+def _is_splittable(panel: _Panel) -> bool:
+    """Whether there are floats for the midpoints of both halves."""
+    float_left, float_right = _midpoints(panel)
+    return panel.low < float_left < panel.mid < float_right < panel.high
+
+
+@type_checker
+def _sliver_area(panel: _Panel, *, tol: float) -> float:
+    """Return the area of an interval too narrow to split, raising when it can miss ``tol``."""
+    tuple_values = (panel.f_low, panel.f_mid, panel.f_high)
+    if (panel.high - panel.low) * (max(tuple_values) - min(tuple_values)) > tol:
         raise ArithmeticError(
             f"tolerance not reached: [{panel.low}, {panel.high}] cannot be split further"
         )
+    return panel.area
+
+
+@type_checker
+def _halves(func: Callable[[float], float], *, panel: _Panel) -> tuple[_Panel, _Panel]:
+    """Split an interval in two, evaluating ``func`` at the two new midpoints."""
+    float_left, float_right = _midpoints(panel)
     return (
         _panel(
             panel.low,
@@ -447,14 +471,15 @@ def _halves(func: Callable[[float], float], *, panel: _Panel) -> tuple[_Panel, _
 
 
 @type_checker
-def _bisect_next(
+def _split(
     func: Callable[[float], float],
     *,
+    item: tuple[_Panel, float, int],
     list_pending: list[tuple[_Panel, float, int]],
     list_areas: list[float],
 ) -> None:
-    """Split the last pending interval, then keep its areas or queue both halves."""
-    cls_panel, float_tol, int_depth = list_pending.pop()
+    """Bisect an interval, then keep its areas or queue both halves."""
+    cls_panel, float_tol, int_depth = item
     cls_left, cls_right = _halves(func, panel=cls_panel)
     float_change = cls_left.area + cls_right.area - cls_panel.area
     if int_depth >= INT_MIN_DEPTH and abs(float_change) <= 15 * float_tol:
@@ -464,6 +489,26 @@ def _bisect_next(
         (cls_right, float_tol / 2, int_depth + 1),
         (cls_left, float_tol / 2, int_depth + 1),
     ]
+
+
+@type_checker
+def _bisect_next(
+    func: Callable[[float], float],
+    *,
+    list_pending: list[tuple[_Panel, float, int]],
+    list_areas: list[float],
+) -> None:
+    """Settle the last pending interval, by bisecting it when floats allow."""
+    cls_panel, float_tol, int_depth = list_pending.pop()
+    if not _is_splittable(cls_panel):
+        list_areas.append(_sliver_area(cls_panel, tol=float_tol))
+        return
+    _split(
+        func,
+        item=(cls_panel, float_tol, int_depth),
+        list_pending=list_pending,
+        list_areas=list_areas,
+    )
 
 
 @type_checker
@@ -528,6 +573,8 @@ def adaptive_simpson(
 
     A singularity at an end needs ``func`` to return a finite value there; the call then
     often raises. When ``tol`` cannot be reached the function raises instead of returning.
+    An interval too narrow to bisect is accepted when its width times the spread of its three
+    values is within its share of ``tol``.
     Rounding sets a floor: ``tol`` below about :math:`2.2 \times 10^{-16} \int |f|` raises,
     so scale ``tol`` with the size of the integral.
 
@@ -542,7 +589,8 @@ def adaptive_simpson(
     tol : float
         Absolute tolerance, positive and finite.
     max_evaluations : int
-        Limit on the evaluations of ``func``.
+        Limit on the evaluations of ``func``, at least 65: that is what the forced bisections
+        of a normal interval take.
 
     Returns
     -------
@@ -552,12 +600,13 @@ def adaptive_simpson(
     Raises
     ------
     ValueError
-        If a limit or a value of ``func`` is not finite, or ``tol`` is invalid.
+        If a limit or a value of ``func`` is not finite, ``tol`` is invalid, or
+        ``max_evaluations`` is below 65.
     TypeError
         If ``func`` returns a complex value, even with a zero imaginary part.
     ArithmeticError
         If the tolerance is not reached within ``max_evaluations``, is below the rounding
-        floor, an interval gets too narrow to bisect, or a sum overflows.
+        floor, an interval too narrow to bisect can miss it, or a sum overflows.
 
     References
     ----------
@@ -569,6 +618,10 @@ def adaptive_simpson(
     """
     _check_limits(low=low, high=high)
     _require(math.isfinite(tol) and tol > 0, message=f"tol must be positive and finite: {tol}")
+    _require(
+        max_evaluations >= INT_MIN_EVALUATIONS,
+        message=f"max_evaluations must be at least {INT_MIN_EVALUATIONS}, got {max_evaluations}",
+    )
     if low == high:
         return 0.0
     float_low, float_high = min(low, high), max(low, high)

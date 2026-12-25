@@ -74,7 +74,9 @@ magnitude. Noise in `y` is still amplified by about the ratio of the widths.
 - `gauss_legendre`: Newton's method on all roots at once, O(n²) for the nodes, then $n$
   evaluations of the function; `points` is limited to 1000.
 - `adaptive_simpson`: two new evaluations per bisection, depth first, at most
-  `max_evaluations` (100 000 by default). It samples at least 65 points.
+  `max_evaluations` (100 000 by default). It samples at least 65 points, so a smaller limit
+  raises `ValueError`. The exception is an interval holding too few floats to bisect: its
+  area is returned when width times the spread of the samples is within `tol`.
 
 ### What the function rules cannot see
 
