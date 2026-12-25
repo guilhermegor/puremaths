@@ -10,7 +10,7 @@ PCG64 keeps a 128-bit state advanced by a linear congruential step, $s \leftarro
 
 **Domain.** `int_seed` in $[0, 2^{128})$, `int_stream` in $[0, 2^{127})$, sizes non-negative; anything else raises `ValueError`. There is no global seed and `numpy.random` is not used.
 
-**Error.** The output is exact: it matches the published `pcg-c` output for seed 42 and stream 54, and NumPy's `PCG64` from the same state. Seeds are not hashed, so `Generator(n)` and NumPy's `PCG64(n)` differ, and the first outputs of neighbouring seeds are not a test of independence: give parallel workers different `int_stream` values. It is not suitable for secrets.
+**Error.** The output is exact: it matches the published `pcg-c` output for seed 42 and stream 54, and NumPy's `PCG64` from the same state. Seeds are not hashed, so `Generator(n)` and NumPy's `PCG64(n)` differ. Give parallel workers different `int_stream` values rather than neighbouring seeds. It is not suitable for secrets.
 
 **Uniforms** are $(k + \tfrac12) 2^{-52}$ for the top 52 bits $k$, so they lie in $[2^{-53}, 1 - 2^{-53}]$ and never equal 0 or 1.
 
