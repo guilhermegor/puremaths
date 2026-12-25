@@ -2,6 +2,8 @@
 
 from collections.abc import Callable
 from contextlib import suppress
+from fractions import Fraction
+import math
 
 import numpy as np
 from numpy.typing import NDArray
@@ -173,7 +175,7 @@ def _polynomial_error(*, fn_method: Callable[..., NDArray[np.float64]], int_seed
         The scaled error.
     """
     arr_x, arr_y, arr_q, _ = _random_data(int_seed=int_seed)
-    fn_oracle = BarycentricInterpolator(arr_x, arr_y, rng=np.random.default_rng(0))
+    fn_oracle = BarycentricInterpolator(arr_x, arr_y)
     arr_got = fn_method(arr_x, arr_y=arr_y, arr_x_new=arr_q)
     return _error(arr_got, arr_want=fn_oracle(arr_q), float_floor=10.0)
 
@@ -365,7 +367,7 @@ def test_cubic_spline_matches_scipy(
 def test_extreme_spacing_raises_or_agrees_with_the_unit_grid(
     *, fn_method: Callable[..., NDArray[np.float64]], fn_oracle: Callable
 ) -> None:
-    """The result is right or a ``ValueError``, never wrong, and mostly not an error.
+    """Every one of the seeded grids is accepted, and agrees with the oracle.
 
     Parameters
     ----------
@@ -381,7 +383,197 @@ def test_extreme_spacing_raises_or_agrees_with_the_unit_grid(
     arr_errors = np.array(list_outcomes, dtype=np.float64)
     arr_compared = arr_errors[~np.isnan(arr_errors)]
     tuple_verdict = (
-        arr_compared.size >= INT_TRIALS // 2,
+        arr_compared.size == INT_TRIALS,
         bool(np.all(arr_compared <= FLOAT_TOLERANCE)),
     )
     assert tuple_verdict == (True, True)
+
+
+def _exact_polynomial(*, list_x: list[Fraction], list_y: list[Fraction], cls_q: Fraction) -> float:
+    """Evaluate the Lagrange formula in rational arithmetic.
+
+    Parameters
+    ----------
+    list_x : list[Fraction]
+        Knots.
+    list_y : list[Fraction]
+        Ordinates.
+    cls_q : Fraction
+        Query.
+
+    Returns
+    -------
+    float
+        The correctly rounded value.
+    """
+    return float(
+        sum(
+            cls_y
+            * math.prod((cls_q - cls_m) / (cls_x - cls_m) for cls_m in list_x if cls_m != cls_x)
+            for cls_x, cls_y in zip(list_x, list_y, strict=True)
+        )
+    )
+
+
+def _exact_natural_spline(
+    *, list_x: list[Fraction], list_y: list[Fraction], cls_q: Fraction
+) -> float:
+    """Evaluate a three-knot natural spline to the right of its knots, in rational arithmetic.
+
+    The only unknown moment is the middle one, ``M1 = 3 (s1 - s0) / (h0 + h1)``.
+
+    Parameters
+    ----------
+    list_x : list[Fraction]
+        Three increasing knots.
+    list_y : list[Fraction]
+        Ordinates.
+    cls_q : Fraction
+        Query right of the last knot.
+
+    Returns
+    -------
+    float
+        The correctly rounded value.
+    """
+    cls_h0, cls_h1 = list_x[1] - list_x[0], list_x[2] - list_x[1]
+    cls_slopes = (list_y[2] - list_y[1]) / cls_h1 - (list_y[1] - list_y[0]) / cls_h0
+    cls_m1 = 3 * cls_slopes / (cls_h0 + cls_h1)
+    cls_b = (cls_q - list_x[1]) / cls_h1
+    cls_a = 1 - cls_b
+    cls_bend = (cls_a**3 - cls_a) * cls_m1 * cls_h1**2 / 6
+    return float(cls_a * list_y[1] + cls_b * list_y[2] + cls_bend)
+
+
+def _far_error(
+    *,
+    fn_method: Callable[..., NDArray[np.float64]],
+    fn_exact: Callable,
+    dict_policy: dict[str, str],
+    int_seed: int,
+) -> float:
+    """Return the error of one query 1e-1 to 1e60 knot spans beyond the last knot.
+
+    Parameters
+    ----------
+    fn_method : Callable[..., NDArray[np.float64]]
+        puremaths function.
+    fn_exact : Callable
+        Rational oracle.
+    dict_policy : dict[str, str]
+        Arguments that allow extrapolation.
+    int_seed : int
+        Seed of the trial.
+
+    Returns
+    -------
+    float
+        The scaled error.
+    """
+    cls_rng = np.random.default_rng(int_seed)
+    arr_x = np.cumsum(cls_rng.uniform(0.1, 1.5, 3))
+    arr_y = cls_rng.uniform(-10.0, 10.0, 3)
+    arr_y = [arr_y, np.full(3, arr_y[0]), 2.0 * arr_x + 1.0][int_seed % 3]
+    float_q = float(arr_x[-1] + 10.0 ** cls_rng.uniform(-1.0, 60.0))
+    float_want = fn_exact(
+        list_x=[Fraction(float(float_x)) for float_x in arr_x],
+        list_y=[Fraction(float(float_y)) for float_y in arr_y],
+        cls_q=Fraction(float_q),
+    )
+    arr_got = fn_method(arr_x, arr_y=arr_y, arr_x_new=float_q, **dict_policy)
+    return _error(arr_got, arr_want=np.asarray(float_want), float_floor=10.0)
+
+
+@pytest.mark.parametrize(
+    ("fn_method", "fn_exact", "dict_policy"),
+    [
+        (lagrange_interpolation, _exact_polynomial, {}),
+        (newton_interpolation, _exact_polynomial, {}),
+        (cubic_spline, _exact_natural_spline, {"str_extrapolation": "extrapolate"}),
+    ],
+    ids=["lagrange", "newton", "spline"],
+)
+def test_far_extrapolation_agrees_with_rational_arithmetic(
+    *,
+    fn_method: Callable[..., NDArray[np.float64]],
+    fn_exact: Callable,
+    dict_policy: dict[str, str],
+) -> None:
+    """However far the query, every value is returned and is accurate.
+
+    Parameters
+    ----------
+    fn_method : Callable[..., NDArray[np.float64]]
+        puremaths function.
+    fn_exact : Callable
+        Rational oracle.
+    dict_policy : dict[str, str]
+        Arguments that allow extrapolation.
+    """
+    arr_errors = np.array(
+        [
+            _far_error(
+                fn_method=fn_method, fn_exact=fn_exact, dict_policy=dict_policy, int_seed=int_seed
+            )
+            for int_seed in range(INT_TRIALS)
+        ]
+    )
+    assert np.all(arr_errors <= FLOAT_TOLERANCE)
+
+
+def _midpoint_cases(*, int_seed: int) -> list[tuple[float, float, float]]:
+    """Return ``(low, high, query)`` triples at and next to the midpoint of one random pair.
+
+    Parameters
+    ----------
+    int_seed : int
+        Seed of the trial; the pair is tiny, huge, adjacent or ordinary.
+
+    Returns
+    -------
+    list[tuple[float, float, float]]
+        Triples whose query lies on or beside the midpoint.
+    """
+    cls_rng = np.random.default_rng(int_seed)
+    float_scale = float(cls_rng.choice([5e-324, 1e-310, 1e-200, 1.0, 1e16, 1e200, 8e307]))
+    float_a, float_b = cls_rng.uniform(-2.0, 2.0, 2) * float_scale
+    float_low = float(min(float_a, float_b))
+    float_next = float(np.nextafter(float_low, np.inf))
+    float_high = [float(max(float_a, float_b, float_next)), float_next][int_seed % 2]
+    float_mid = float_low * 0.5 + float_high * 0.5
+    return [
+        (float_low, float_high, float(float_q))
+        for float_q in (
+            float_mid,
+            np.nextafter(float_mid, -np.inf),
+            np.nextafter(float_mid, np.inf),
+            float_low,
+            float_high,
+        )
+    ]
+
+
+def test_nearest_interpolation_midpoints_match_rational_arithmetic() -> None:
+    """The vectorised comparison decides every midpoint as exact fractions do, ties going low."""
+    list_cases = [
+        case
+        for int_seed in range(2000)
+        for case in _midpoint_cases(int_seed=int_seed)
+        if case[0] < case[1]
+    ]
+    list_got = [
+        float(
+            nearest_interpolation(
+                [float_low, float_high],
+                arr_y=[0.0, 1.0],
+                arr_x_new=float_q,
+                str_extrapolation="extrapolate",
+            )
+        )
+        for float_low, float_high, float_q in list_cases
+    ]
+    list_want = [
+        float(2 * Fraction(float_q) > Fraction(float_low) + Fraction(float_high))
+        for float_low, float_high, float_q in list_cases
+    ]
+    assert list_got == list_want

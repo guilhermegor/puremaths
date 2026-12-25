@@ -879,22 +879,72 @@ def test_representable_far_value_emits_no_warning(*, fn_method: Callable[..., ob
     assert arr_out == 1.0
 
 
-def test_nearest_interpolation_ordinary_queries_skip_exact_arithmetic(
-    *, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("fn_method", [lagrange_interpolation, newton_interpolation, cubic_spline])
+def test_ordinary_queries_skip_exact_arithmetic(
+    *, fn_method: Callable[..., object], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Exact fractions are only needed when the two rounded distances are equal.
+    """Queries inside and just outside the knots are proven accurate in floating point.
 
     Parameters
     ----------
+    fn_method : Callable[..., object]
+        An interpolation function.
     monkeypatch : pytest.MonkeyPatch
-        Replaces the exact comparison with a counter.
+        Replaces the exact evaluators with recorders.
     """
-    list_calls: list[float] = []
+    list_calls: list[str] = []
     monkeypatch.setattr(
-        interpolation, "_is_past_midpoint", lambda float_q, **_: list_calls.append(float_q)
+        interpolation,
+        "_evaluate_polynomial_exactly",
+        lambda arr_q, **_: list_calls.append("polynomial"),
     )
-    nearest_interpolation(LIST_X_KINK, arr_y=LIST_Y_KINK, arr_x_new=[0.3, 0.7, 1.2, 3.0])
+    monkeypatch.setattr(
+        interpolation, "_evaluate_spline_exactly", lambda arr_q, **_: list_calls.append("spline")
+    )
+    dict_policy = {cubic_spline: {"str_extrapolation": "extrapolate"}}
+    fn_method(
+        LIST_X_TENT,
+        arr_y=[1.0, 3.0, 2.0],
+        arr_x_new=[-0.5, 0.5, 1.5, 2.5],
+        **dict_policy.get(fn_method, {}),
+    )
     assert not list_calls
+
+
+@pytest.mark.parametrize("fn_method", [lagrange_interpolation, newton_interpolation, cubic_spline])
+def test_far_extrapolation_of_a_constant_stays_constant(
+    *, fn_method: Callable[..., object]
+) -> None:
+    """Cancelling terms never turn a constant into another number.
+
+    Parameters
+    ----------
+    fn_method : Callable[..., object]
+        An interpolation function.
+    """
+    dict_policy = {cubic_spline: {"str_extrapolation": "extrapolate"}}
+    arr_out = fn_method(
+        [0.0, 0.3, 2.0], arr_y=[1.0, 1.0, 1.0], arr_x_new=1e70, **dict_policy.get(fn_method, {})
+    )
+    assert arr_out == 1.0
+
+
+@pytest.mark.parametrize("fn_method", [lagrange_interpolation, newton_interpolation, cubic_spline])
+def test_far_value_with_overflowing_intermediates_is_returned(
+    *, fn_method: Callable[..., object]
+) -> None:
+    """A representable value is returned although the floating-point steps overflow.
+
+    Parameters
+    ----------
+    fn_method : Callable[..., object]
+        An interpolation function.
+    """
+    dict_policy = {cubic_spline: {"str_extrapolation": "extrapolate"}}
+    arr_out = fn_method(
+        [0.0, 1e-300], arr_y=[0.0, 1e-300], arr_x_new=1e10, **dict_policy.get(fn_method, {})
+    )
+    assert arr_out == 1e10
 
 
 def test_linear_interpolation_flat_segment_is_flat() -> None:
@@ -950,7 +1000,7 @@ def test_cubic_spline_slope_between_huge_ordinates_is_representable() -> None:
     ("fn_method", "list_x", "list_y", "float_query", "dict_extra"),
     [
         (lagrange_interpolation, [0.0, 1.0, 2.0], [0.0, 1.0, 0.0], 1e200, {}),
-        (lagrange_interpolation, [0.0, 1.0], [1e308, 1e308], 3.0, {}),
+        (lagrange_interpolation, [0.0, 1.0], [-1e308, 1e308], 3.0, {}),
         (newton_interpolation, [0.0, 1.0, 2.0], [0.0, 1.0, 0.0], 1e200, {}),
         (
             newton_interpolation,
