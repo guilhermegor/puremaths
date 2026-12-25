@@ -4,6 +4,7 @@ Branch `fix/92-interpolation-limits`.
 
 ## Done
 
+- [x] Review 6506905715: ordinates are scaled only without loss, the spline is checked inside the knots, and a failed unit-scaled attempt is retried in the data's units.
 - [x] Review 6504727960: arithmetic runs in unit-scaled coordinates, so tiny data no longer underflows.
 - [x] Review 6506719746: lost ordinate bits enter the error bound and all-zero ordinates return at once.
 - [x] Lagrange, Newton and the spline outside its knots fall back to exact rational arithmetic when the rounding-error bound does not prove `1e-8`.

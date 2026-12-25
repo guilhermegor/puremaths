@@ -1179,7 +1179,41 @@ def test_ordinary_data_does_not_take_the_exact_path(
     assert not list_calls
 
 
-def test_cubic_spline_vanishing_spacing_in_a_wide_span_is_refused() -> None:
-    """A spacing of 1e-300 in a span of 1e50 is rejected, never answered wrongly."""
-    with pytest.raises(ValueError, match="too small"):
-        cubic_spline([0.0, 1e-300, 1e50], arr_y=[0.0, 1.0, 0.0], arr_x_new=5e-301)
+def test_cubic_spline_vanishing_spacing_in_a_wide_span_is_right() -> None:
+    """A spacing of 1e-300 in a span of 1e50 is answered in the data's units, and correctly."""
+    arr_out = cubic_spline([0.0, 1e-300, 1e50], arr_y=[0.0, 1.0, 0.0], arr_x_new=5e-301)
+    assert arr_out == pytest.approx(0.5)
+
+
+@pytest.mark.parametrize(
+    ("float_query", "float_expected"),
+    [(-1e-200, 1.4821969375237395e77), (0.5e-200, -7.410984687618698e76)],
+    ids=["outside", "inside"],
+)
+def test_cubic_spline_keeps_a_subnormal_ordinate_beside_tiny_spacing(
+    *, float_query: float, float_expected: float
+) -> None:
+    """A 5e-324 ordinate divided by a spacing of 1e-200 squared decides the curvature.
+
+    Parameters
+    ----------
+    float_query : float
+        Query outside or inside the knots.
+    float_expected : float
+        Curvature from rational arithmetic.
+    """
+    arr_out = cubic_spline(
+        [0.0, 1e-200, 2e-200, 1.0],
+        arr_y=[0.0, 5e-324, 0.0, 1e10],
+        arr_x_new=float_query,
+        int_derivative=2,
+        str_extrapolation="extrapolate",
+    )
+    assert arr_out == pytest.approx(float_expected)
+
+
+@pytest.mark.filterwarnings("error")
+def test_newton_divided_differences_huge_knots_emit_no_warning() -> None:
+    """Knots whose difference overflows are handled without a warning."""
+    arr_coef = newton_divided_differences([-1e308, 1e308], arr_y=[0.0, 1.0])
+    assert arr_coef.tolist() == [0.0, 5e-309]
