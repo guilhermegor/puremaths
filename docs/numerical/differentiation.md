@@ -28,6 +28,8 @@ Taylor's theorem turns nearby values of $f$ into derivatives:
   large `x` with a fast-changing function, needs an explicit `h`.
 - **Representable step.** $h$ is replaced by $(|x| + h) - |x|$, so the step divided by is the step
   taken. A step too small to change $x$ raises `ValueError`.
+- **Real values only.** A function that returns a complex value, Python or NumPy, raises
+  `TypeError`, even when the imaginary part is zero.
 - **Failures are loud.** A NaN or infinite point, step or function value raises `ValueError`; a
   difference quotient that overflows or underflows raises `ArithmeticError`. Cancellation cannot
   be detected: a step far below the optimum returns a noisy result, or zero.
