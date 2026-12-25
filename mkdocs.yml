@@ -29,6 +29,9 @@ nav:
               - Binomial: probability/discrete/binomial.md
               - Geometric: probability/discrete/geometric.md
               - Poisson: probability/discrete/poisson.md
+          - Tail bounds:
+              - Chebyshev: probability/tail_bounds/chebyshev.md
+              - Camp-Meidell: probability/tail_bounds/camp_meidell.md
       - Linear algebra:
           - linear_algebra/index.md
           - Core operations: linear_algebra/core.md
