@@ -1,6 +1,7 @@
 """Public functions accept the same containers and the same NumPy scalars."""
 
 from collections.abc import Callable
+import functools
 import importlib
 import inspect
 import math
@@ -12,10 +13,12 @@ from numpy.typing import ArrayLike
 import pytest
 
 import puremaths
+from puremaths.probability.random_generation import Generator
 
 
-SET_MATRIX_PARAMETERS = {"array_data", "arr_matrix"}
-DICT_SCALAR_ARGUMENTS = {"float_q": 0.5, "float_scalar": 2.5, "int_exponent": 3}
+SET_MATRIX_PARAMETERS = {"array_data", "arr_matrix", "array_factor"}
+DICT_SCALAR_ARGUMENTS = {"float_q": 0.5, "float_scalar": 2.5, "int_exponent": 3, "int_size": 3}
+DICT_STATEFUL_ARGUMENTS = {"cls_generator": functools.partial(Generator, 1)}
 LIST_VECTOR = [1, 2, 3, 4, 5]
 LIST_ROWS = [range(1, 4), range(2, 8, 2), range(9, 6, -1), range(1, 10, 4)]
 LIST_SQUARE_ROWS = [range(1, 3), range(4, 2, -1)]
@@ -137,11 +140,19 @@ def _call(func: Callable[..., object], *, dict_values: dict[str, object]) -> obj
         What ``func`` returns.
     """
     cls_signature = inspect.signature(func)
-    dict_all = {
-        name: value
-        for name, value in (DICT_SCALAR_ARGUMENTS | DICT_CALLBACKS).items()
-        if name in cls_signature.parameters
-    } | dict_values
+    dict_all = (
+        {
+            name: value
+            for name, value in (DICT_SCALAR_ARGUMENTS | DICT_CALLBACKS).items()
+            if name in cls_signature.parameters
+        }
+        | {
+            name: fn_build()
+            for name, fn_build in DICT_STATEFUL_ARGUMENTS.items()
+            if name in cls_signature.parameters
+        }
+        | dict_values
+    )
     str_first = next(iter(cls_signature.parameters))
     cls_result = func(dict_all.pop(str_first), **dict_all)
     return getattr(cls_result, "root", cls_result)
@@ -260,6 +271,7 @@ def test_public_function_complex_input_raises_type_error(
 
 ARRAY_DATA = np.arange(1.0, 201.0)
 DICT_ARGUMENTS = {
+    "array_factor": np.eye(2),
     "arr_x": ARRAY_DATA,
     "arr_y": ARRAY_DATA**2,
     "arr_x_new": ARRAY_DATA,

@@ -22,6 +22,7 @@ Method names follow SciPy, not R's `d/p/q/r`, because SciPy is the test oracle a
 The class uses the Template Method: `mean`, `var`, `cdf`, `support` and `_ppf` are abstract, and the rest are concrete defaults built from them, each $O(1)$ calls to the abstract methods. A subclass overrides a default when a stable closed form exists (the normal `logpdf` is $-z^2/2 - \log(\sigma\sqrt{2\pi})$, not $\log$ of the density).
 
 - `std` is `sqrt(var)`.
+- `rvs(n, cls_generator=...)` is the inverse transform `ppf(U)` with `U` strictly inside $(0, 1)$, so every distribution samples without its own code; it costs $n$ quantile calls.
 - A zero probability gives `-inf` from the log methods; a negative one is a bug upstream and raises `ValueError`, and NaN stays NaN.
 - `ppf` is itself a Template Method: the public `ppf` validates $q \in [0, 1]$ once for every distribution and calls the subclass's `_ppf`. `isf` validates its own $q$ first, so the error names the value the caller gave, and `interval` rejects a confidence outside $(0, 1)$.
 - `support` returns the two bounds `(lower, upper)` for every law, with `-inf` or `inf` where unbounded, as SciPy does.

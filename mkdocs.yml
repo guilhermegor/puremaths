@@ -24,6 +24,9 @@ nav:
               - Discrete distribution: probability/interface/discrete_distribution.md
               - Finite discrete distribution: probability/interface/finite_discrete_distribution.md
               - Continuous distribution: probability/interface/continuous_distribution.md
+          - Random generation:
+              - Generator: probability/random_generation/generator.md
+              - Normal sampling: probability/random_generation/normal_sampling.md
       - Linear algebra:
           - linear_algebra/index.md
           - Core operations: linear_algebra/core.md

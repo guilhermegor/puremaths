@@ -3,8 +3,12 @@
 from abc import abstractmethod
 import math
 
+import numpy as np
+from numpy.typing import NDArray
+
 from puremaths._internal.utils.probability_checks import check_probability, log_or_neg_inf
 from puremaths._internal.utils.typing import ABCTypeCheckerMeta
+from puremaths.probability.random_generation.generator import Generator
 
 
 __all__ = ["Distribution"]
@@ -78,6 +82,35 @@ class Distribution(metaclass=ABCTypeCheckerMeta):
         """
         check_probability(q, str_name="q")
         return self._ppf(q)
+
+    def rvs(self, int_size: int, *, cls_generator: Generator) -> NDArray[np.float64]:
+        """Return ``int_size`` random draws by inverse transform, ``ppf(U)`` [1]_.
+
+        ``U`` is uniform strictly inside ``(0, 1)``, so an unbounded law never returns an
+        infinite draw from an endpoint. Every distribution gets this from its ``ppf``; one with
+        a faster exact sampler overrides it.
+
+        Parameters
+        ----------
+        int_size : int
+            How many draws.
+        cls_generator : Generator
+            The source of uniforms; its state advances.
+
+        Raises
+        ------
+        ValueError
+            If ``int_size`` is negative.
+
+        References
+        ----------
+        .. [1] COSTA NETO, P. L. O.; CYMBALISTA, M. *Probabilidades: resumos
+           teóricos, exercícios resolvidos, exercícios propostos*. 2nd ed. rev.
+           São Paulo: Blucher, 2006. ISBN 978-85-212-0383-4.
+           Chap. 5, Sec. 5.1, p. 116 (Fig. 5.2).
+        """
+        arr_q = cls_generator.uniform(int_size)
+        return np.array([self.ppf(float_q) for float_q in arr_q.tolist()], dtype=np.float64)
 
     def std(self) -> float:
         """Return the standard deviation, ``sqrt(var)``."""
