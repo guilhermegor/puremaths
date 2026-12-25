@@ -20,6 +20,7 @@ STR_PACKAGE = "puremaths"
 
 def _layer_rows(str_page: str) -> dict[str, int]:
     """Return ``{part: row number}`` from the ``## Layers`` table of the architecture page."""
+    assert "\n## Layers\n" in str_page, "docs/architecture.md has no '## Layers' heading"
     str_section = str_page.split("\n## Layers\n", 1)[1].split("\n## ", 1)[0]
     return {
         str_part: int(cls_row.group(1))
@@ -28,7 +29,7 @@ def _layer_rows(str_page: str) -> dict[str, int]:
     }
 
 
-DICT_ROWS = {"_internal": 0, **_layer_rows(PATH_PAGE.read_text(encoding="utf-8"))}
+DICT_ROWS = {"_internal": -1, **_layer_rows(PATH_PAGE.read_text(encoding="utf-8"))}
 
 
 def _part_of(str_name: str) -> str | None:
@@ -62,19 +63,21 @@ DICT_IMPORTED_NAMES = {
 
 
 def _imported_parts(path_module: Path, *, list_package: list[str]) -> list[str]:
-    """Return the listed parts, and the split parents, that the module imports, once each."""
-    list_below = [
-        str_target.removesuffix(".*").removeprefix(STR_PACKAGE).removeprefix(".")
-        for cls_node in ast.walk(ast.parse(path_module.read_text(encoding="utf-8")))
-        if type(cls_node) in DICT_IMPORTED_NAMES
-        for str_target in DICT_IMPORTED_NAMES[type(cls_node)](cls_node, list_package)
-        if str_target.split(".")[0] == STR_PACKAGE
-    ]
+    """Return what the module imports from the package, once each.
+
+    A target inside a listed part is named by the part; any other keeps its own dotted name,
+    so nothing from the package is skipped.
+    """
     return list(
         dict.fromkeys(
             _part_of(str_below) or str_below
-            for str_below in list_below
-            if _part_of(str_below) or _is_above_the_rows(str_below)
+            for cls_node in ast.walk(ast.parse(path_module.read_text(encoding="utf-8")))
+            if type(cls_node) in DICT_IMPORTED_NAMES
+            for str_target in DICT_IMPORTED_NAMES[type(cls_node)](cls_node, list_package)
+            if str_target.split(".")[0] == STR_PACKAGE
+            for str_below in [
+                str_target.removesuffix(".*").removeprefix(STR_PACKAGE).removeprefix(".")
+            ]
         )
     )
 
@@ -155,6 +158,8 @@ def test_layers_are_read_from_the_architecture_page() -> None:
         ("numerical/a.py", "import puremaths\n"),
         ("numerical/a.py", "from puremaths import *\n"),
         ("numerical/a.py", "from .. import *\n"),
+        ("numerical/a.py", "from puremaths.statistics import some_name\n"),
+        ("numerical/a.py", "from puremaths import some_name\n"),
     ],
 )
 def test_layers_reject_an_import_that_points_the_wrong_way(
@@ -190,6 +195,22 @@ def test_layers_reject_a_module_in_no_row(tmp_path: Path, *, str_module: str) ->
     """
     _plant(tmp_path, str_module=str_module)
     assert _layer_problems(tmp_path) == [f"{str_module} is in no row of the layer table"]
+
+
+def test_layers_allow_a_split_parent_to_import_internal(tmp_path: Path) -> None:
+    """``_internal`` is support code, so a package ``__init__.py`` above the rows may use it.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Where the throwaway tree is planted.
+    """
+    _plant(
+        tmp_path,
+        str_module="statistics/__init__.py",
+        str_source="from puremaths._internal.utils import arrays\n",
+    )
+    assert _layer_problems(tmp_path) == []
 
 
 def test_layers_allow_lower_rows_and_the_own_part(tmp_path: Path) -> None:
