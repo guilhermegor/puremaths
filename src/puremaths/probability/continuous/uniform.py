@@ -51,9 +51,26 @@ class Uniform(ContinuousDistribution):
         self._float_width = float_width
 
     def pdf(self, x: float) -> float:
-        """Return ``1 / (b - a)`` on ``[a, b]``, 0 outside."""
+        """Return ``1 / (b - a)`` on ``[a, b]``, 0 outside.
+
+        Raises
+        ------
+        OverflowError
+            If ``1 / (b - a)`` exceeds the ``float64`` range; ``logpdf`` still holds it.
+        """
         _check_point(x)
-        return 1.0 / self._float_width if self._float_low <= x <= self._float_high else 0.0
+        float_density = (
+            1.0 / self._float_width if self._float_low <= x <= self._float_high else 0.0
+        )
+        if math.isinf(float_density):
+            raise OverflowError("the density overflows float64")
+        return float_density
+
+    def logpdf(self, x: float) -> float:
+        """Return ``-log(b - a)`` on ``[a, b]``, ``-inf`` outside."""
+        _check_point(x)
+        bool_inside = self._float_low <= x <= self._float_high
+        return -math.log(self._float_width) if bool_inside else -math.inf
 
     def cdf(self, x: float) -> float:
         """Return ``(x - a) / (b - a)``, clipped to ``[0, 1]``."""

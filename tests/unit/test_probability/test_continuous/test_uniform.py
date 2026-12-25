@@ -50,6 +50,18 @@ def test_nan_raises(*, str_method: str) -> None:
         getattr(Uniform(float_low=0.0, float_high=1.0), str_method)(math.nan)
 
 
+def test_unrepresentable_density_raises() -> None:
+    """A density above the float range is an error, not ``inf``."""
+    with pytest.raises(OverflowError, match="density"):
+        Uniform(float_low=0.0, float_high=1e-310).pdf(0.0)
+
+
+def test_logpdf_of_a_tiny_width_is_finite() -> None:
+    """The logarithm of a density that overflows is representable."""
+    cls_law = Uniform(float_low=0.0, float_high=1e-310)
+    assert (cls_law.logpdf(0.0), cls_law.logpdf(1.0)) == (-math.log(1e-310), -math.inf)
+
+
 def test_unrepresentable_variance_raises() -> None:
     """A variance above the float range is an error, not ``inf``."""
     with pytest.raises(OverflowError):

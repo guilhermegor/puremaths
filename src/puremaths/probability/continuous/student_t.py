@@ -38,6 +38,16 @@ class StudentT(ContinuousDistribution):
         NaN point or a ``q`` outside ``[0, 1]``.
     ArithmeticError
         From the quantiles, when the result is outside the ``float64`` range.
+
+    Notes
+    -----
+    The density and the incomplete beta form of the distribution function are those of [1]_. Their
+    rearrangement here, to avoid cancellation and overflow, follows no particular source.
+
+    References
+    ----------
+    .. [1] WIKIPEDIA. *Student's t-distribution*.
+       https://en.wikipedia.org/wiki/Student%27s_t-distribution
     """
 
     _TUPLE_SUPPORT = (-math.inf, math.inf)
@@ -54,9 +64,9 @@ class StudentT(ContinuousDistribution):
         if float_scaled <= 1.0:
             float_log_base = math.log1p(float_scaled * float_scaled)
         else:
-            float_log_base = 2.0 * math.log(float_scaled) + math.log1p(
-                1.0 / float_scaled / float_scaled
-            )
+            float_log_base = 2.0 * (
+                math.log(abs(x)) - 0.5 * math.log(self._float_degrees)
+            ) + math.log1p(1.0 / float_scaled / float_scaled)
         return (
             -(self._float_degrees + 1.0) / 2.0 * float_log_base
             - 0.5 * math.log(self._float_degrees)

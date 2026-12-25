@@ -109,3 +109,41 @@ def test_nan_raises(*, str_method: str) -> None:
     """NaN input is invalid."""
     with pytest.raises(ValueError, match="must"):
         getattr(ChiSquared(float_degrees_of_freedom=3.0), str_method)(math.nan)
+
+
+@pytest.mark.parametrize(
+    ("float_degrees", "float_log_density"),
+    [(0.5, math.inf), (2.0, math.log(0.5)), (3.0, -math.inf)],
+)
+def test_log_density_at_zero(*, float_degrees: float, float_log_density: float) -> None:
+    """The logarithm of the three densities at 0."""
+    assert ChiSquared(float_degrees_of_freedom=float_degrees).logpdf(0.0) == float_log_density
+
+
+def test_log_density_far_beyond_the_mode_is_finite() -> None:
+    """There ``(x - v) / v`` overflows, though the log density is about ``-x / 2``."""
+    cls_law = ChiSquared(float_degrees_of_freedom=1e-3)
+    assert cls_law.logpdf(1e308) == pytest.approx(-5e307, rel=1e-12)
+
+
+def test_density_above_the_float_range_raises() -> None:
+    """Next to 0 the density with ``v`` below 2 exceeds the largest float."""
+    with pytest.raises(OverflowError):
+        ChiSquared(float_degrees_of_freedom=1e-3).pdf(1e-320)
+
+
+@pytest.mark.parametrize(
+    ("str_method", "float_argument", "float_expected", "float_tolerance"),
+    [
+        ("cdf", 99980000.0, 0.078642683798351603, 5e-7),
+        ("sf", 100040000.0, 0.0023412791324203857, 5e-7),
+        ("ppf", 1e-6, 99932790.824860092, 1e-10),
+    ],
+)
+def test_large_degrees_of_freedom_match_the_reference(
+    *, str_method: str, float_argument: float, float_expected: float, float_tolerance: float
+) -> None:
+    """At ``v = 1e8``; the values were computed with mpmath at 40 digits."""
+    cls_law = ChiSquared(float_degrees_of_freedom=1e8)
+    float_got = getattr(cls_law, str_method)(float_argument)
+    assert float_got == pytest.approx(float_expected, rel=float_tolerance, abs=0.0)

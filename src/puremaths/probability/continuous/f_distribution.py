@@ -43,6 +43,16 @@ class FDistribution(ContinuousDistribution):
         NaN point or a ``q`` outside ``[0, 1]``.
     ArithmeticError
         From the quantiles, when the result is outside the ``float64`` range.
+
+    Notes
+    -----
+    The density and the incomplete beta form of the distribution function are those of [1]_. Their
+    rearrangement here, to avoid cancellation and overflow, follows no particular source.
+
+    References
+    ----------
+    .. [1] WIKIPEDIA. *F-distribution*.
+       https://en.wikipedia.org/wiki/F-distribution
     """
 
     _TUPLE_SUPPORT = (0.0, math.inf)
@@ -133,7 +143,11 @@ class FDistribution(ContinuousDistribution):
         return self._masses(x)[0]
 
     def sf(self, x: float) -> float:
-        """Return ``I_(1-y)(v2/2, v1/2)``, computed directly in the upper tail."""
+        """Return ``I_(1-y)(v2/2, v1/2)``.
+
+        A small upper tail is computed directly; near the centre of the law the value can be
+        the complement of the lower side.
+        """
         _check_point(x)
         if x <= 0.0 or x == math.inf:
             return float(x <= 0.0)

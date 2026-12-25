@@ -14,8 +14,8 @@ $1 < \nu \le 2$.
 ## From formula to code
 
 `float_degrees_of_freedom` is $\nu$, SciPy's `df`, in $[10^{-3}, 10^8]$; outside it the class
-raises `ValueError`. Each tail is computed from the incomplete beta directly, never as
-$1 - \text{cdf}$. $\ln B$ uses Stirling's series, so large $\nu$ does not cancel. Quantiles
+raises `ValueError`. A small tail is computed from the incomplete beta directly; near the
+centre of the law, where the other side converges faster, a value is its complement. $\ln B$ uses Stirling's series, so large $\nu$ does not cancel. Quantiles
 bisect the floats of $[0, \infty]$ and use the symmetry.
 
 Observed relative error, by random sampling and not a proof:
@@ -24,7 +24,7 @@ Observed relative error, by random sampling and not a proof:
 |---|---|---|
 | up to $10^4$ | $10^{-11}$ | $10^{-10}$ |
 | up to $10^6$ | $10^{-11}$ | $10^{-8}$ |
-| up to $10^8$ | $10^{-11}$ | $10^{-7}$ |
+| up to $10^8$ | $10^{-11}$ | $10^{-6}$ |
 
 The density was compared with mpmath and the rest with SciPy. A quantile inverts `cdf` or `sf`,
 so it carries their error. A quantile beyond the `float64` range, as for tiny $\nu$, raises

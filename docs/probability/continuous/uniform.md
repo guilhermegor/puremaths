@@ -15,7 +15,9 @@ Source: Costa Neto & Cymbalista, *Probabilidades*, chap. 5, sec. 1.
 `float_low` is $a$ and `float_high` is $b$; SciPy takes a width instead,
 `scipy.stats.uniform(loc=a, scale=b - a)`. `ppf` and `isf` measure from the nearer end, so
 both ends are exact. The domain is any finite $a < b$ with a finite width; results carry
-ordinary rounding error. A variance beyond the `float64` range raises `OverflowError`.
+ordinary rounding error. A variance, or a density
+for a width below about $5.6 \times 10^{-309}$, beyond the `float64` range raises
+`OverflowError`; `logpdf` still holds that density.
 
 ## Usage
 

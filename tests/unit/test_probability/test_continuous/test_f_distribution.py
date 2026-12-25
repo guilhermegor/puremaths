@@ -153,3 +153,35 @@ def test_nan_raises(*, str_method: str) -> None:
     """NaN input is invalid."""
     with pytest.raises(ValueError, match="must"):
         getattr(_law(3.0, float_denominator=5.0), str_method)(math.nan)
+
+
+@pytest.mark.parametrize(
+    ("float_numerator", "float_log_density"),
+    [(0.5, math.inf), (2.0, 0.0), (3.0, -math.inf)],
+)
+def test_log_density_at_zero(*, float_numerator: float, float_log_density: float) -> None:
+    """The logarithm of the three densities at 0."""
+    assert _law(float_numerator, float_denominator=5.0).logpdf(0.0) == float_log_density
+
+
+def test_density_above_the_float_range_raises() -> None:
+    """Next to 0 the density with ``v1`` below 2 exceeds the largest float."""
+    with pytest.raises(OverflowError):
+        _law(1e-3, float_denominator=5.0).pdf(1e-320)
+
+
+@pytest.mark.parametrize(
+    ("float_denominator", "str_method", "float_argument", "float_expected"),
+    [
+        (1e8, "cdf", 0.9995, 0.0061987153830262481),
+        (1e8, "sf", 1.001, 2.9038936209617248e-7),
+        (10.0, "ppf", 0.95, 2.5378784344871829),
+    ],
+)
+def test_large_degrees_of_freedom_match_the_reference(
+    *, float_denominator: float, str_method: str, float_argument: float, float_expected: float
+) -> None:
+    """With ``v1 = 1e8``; the values were computed with mpmath at 40 digits."""
+    cls_law = _law(1e8, float_denominator=float_denominator)
+    float_got = getattr(cls_law, str_method)(float_argument)
+    assert float_got == pytest.approx(float_expected, rel=2e-7, abs=0.0)

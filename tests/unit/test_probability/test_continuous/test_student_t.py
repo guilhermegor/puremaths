@@ -132,3 +132,27 @@ def test_nan_raises(*, str_method: str) -> None:
     """NaN input is invalid."""
     with pytest.raises(ValueError, match="must"):
         getattr(StudentT(float_degrees_of_freedom=3.0), str_method)(math.nan)
+
+
+def test_log_density_far_out_with_small_degrees_of_freedom_is_finite() -> None:
+    """There ``x / sqrt(v)`` overflows, though the log density is about ``-713``."""
+    cls_law = StudentT(float_degrees_of_freedom=1e-3)
+    float_slope = cls_law.logpdf(1e308) - cls_law.logpdf(1e300)
+    assert float_slope == pytest.approx(-1.001 * 8 * math.log(10), rel=1e-12)
+
+
+@pytest.mark.parametrize(
+    ("str_method", "float_argument", "float_expected"),
+    [
+        ("cdf", -3.0, 0.0013498983640187472),
+        ("sf", 5.0, 2.866520550633643e-7),
+        ("ppf", 0.975, 1.9599640082627668),
+    ],
+)
+def test_large_degrees_of_freedom_match_the_reference(
+    *, str_method: str, float_argument: float, float_expected: float
+) -> None:
+    """At ``v = 1e8``; the values were computed with mpmath at 40 digits."""
+    cls_law = StudentT(float_degrees_of_freedom=1e8)
+    float_got = getattr(cls_law, str_method)(float_argument)
+    assert float_got == pytest.approx(float_expected, rel=5e-7, abs=0.0)

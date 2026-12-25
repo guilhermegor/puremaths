@@ -35,6 +35,16 @@ class ChiSquared(ContinuousDistribution):
         NaN point or a ``q`` outside ``[0, 1]``.
     ArithmeticError
         From the quantiles, when the result is outside the ``float64`` range.
+
+    Notes
+    -----
+    The density and the incomplete gamma form of the distribution function are those of [1]_. Their
+    rearrangement here, to avoid cancellation and overflow, follows no particular source.
+
+    References
+    ----------
+    .. [1] WIKIPEDIA. *Chi-squared distribution*.
+       https://en.wikipedia.org/wiki/Chi-squared_distribution
     """
 
     _TUPLE_SUPPORT = (0.0, math.inf)
@@ -51,13 +61,14 @@ class ChiSquared(ContinuousDistribution):
             return log_or_neg_inf(self.pdf(x))
         float_shape = self._float_degrees / 2.0
         float_excess = (x - self._float_degrees) / self._float_degrees
-        float_log_ratio = (
-            math.log1p(float_excess)
+        float_power = (
+            float_shape * (math.log1p(float_excess) - float_excess)
             if abs(float_excess) < _NEAR_MODE
-            else math.log(x) - math.log(self._float_degrees)
+            else float_shape * (math.log(x) - math.log(self._float_degrees))
+            - (x / 2.0 - float_shape)
         )
         return (
-            float_shape * (float_log_ratio - float_excess)
+            float_power
             + 0.5 * math.log(float_shape / (2.0 * math.pi))
             - _stirling_tail(float_shape)
             - math.log(x)
