@@ -7,3 +7,4 @@ Probability distributions behind one SciPy-style interface (`pdf`, `pmf`, `cdf`,
 | [Distribution](interface/distribution.md) | The base class and the generic defaults every distribution inherits |
 | [Discrete distribution](interface/discrete_distribution.md) | The base class for distributions with a pmf |
 | [Continuous distribution](interface/continuous_distribution.md) | The base class for distributions with a pdf |
+| [Joint discrete distribution](multivariate/joint_discrete.md) | Marginals, conditionals and covariance from a joint table |
