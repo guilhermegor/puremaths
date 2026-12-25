@@ -7,17 +7,15 @@ Branch `feat/14-nonlinear-least-squares`.
 - [x] `numerical/least_squares.py`: `gauss_newton`, `levenberg_marquardt`, `LeastSquaresResult`.
 - [x] Tests: exponential decay recovery, `scipy.optimize.curve_fit` oracle, failure paths.
 - [x] Page `docs/numerical/least_squares.md` and runnable example.
+- [x] `origin/main` merged: the local `VectorInput` annotation is gone (#84), and the shared
+      array-input tests cover both solvers.
 
 ## Open
 
 - [ ] Open the PR (#60 is merged, `origin/main` is merged into the branch).
-- [ ] `type_checker` rejects a tuple passed as `ArrayLike` on Python 3.11, in every public
-      function annotated so (for example `arithmetic_mean((1.0, 2.0))`). This module widens its
-      own annotations (`VectorInput`); the checker itself needs the fix.
-- [ ] Share once #53 (`linear_algebra`), #57 and #72 merge: `_triangularise` / `_back_substitute`
+- [ ] Share now that #53, #57 and #72 are merged: `_triangularise` / `_back_substitute`
       (a QR belongs in `linear_algebra`), the finite-difference Jacobian (#57
       `_central_jacobian`, #72 step rule), and `_norm`, `_require_finite`, `_require_shape`.
-- [ ] Result type convention is pending #64.
 
 ## Decisions
 

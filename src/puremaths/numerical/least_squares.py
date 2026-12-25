@@ -19,7 +19,6 @@ from puremaths._internal.utils.typing import TypeChecker, type_checker
 
 
 ModelFunction = Callable[[NDArray[np.float64], NDArray[np.float64]], ArrayLike]
-VectorInput = ArrayLike | tuple[float, ...]
 
 FLOAT_DEFAULT_TOL = 1e-10
 INT_DEFAULT_MAX_ITER = 200
@@ -395,9 +394,9 @@ def _iterate(
 def _fit(
     model: ModelFunction,
     *,
-    xdata: VectorInput,
-    ydata: VectorInput,
-    p0: VectorInput,
+    xdata: ArrayLike,
+    ydata: ArrayLike,
+    p0: ArrayLike,
     jac: ModelFunction | None,
     tol: float,
     max_iter: int,
@@ -428,9 +427,9 @@ def _fit(
 def gauss_newton(
     model: ModelFunction,
     *,
-    xdata: VectorInput,
-    ydata: VectorInput,
-    p0: VectorInput,
+    xdata: ArrayLike,
+    ydata: ArrayLike,
+    p0: ArrayLike,
     jac: ModelFunction | None = None,
     tol: float = FLOAT_DEFAULT_TOL,
     max_iter: int = INT_DEFAULT_MAX_ITER,
@@ -450,11 +449,11 @@ def gauss_newton(
     model : ModelFunction
         ``model(xdata, parameters)`` returns the ``m`` predictions; both arguments arrive as
         float arrays.
-    xdata : VectorInput
+    xdata : ArrayLike
         Independent variable, any shape the model accepts.
-    ydata : VectorInput
+    ydata : ArrayLike
         Vector of ``m`` observations.
-    p0 : VectorInput
+    p0 : ArrayLike
         Vector of ``n <= m`` starting parameters.
     jac : ModelFunction | None
         ``jac(xdata, parameters)`` returns the ``m x n`` derivatives of the model. When
@@ -476,6 +475,9 @@ def gauss_newton(
 
     Raises
     ------
+    TypeError
+        If ``xdata``, ``ydata``, ``p0`` or the output of ``model`` or ``jac`` holds complex
+        values, or an input is a ``dict`` or a ``set``.
     ValueError
         If an input, a residual or the Jacobian is not finite or has the wrong shape, if
         ``m < n``, if the Jacobian is rank deficient, or the options are invalid.
@@ -513,9 +515,9 @@ def gauss_newton(
 def levenberg_marquardt(
     model: ModelFunction,
     *,
-    xdata: VectorInput,
-    ydata: VectorInput,
-    p0: VectorInput,
+    xdata: ArrayLike,
+    ydata: ArrayLike,
+    p0: ArrayLike,
     jac: ModelFunction | None = None,
     tol: float = FLOAT_DEFAULT_TOL,
     max_iter: int = INT_DEFAULT_MAX_ITER,
@@ -535,11 +537,11 @@ def levenberg_marquardt(
     model : ModelFunction
         ``model(xdata, parameters)`` returns the ``m`` predictions; both arguments arrive as
         float arrays.
-    xdata : VectorInput
+    xdata : ArrayLike
         Independent variable, any shape the model accepts.
-    ydata : VectorInput
+    ydata : ArrayLike
         Vector of ``m`` observations.
-    p0 : VectorInput
+    p0 : ArrayLike
         Vector of ``n <= m`` starting parameters.
     jac : ModelFunction | None
         ``jac(xdata, parameters)`` returns the ``m x n`` derivatives of the model. When
@@ -563,6 +565,9 @@ def levenberg_marquardt(
 
     Raises
     ------
+    TypeError
+        If ``xdata``, ``ydata``, ``p0`` or the output of ``model`` or ``jac`` holds complex
+        values, or an input is a ``dict`` or a ``set``.
     ValueError
         If an input, the residual at ``p0`` or a Jacobian is not finite or has the wrong
         shape, if ``m < n``, if the Jacobian at the returned parameters is rank deficient,

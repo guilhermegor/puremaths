@@ -76,13 +76,14 @@ Names are whole words, never abbreviations. A folder is created by the first PR 
 module in it, so the list above is the target layout, not what exists today.
 
 Dependencies run one way: `linear_algebra` → `special`, `numerical` → `probability` →
-`statistics`. A subpackage may import any subpackage below it, directly or not (`statistics`
+`statistics.descriptive` → `metrics` → `regression` → `statistics.estimation` →
+`statistics.inference`. A subpackage may import any subpackage below it, directly or not (`statistics`
 may import `special` or `linear_algebra`), never one beside or above it: `special` and
 `numerical` do not import each other. `linear_algebra` is the bottom layer and imports no other
 subpackage, only the NumPy container and `_internal`, so multivariate Newton in `numerical` and
 covariance matrices in `statistics` can use its solvers. `regression` (#30) and `metrics` (#21)
-are on the roadmap but not created yet; each takes its place in this graph in the PR that
-creates it.
+are on the roadmap but not created yet. The [architecture page](docs/architecture.md) holds the
+layers, patterns, errors and numerical contract (#75).
 
 **A package holds subpackages or modules, never both** (besides `__init__.py`);
 `tests/unit/test_package_layout.py` enforces it. **No flat re-exports:** a parent package's
@@ -102,6 +103,9 @@ shadows Python's `statistics` once pytest puts `tests/unit` on `sys.path`.
   prefer **module-level functions** over a utility class. A private/shared base class gets
   its **own** `_`-prefixed file (`_base_reader.py`) — never share a module with a public
   class.
+- **Result types are exempt from that rule.** A frozen dataclass that only carries a result,
+  with no behaviour of its own, lives in the module of the functions that return it (#64). When several modules of a folder
+  return it, it lives in a private module of that folder, re-exported by its `__init__.py`.
 - **Separate I/O from logic**: pure functions in the core, side effects at the edges.
 - Reach for a class only when there is **state + lifecycle**, **interface conformance**, or
   **dependency injection** — otherwise a module of functions is the right shape.
@@ -210,11 +214,13 @@ specification and a test oracle, never an implementation.
   algorithmic half of numpy (`linalg`, `random`, `polynomial`, `fft`, `std`, `var`, `cov`,
   `corrcoef`, `percentile`, `quantile`, `median`, `polyfit`, `interp`, `gradient`, `trapz`,
   `trapezoid`). `banned-api` also catches attribute access such as `np.linalg.solve`.
-- **Allowed in `tests/`** as oracles: the same libraries. None is declared yet; the PR whose
-  test first needs one adds it with `poetry add --group dev <package>`.
+- **Allowed in `tests/`** as oracles: the same libraries. `scipy` is in the dev group
+  (Python below 3.15); for any other, the PR whose test first needs it adds it with
+  `poetry add --group dev <package>`.
 - **Inputs:** route every vector argument through
   `puremaths._internal.utils.arrays.as_float_array`, which accepts list, tuple, nested lists,
-  `range` and `ndarray`, and rejects `dict` and `set` with `TypeError`.
+  `range` and `ndarray`, and rejects `dict`, `set` and complex values with `TypeError`.
+  Numeric strings (`["1.5"]`) are converted. Do not add a local complex check in a module.
 - Signatures use `float`, never `Decimal`: these values approximate irrationals, and the
   dominant error is the method's truncation error, not decimal representation.
 

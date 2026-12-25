@@ -216,6 +216,24 @@ def test_solver_invalid_callable_output_raises(
         solver(model, xdata=[0.0, 1.0, 2.0], ydata=[1.0, 2.0, 2.5], p0=[1.0, 1.0], jac=jac)
 
 
+@SOLVERS
+@pytest.mark.parametrize(
+    ("model", "jac"),
+    [
+        (lambda x, p: MODELS["line"](x, p) + 1j, None),
+        (lambda x, p: MODELS["line"](x, p).astype(np.complex128), None),
+        (MODELS["line"], lambda x, p: MODELS["line_jacobian"](x, p) + 0j),
+    ],
+    ids=["model", "model-zero-imaginary", "jacobian"],
+)
+def test_solver_complex_callable_output_raises(
+    *, solver: Callable, model: Callable, jac: Callable | None
+) -> None:
+    """A model or Jacobian returning complex values is refused."""
+    with pytest.raises(TypeError, match="complex values are not accepted"):
+        solver(model, xdata=[0.0, 1.0, 2.0], ydata=[1.0, 2.0, 2.5], p0=[1.0, 1.0], jac=jac)
+
+
 @pytest.mark.parametrize("damping", [0.0, -1.0, np.inf, np.nan])
 def test_levenberg_marquardt_invalid_damping_raises(damping: float) -> None:
     """Levenberg marquardt invalid damping raises."""

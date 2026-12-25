@@ -49,6 +49,7 @@ $\lVert r(p) \rVert^2$. Sections and equations below are those of
   parameters it returns.
 - With $m = n$ there are no degrees of freedom and the covariance is all `inf`. With $m < n$ the
   call raises.
+- Complex data, start, model or Jacobian values raise `TypeError`, even with a zero imaginary part.
 - NaN or infinite data, start, Jacobian or residual at the start raise. Gauss–Newton also raises
   when a step leads to a non-finite residual.
 - Running out of `max_iter` does not raise: `converged` is `False`.
