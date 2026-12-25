@@ -10,4 +10,7 @@ Probability distributions behind one SciPy-style interface (`pdf`, `pmf`, `cdf`,
 | [Bernoulli](discrete/bernoulli.md) | One trial that succeeds or fails |
 | [Binomial](discrete/binomial.md) | Successes in `n` independent trials |
 | [Geometric](discrete/geometric.md) | Trials up to the first success |
+| [Discrete uniform](discrete/discrete_uniform.md) | Equal mass on equally spaced points |
+| [Pascal](discrete/pascal.md) | Trials up to the r-th success |
+| [Hypergeometric](discrete/hypergeometric.md) | Successes in draws without replacement |
 | [Poisson](discrete/poisson.md) | Events in an interval at a constant rate |

@@ -29,6 +29,9 @@ nav:
               - Binomial: probability/discrete/binomial.md
               - Geometric: probability/discrete/geometric.md
               - Poisson: probability/discrete/poisson.md
+              - Discrete uniform: probability/discrete/discrete_uniform.md
+              - Pascal: probability/discrete/pascal.md
+              - Hypergeometric: probability/discrete/hypergeometric.md
       - Linear algebra:
           - linear_algebra/index.md
           - Core operations: linear_algebra/core.md
