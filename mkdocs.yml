@@ -15,10 +15,10 @@ nav:
       - Numerical methods:
           - numerical/index.md
           - Interpolation: numerical/interpolation.md
-          - Root finding: numerical/root_finding.md
-          - Differentiation: numerical/differentiation.md
           - Sequences: numerical/sequences.md
           - Series: numerical/series.md
+          - Root finding: numerical/root_finding.md
+          - Differentiation: numerical/differentiation.md
       - Probability:
           - probability/index.md
           - Distribution interface:

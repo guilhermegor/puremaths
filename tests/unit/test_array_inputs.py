@@ -267,6 +267,8 @@ DICT_ARGUMENTS = {
     "float_slope_start": 1.0,
     "float_slope_end": 1.0,
     "func": math.exp,
+    "order": 3,
+    "n": 10,
     "array_input": ARRAY_DATA,
     "array_x": ARRAY_DATA,
     "array_y": ARRAY_DATA**2,
@@ -291,8 +293,6 @@ DICT_ARGUMENTS = {
     "float_tolerance": 0.5,
     "int_exponent": 3,
     "int_size": 3,
-    "order": 3,
-    "n": 10,
 }
 DICT_CASTS = {float: (np.float64, np.float32), int: (np.int64, np.int8), bool: (np.bool_,)}
 DICT_INTEGRAL = {
