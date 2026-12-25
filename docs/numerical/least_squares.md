@@ -30,6 +30,13 @@ $\lVert r(p) \rVert^2$. Sections and equations below are those of
   `converged` is `True`, the Jacobian is compared with one at half the step; if a column changes
   by more than 1e-4 of its norm (beyond rounding), the fit is not reported as converged. This
   costs $2n$ extra model evaluations at each candidate solution. It is a check, not a proof.
+- The same step is coarse for a parameter that is large in size but has a small natural
+  scale, such as the midpoint of a transition stored as a date ordinal (about 738000,
+  step about 4.4 days). Subtract the origin from the data, or pass `jac`.
+- A large offset in `ydata` drowns the differences in rounding. Measured with unit noise on
+  a line and no `jac`: offsets up to $10^3$ converged in every trial; from $10^6$ many fits
+  end `converged=False` although the parameters are close (about $10^{-5}$ off at $10^6$,
+  $10^{-2}$ at $10^9$). At $10^{12}$ a slope is not resolved at all. Subtract the offset.
 - `model` and `jac` receive copies of `xdata` and of the parameters, and their outputs are
   copied, so a callback may work in place or reuse a buffer.
 - The damping update (accept when the residual norm does not grow, factor 10), the stopping rule,
@@ -39,20 +46,22 @@ $\lVert r(p) \rVert^2$. Sections and equations below are those of
   component must be at most `tol * abs(p_j)`, or move the model by less than 64 ulps of
   $\lVert y \rVert$ (which is what lets a parameter whose true value is zero converge). A zero
   residual also stops.
-- Levenberg–Marquardt keeps a step that does not increase $\lVert r \rVert$ (up to rounding) and
-  divides $\lambda$ by 10; otherwise, a non-finite residual included, it multiplies $\lambda$ by 10.
+- Levenberg–Marquardt keeps a step that does not increase $\lVert r \rVert$ (up to rounding, 4
+  ulps of $\lVert y \rVert$) and divides $\lambda$ by 10; otherwise, a non-finite residual or
+  Jacobian included, it multiplies $\lambda$ by 10.
   `iterations` counts both kinds.
 - A rank-deficient Jacobian raises `ValueError` rather than returning a meaningless covariance.
   A column counts as dependent when its distance to the span of the earlier ones is at most
-  $10^{-8}$ of its length (finite differences) or $m \varepsilon$ (analytic `jac`). The columns
-  are not pivoted. Gauss–Newton raises at any iterate; Levenberg–Marquardt only for the
-  parameters it returns.
+  $10^{-8}$ of its length (finite differences) or $\max(m, 64)\, \varepsilon$ (analytic `jac`). The columns
+  are not pivoted. Gauss–Newton raises at any iterate it has to step from;
+  Levenberg–Marquardt only at a converged point.
 - With $m = n$ there are no degrees of freedom and the covariance is all `inf`. With $m < n$ the
   call raises.
 - Complex data, start, model or Jacobian values raise `TypeError`, even with a zero imaginary part.
 - NaN or infinite data, start, Jacobian or residual at the start raise. Gauss–Newton also raises
   when a step leads to a non-finite residual.
-- Running out of `max_iter` does not raise: `converged` is `False`.
+- Running out of `max_iter` does not raise: `converged` is `False`, and the covariance is all
+  `inf` if the Jacobian there is rank deficient.
 
 ## Usage
 

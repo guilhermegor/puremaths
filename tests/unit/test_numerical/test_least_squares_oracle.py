@@ -18,7 +18,7 @@ from puremaths.numerical.least_squares import gauss_newton, levenberg_marquardt
 
 INT_SEEDS = 40
 RTOL = 1e-5
-INT_MIN_CONVERGED = 200
+DICT_MIN_CONVERGED = {"decay": 38, "logistic": 38, "sine": 34, "small_rate": 0}
 
 FAMILIES = {
     "decay": (
@@ -89,17 +89,13 @@ def _solve(solver: Callable, *, name: str, seed: int) -> bool | None:
     return None if parameters is None else _agrees_with_oracle(parameters, name=name, arr_y=arr_y)
 
 
-def test_converged_fits_agree_with_scipy_in_enough_cases() -> None:
-    """No converged fit disagrees with scipy, and enough fits converge to be compared."""
-    dict_outcomes = {
-        f"{solver.__name__}-{name}-{seed}": _solve(solver, name=name, seed=seed)
-        for solver in (gauss_newton, levenberg_marquardt)
-        for name in FAMILIES
-        for seed in range(INT_SEEDS)
-    }
-    list_disagreeing = [case for case, agrees in dict_outcomes.items() if agrees is False]
-    int_compared = sum(agrees is not None for agrees in dict_outcomes.values())
-    assert (list_disagreeing, int_compared >= INT_MIN_CONVERGED) == ([], True)
+@pytest.mark.parametrize("solver", [gauss_newton, levenberg_marquardt])
+@pytest.mark.parametrize("name", list(FAMILIES))
+def test_converged_fits_agree_with_scipy_in_enough_cases(*, solver: Callable, name: str) -> None:
+    """No converged fit disagrees with scipy; enough converge, except on ``small_rate``."""
+    list_outcomes = [_solve(solver, name=name, seed=seed) for seed in range(INT_SEEDS)]
+    int_compared = sum(agrees is not None for agrees in list_outcomes)
+    assert (list_outcomes.count(False), int_compared >= DICT_MIN_CONVERGED[name]) == (0, True)
 
 
 @pytest.mark.parametrize("name", list(FAMILIES))

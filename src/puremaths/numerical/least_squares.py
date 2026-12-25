@@ -31,6 +31,8 @@ FLOAT_DIFFERENCE_AGREEMENT = 1e-4
 INT_NOISE_ULPS = 100
 FLOAT_DIFFERENCE_RANK_TOL = 1e-8
 INT_ROUNDING_ULPS = 64
+INT_COST_ULPS = 4
+FLOAT_NOISE_SHARE = 0.1
 
 
 @dataclass(frozen=True)
@@ -63,6 +65,7 @@ class _Problem(NamedTuple):
     jacobian: Callable[[NDArray[np.float64]], NDArray[np.float64]]
     rank_tol: float
     floor: float
+    cost_slack: float
     tol: float
     is_reliable: Callable[[NDArray[np.float64], NDArray[np.float64]], bool]
 
@@ -203,7 +206,8 @@ def _advance_gauss_newton(problem: _Problem, *, state: _State) -> _State:
         raise ValueError(f"Jacobian is rank deficient at parameters {state.parameters}")
     arr_p = _require_finite(state.parameters + arr_step, name="Gauss-Newton iterate")
     arr_r = _require_finite(problem.residuals(arr_p), name="residuals at a Gauss-Newton iterate")
-    return _State(arr_p, arr_r, problem.jacobian(arr_p), state.damping)
+    arr_j = _require_finite(problem.jacobian(arr_p), name="Jacobian")
+    return _State(arr_p, arr_r, arr_j, state.damping)
 
 
 @type_checker
@@ -227,10 +231,15 @@ def _advance_levenberg_marquardt(problem: _Problem, *, state: _State) -> _State:
         else np.full_like(state.residuals, np.nan)
     )
     float_slack = 1 + state.residuals.size * sys.float_info.epsilon
-    if _norm(arr_res) <= _norm(state.residuals) * float_slack:
-        float_damping = max(state.damping / FLOAT_DAMPING_FACTOR, FLOAT_MIN_DAMPING)
-        return _State(arr_p, arr_res, problem.jacobian(arr_p), float_damping)
-    return state._replace(damping=min(state.damping * FLOAT_DAMPING_FACTOR, FLOAT_MAX_DAMPING))
+    bool_no_worse = _norm(arr_res) <= _norm(state.residuals) * float_slack + problem.cost_slack
+    arr_j = problem.jacobian(arr_p) if bool_no_worse else None
+    return (
+        state._replace(damping=min(state.damping * FLOAT_DAMPING_FACTOR, FLOAT_MAX_DAMPING))
+        if arr_j is None or not np.isfinite(arr_j).all()
+        else _State(
+            arr_p, arr_res, arr_j, max(state.damping / FLOAT_DAMPING_FACTOR, FLOAT_MIN_DAMPING)
+        )
+    )
 
 
 @type_checker
@@ -243,19 +252,26 @@ def _scale_inverse(
 
 
 @type_checker
-def _estimate_covariance(problem: _Problem, *, state: _State) -> NDArray[np.float64]:
-    """Return ``s**2 (J^T J)^-1`` with ``s**2 = ||r||**2 / (m - n)``."""
+def _estimate_covariance(
+    problem: _Problem, *, state: _State, converged: bool
+) -> NDArray[np.float64]:
+    """Return ``s**2 (J^T J)^-1`` with ``s**2 = ||r||**2 / (m - n)``.
+
+    A rank-deficient Jacobian raises at a converged point; where the budget ran out it
+    gives ``inf``.
+    """
     arr_scaled, arr_scale = _scale_columns(state.jacobian)
     int_m, int_n = arr_scaled.shape
     arr_r = _triangularise(arr_scaled, rhs=state.residuals)[0]
-    if not _is_full_rank(arr_r, rank_tol=problem.rank_tol):
+    bool_full_rank = _is_full_rank(arr_r, rank_tol=problem.rank_tol)
+    if converged and not bool_full_rank:
         raise ValueError(
             f"Jacobian is rank deficient at parameters {state.parameters}; "
             "the data do not determine them, so there is no covariance"
         )
     return (
         np.full((int_n, int_n), np.inf)
-        if int_m == int_n
+        if int_m == int_n or not bool_full_rank
         else _scale_inverse(
             arr_r, scale=arr_scale, sigma=_norm(state.residuals) / math.sqrt(int_m - int_n)
         )
@@ -291,13 +307,15 @@ def _matches_half_step(
     """Whether halving the difference step leaves every Jacobian column (nearly) unchanged.
 
     ``noise`` is the rounding error of the model values, which each column carries divided by
-    its step. A step too large for the parameter fails this test.
+    its step. A step too large for the parameter fails this test, and so does a column
+    that is mostly rounding noise, as with data of a very large offset.
     """
     arr_half = _central_jacobian(func, p=p, step=FLOAT_DIFFERENCE_STEP / 2)
     arr_floor = noise / (FLOAT_DIFFERENCE_STEP * np.maximum(1.0, np.abs(p)))
     return all(
         _norm(jacobian[:, j] - arr_half[:, j])
         <= FLOAT_DIFFERENCE_AGREEMENT * _norm(arr_half[:, j]) + arr_floor[j]
+        and arr_floor[j] <= FLOAT_NOISE_SHARE * _norm(arr_half[:, j])
         for j in range(p.size)
     )
 
@@ -366,9 +384,12 @@ def _build_problem(
     float_eps = sys.float_info.epsilon
     return _Problem(
         residuals=lambda p: y - predict(p),
-        jacobian=lambda p: _require_finite(differentiate(p), name="Jacobian"),
-        rank_tol=FLOAT_DIFFERENCE_RANK_TOL if jac is None else y.size * float_eps,
+        jacobian=differentiate,
+        rank_tol=FLOAT_DIFFERENCE_RANK_TOL
+        if jac is None
+        else max(y.size, INT_ROUNDING_ULPS) * float_eps,
         floor=INT_ROUNDING_ULPS * float_eps * _norm(y),
+        cost_slack=INT_COST_ULPS * float_eps * _norm(y),
         tol=tol,
         is_reliable=lambda p, j: (
             jac is not None or _matches_half_step(j, p=p, func=predict, noise=noise)
@@ -410,7 +431,8 @@ def _fit(
     _check_data(ydata=arr_y, p0=arr_p0)
     problem = _build_problem(model, x=arr_x, y=arr_y, jac=jac, tol=tol)
     arr_r0 = _require_finite(problem.residuals(arr_p0), name="residuals at p0")
-    start = _State(arr_p0, arr_r0, problem.jacobian(arr_p0), method.damping)
+    arr_j0 = _require_finite(problem.jacobian(arr_p0), name="Jacobian")
+    start = _State(arr_p0, arr_r0, arr_j0, method.damping)
     state, int_count, bool_converged = _iterate(
         problem, state=start, advance=method.advance, max_iter=max_iter
     )
@@ -419,7 +441,7 @@ def _fit(
         residuals=state.residuals,
         iterations=int_count,
         converged=bool_converged,
-        covariance=_estimate_covariance(problem, state=state),
+        covariance=_estimate_covariance(problem, state=state, converged=bool_converged),
     )
 
 
@@ -480,7 +502,8 @@ def gauss_newton(
         values, or an input is a ``dict`` or a ``set``.
     ValueError
         If an input, a residual or the Jacobian is not finite or has the wrong shape, if
-        ``m < n``, if the Jacobian is rank deficient, or the options are invalid.
+        ``m < n``, if the Jacobian is rank deficient where a step is needed or at a converged
+        point, or the options are invalid.
 
     Notes
     -----
@@ -570,7 +593,7 @@ def levenberg_marquardt(
         values, or an input is a ``dict`` or a ``set``.
     ValueError
         If an input, the residual at ``p0`` or a Jacobian is not finite or has the wrong
-        shape, if ``m < n``, if the Jacobian at the returned parameters is rank deficient,
+        shape, if ``m < n``, if the Jacobian at a converged point is rank deficient,
         or the options are invalid.
 
     Notes

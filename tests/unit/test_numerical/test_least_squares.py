@@ -172,7 +172,7 @@ def test_gauss_newton_step_into_a_non_finite_region_raises() -> None:
 def test_solver_unidentifiable_parameters_raise(solver: Callable) -> None:
     """Solver unidentifiable parameters raise."""
     with pytest.raises(ValueError, match="rank deficient"):
-        solver(MODELS["product"], xdata=[1.0, 2.0, 3.0], ydata=[2.0, 4.1, 5.9], p0=[1.0, 1.0])
+        solver(MODELS["product"], xdata=[1.0, 2.0, 3.0], ydata=[2.0, 4.0, 6.0], p0=[1.0, 2.0])
 
 
 @SOLVERS
@@ -315,3 +315,77 @@ def test_solver_step_too_large_does_not_report_convergence(
             lambda x, p: np.exp(-p[0] * x), xdata=arr_x, ydata=arr_y, p0=[start]
         ).converged
     assert bool_converged is False
+
+
+def test_levenberg_marquardt_exhausted_budget_at_rank_deficient_iterate_returns() -> None:
+    """Levenberg marquardt exhausted budget at rank deficient iterate returns."""
+    result = levenberg_marquardt(
+        MODELS["product"], xdata=[1.0, 2.0, 3.0], ydata=[2.0, 4.1, 5.9], p0=[1.0, 1.0]
+    )
+    assert (result.converged, bool(np.isinf(result.covariance).all())) == (False, True)
+
+
+@pytest.mark.filterwarnings("ignore:invalid value:RuntimeWarning")
+def test_levenberg_marquardt_rejects_a_step_with_a_non_finite_jacobian() -> None:
+    """Levenberg marquardt rejects a step with a non finite jacobian."""
+    arr_x = np.array([1.0, 2.0, 3.0])
+    result = levenberg_marquardt(MODELS["root"], xdata=arr_x, ydata=1e-3 * arr_x, p0=[4.0])
+    assert (result.converged, bool(0 < result.parameters[0] < 1e-2)) == (False, True)
+
+
+def _accepts_dependent_columns(solver: Callable, *, seed: int) -> bool:
+    """Whether a fit with exactly dependent analytic columns gets a finite covariance."""
+    rng = np.random.default_rng(seed)
+    arr_a, arr_b = rng.standard_normal((2, 3))
+    columns = np.column_stack((arr_a, arr_b, 3 * arr_a - 2 * arr_b))
+    with contextlib.suppress(ValueError):
+        result = solver(
+            lambda x, p: columns @ p,
+            xdata=arr_a,
+            ydata=rng.standard_normal(3),
+            p0=[0.0, 0.0, 0.0],
+            jac=lambda x, p: columns,
+            max_iter=1,
+        )
+        return bool(np.isfinite(result.covariance).all())
+    return False
+
+
+@SOLVERS
+def test_solver_dependent_analytic_columns_at_small_size_raise(solver: Callable) -> None:
+    """Solver dependent analytic columns at small size raise."""
+    assert not any(_accepts_dependent_columns(solver, seed=seed) for seed in range(300))
+
+
+@pytest.mark.parametrize("offset", [0.0, 1e3])
+def test_levenberg_marquardt_noisy_data_with_an_offset_converges(offset: float) -> None:
+    """Levenberg marquardt noisy data with an offset converges."""
+    arr_x = np.linspace(0, 1, 30)
+    list_converged = [
+        levenberg_marquardt(
+            MODELS["line"],
+            xdata=arr_x,
+            ydata=offset + 2 * arr_x + np.random.default_rng(seed).standard_normal(30),
+            p0=[offset, 2.4],
+        ).converged
+        for seed in range(20)
+    ]
+    assert all(list_converged)
+
+
+def _is_wrong_convergence(solver: Callable, *, seed: int) -> bool:
+    """Whether a line with a 1e12 offset is reported converged far from its slope."""
+    arr_x = np.linspace(0, 1, 30)
+    arr_noise = np.random.default_rng(seed).standard_normal(30)
+    with contextlib.suppress(ValueError):
+        result = solver(
+            MODELS["line"], xdata=arr_x, ydata=1e12 + 2 * arr_x + arr_noise, p0=[1e12, 2.4]
+        )
+        return bool(result.converged and abs(result.parameters[1] - 2) > 2)
+    return False
+
+
+@SOLVERS
+def test_solver_huge_offset_does_not_report_a_wrong_convergence(solver: Callable) -> None:
+    """Solver huge offset does not report a wrong convergence."""
+    assert not any(_is_wrong_convergence(solver, seed=seed) for seed in range(20))
