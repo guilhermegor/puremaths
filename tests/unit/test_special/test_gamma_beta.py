@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from puremaths.special.gamma_beta import (
+    _log_beta_scale,
     beta,
     gamma,
     log_beta,
@@ -659,3 +660,25 @@ def test_incomplete_beta_two_large_shapes_near_mean_match(
     assert regularized_incomplete_beta(float_a, float_b=float_b, float_x=float_x) == pytest.approx(
         float_expected, abs=1e-8
     )
+
+
+@pytest.mark.parametrize(
+    ("float_a", "float_b", "float_expected"),
+    [
+        (2.5, 99.0, -10.305639073488869),
+        (99.0, 2.5, -6.6268099552284341),
+        (99.0, 99.0, -133.6788070814222),
+        (101.0, 101.0, -136.44142047249631),
+        (2.5, 1e6, -33.337804667562361),
+        (1e6, 2.5, -20.438584841472242),
+        (1e-3, 5e7, -0.01830392715168579),
+        (5e7, 1e-3, 24.616984915222871),
+        (5e7, 5e7, -69314707.926715623),
+    ],
+)
+def test_incomplete_beta_scale_matches_the_reference(
+    float_a: float, *, float_b: float, float_expected: float
+) -> None:
+    """``ln (a B(a, b))`` on each side of the Stirling switch; mpmath values at 50 digits."""
+    float_got = _log_beta_scale(float_a, float_b=float_b)
+    assert float_got == pytest.approx(float_expected, rel=1e-13, abs=1e-13)

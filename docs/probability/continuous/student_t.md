@@ -28,7 +28,7 @@ Observed relative error, by random sampling and not a proof:
 
 The density was compared with mpmath and the rest with SciPy. A quantile inverts `cdf` or `sf`, so its relative error is theirs multiplied by
 $F(x) / (x f(x))$, or $S(x) / (x f(x))$ on the upper side, which is large where the
-density is flat next to 0 (about $2/\nu$ in the lower tail of chi-squared). It can
+law has little density for its mass (about $1/\nu$ in the far tails, where $S(x)$ falls like $x^{-\nu}$). It can
 therefore exceed their error. A quantile beyond the `float64` range, as for tiny $\nu$, raises
 `ArithmeticError`. The mean and variance are undefined for $\nu \le 1$ and raise `ValueError`.
 

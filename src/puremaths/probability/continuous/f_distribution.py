@@ -46,6 +46,9 @@ class FDistribution(ContinuousDistribution):
 
     Notes
     -----
+    ``ppf`` and ``isf`` are slow for large degrees of freedom: each call bisects, taking
+    about ten seconds with both degrees near 1e8.
+
     The density and the incomplete beta form of the distribution function are those of [1]_. Their
     rearrangement here, to avoid cancellation and overflow, follows no particular source.
 
@@ -154,7 +157,10 @@ class FDistribution(ContinuousDistribution):
         return self._masses(x)[1]
 
     def isf(self, q: float) -> float:
-        """Return the point with probability ``q`` above it, solved on ``sf`` for a small ``q``."""
+        """Return the point with probability ``q`` above it, solved on ``sf`` for a small ``q``.
+
+        Slow: each call bisects, taking about ten seconds with both degrees near 1e8.
+        """
         check_probability(q, str_name="q")
         return _positive_quantile(
             self.cdf, fn_sf=self.sf, float_mass_below=1.0 - q, float_mass_above=q

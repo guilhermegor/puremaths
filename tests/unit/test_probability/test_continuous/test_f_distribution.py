@@ -72,7 +72,7 @@ def test_random_arguments_agree_with_scipy_and_invert() -> None:
 def test_pdf_at_large_degrees_of_freedom_matches_the_reference() -> None:
     """The value was computed with mpmath at 60 digits."""
     cls_law = _law(1e8, float_denominator=1e8)
-    assert cls_law.pdf(1.0005) == pytest.approx(87.734621845996605, rel=1e-11)
+    assert cls_law.pdf(1.0005) == pytest.approx(87.734621845996605, rel=1e-11, abs=0.0)
 
 
 def test_cdf_next_to_zero_does_not_round_to_one() -> None:
@@ -81,7 +81,7 @@ def test_cdf_next_to_zero_does_not_round_to_one() -> None:
     The value was computed with mpmath at 60 digits; SciPy's ``sf`` returns 1 near here.
     """
     cls_law = _law(0.0035, float_denominator=86.0)
-    assert cls_law.cdf(1e-42) == pytest.approx(0.83580325929199696, rel=1e-12)
+    assert cls_law.cdf(1e-42) == pytest.approx(0.83580325929199696, rel=1e-12, abs=0.0)
 
 
 def test_far_tails_beyond_the_odds_range() -> None:

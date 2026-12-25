@@ -123,7 +123,7 @@ def test_log_density_at_zero(*, float_degrees: float, float_log_density: float) 
 def test_log_density_far_beyond_the_mode_is_finite() -> None:
     """There ``(x - v) / v`` overflows, though the log density is about ``-x / 2``."""
     cls_law = ChiSquared(float_degrees_of_freedom=1e-3)
-    assert cls_law.logpdf(1e308) == pytest.approx(-5e307, rel=1e-12)
+    assert cls_law.logpdf(1e308) == pytest.approx(-5e307, rel=1e-12, abs=0.0)
 
 
 def test_density_above_the_float_range_raises() -> None:

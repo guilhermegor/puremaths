@@ -14,7 +14,9 @@ def test_point_methods_match_scipy(*, str_method: str, float_x: float) -> None:
     """``U(-2, 5)`` equals SciPy's ``loc=-2, scale=7``, ends included."""
     cls_law = Uniform(float_low=-2.0, float_high=5.0)
     float_expected = getattr(stats.uniform(loc=-2.0, scale=7.0), str_method)(float_x)
-    assert getattr(cls_law, str_method)(float_x) == pytest.approx(float_expected, rel=1e-15)
+    assert getattr(cls_law, str_method)(float_x) == pytest.approx(
+        float_expected, rel=1e-15, abs=0.0
+    )
 
 
 @pytest.mark.parametrize("str_method", ["ppf", "isf"])

@@ -31,7 +31,7 @@ def test_quantiles_match_scipy(*, float_degrees: float, str_method: str, float_q
     cls_law = StudentT(float_degrees_of_freedom=float_degrees)
     float_expected = getattr(stats.t(float_degrees), str_method)(float_q)
     assert getattr(cls_law, str_method)(float_q) == pytest.approx(
-        float_expected, rel=1e-8, abs=1e-15
+        float_expected, rel=1e-8, abs=0.0
     )
 
 
@@ -59,14 +59,14 @@ def test_large_degrees_of_freedom_approach_the_normal(*, float_x: float) -> None
     """At ``v = 1e8`` the law is the standard normal to about ``x^4 / v``."""
     cls_law = StudentT(float_degrees_of_freedom=1e8)
     assert (cls_law.pdf(float_x), cls_law.sf(float_x)) == pytest.approx(
-        (stats.norm.pdf(float_x), stats.norm.sf(float_x)), rel=1e-5
+        (stats.norm.pdf(float_x), stats.norm.sf(float_x)), rel=1e-5, abs=0.0
     )
 
 
 def test_pdf_at_large_degrees_of_freedom_matches_the_reference() -> None:
     """The value was computed with mpmath at 60 digits."""
     cls_law = StudentT(float_degrees_of_freedom=1e8)
-    assert cls_law.pdf(3.0) == pytest.approx(0.0044318490988745194, rel=1e-13)
+    assert cls_law.pdf(3.0) == pytest.approx(0.0044318490988745194, rel=1e-13, abs=0.0)
 
 
 def test_far_tail_beyond_the_square_overflow() -> None:
@@ -138,7 +138,7 @@ def test_log_density_far_out_with_small_degrees_of_freedom_is_finite() -> None:
     """There ``x / sqrt(v)`` overflows, though the log density is about ``-713``."""
     cls_law = StudentT(float_degrees_of_freedom=1e-3)
     float_slope = cls_law.logpdf(1e308) - cls_law.logpdf(1e300)
-    assert float_slope == pytest.approx(-1.001 * 8 * math.log(10), rel=1e-12)
+    assert float_slope == pytest.approx(-1.001 * 8 * math.log(10), rel=1e-12, abs=0.0)
 
 
 @pytest.mark.parametrize(
