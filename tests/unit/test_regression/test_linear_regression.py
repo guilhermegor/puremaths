@@ -243,3 +243,17 @@ def test_linear_regression_predict_overflow_is_refused() -> None:
     cls_model = LinearRegression().fit(LIST_X, array_y=[10, 20, 30, 40, 50])
     with pytest.raises(ArithmeticError, match="not representable"):
         cls_model.predict([1e308])
+
+
+def test_linear_regression_exact_fit_of_tiny_observations_is_returned() -> None:
+    """Rounding noise below the normal range in the residuals is not a reason to refuse."""
+    array_x = np.arange(1.0, 7.0)
+    cls_model = LinearRegression().fit(array_x, array_y=1e-300 * (2.0 * array_x + 1.0))
+    assert cls_model.result.arr_coefficients == pytest.approx([1e-300, 2e-300], rel=1e-12, abs=0.0)
+
+
+def test_linear_regression_subnormal_standard_error_is_returned() -> None:
+    """A slope near ``1e-307`` has a subnormal, non-zero standard error."""
+    array_x = np.arange(1.0, 7.0)
+    cls_result = LinearRegression().fit(1e307 * array_x, array_y=[2, 4, 6, 8, 10, 12.1]).result
+    assert cls_result.arr_standard_errors[1] > 0.0

@@ -106,6 +106,21 @@ def _require_finite(arr_values: NDArray[np.float64]) -> NDArray[np.float64]:
 
 
 @type_checker
+def _scale_estimate(
+    arr_values: NDArray[np.float64], *, arr_exponents: NDArray[np.int64] | int
+) -> NDArray[np.float64]:
+    """Return ``arr_values * 2**arr_exponents`` for quantities that already carry rounding.
+
+    Overflow and a value flushed to zero are refused; a subnormal result may be rounded.
+    """
+    with np.errstate(over="ignore"):
+        arr_result = np.ldexp(arr_values, arr_exponents)
+    if not np.array_equal(arr_result == 0.0, arr_values == 0.0):
+        raise ArithmeticError("a result is not representable in float64")
+    return _require_finite(arr_result)
+
+
+@type_checker
 def _exponents(arr_values: NDArray[np.float64]) -> NDArray[np.int64]:
     """Return, per column, ``e`` with the largest ``|value| * 2**-e`` in ``[0.5, 1)``."""
     return np.asarray(np.frexp(np.abs(arr_values).max(axis=0))[1], dtype=np.int64)
@@ -331,7 +346,7 @@ def _standard_errors(
     if int_dof == 0:
         return None
     float_variance = float((cls_solution.arr_residuals**2).sum(axis=0)) / int_dof
-    return _rescale(
+    return _scale_estimate(
         math.sqrt(float_variance) * np.sqrt((arr_root**2).sum(axis=1)),
         arr_exponents=arr_exponents,
     )
@@ -355,7 +370,7 @@ def _build_result(
         arr_standard_errors=_standard_errors(
             cls_solution, arr_root=arr_root, arr_exponents=arr_exponents
         ),
-        arr_residuals=_rescale(cls_solution.arr_residuals, arr_exponents=cls_solution.int_y),
+        arr_residuals=_require_finite(np.ldexp(cls_solution.arr_residuals, cls_solution.int_y)),
         int_degrees_of_freedom=cls_solution.arr_residuals.size - arr_params.size,
         float_r_squared=_score(cls_solution, arr_y=arr_y),
     )

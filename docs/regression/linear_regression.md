@@ -14,7 +14,7 @@ With $n$ observations and a design matrix $X$ of $p$ parameters (a column of one
 - **Domain:** finite inputs, at least as many observations as parameters, full column rank. A dependent column raises `ValueError`. The test is relative to the rounding already in the data: a column that carries a large offset has fewer significant digits, so a near-copy of another column is refused sooner. With $n = p$ the standard errors are `None`, and with constant observations $R^2$ is `None`.
 - **Error:** on 200 random designs of up to five columns, with magnitudes and offsets from $10^{-6}$ to $10^{6}$, predictions agree with scikit-learn within $10^{-8}$ of the largest observation. Columns of magnitude $10^{-200}$ and $10^{200}$ keep a relative error below $10^{-12}$ in each coefficient on exact data.
 - Without an intercept, $R^2$ is still measured about the mean of the observations, as `puremaths.metrics.regression_metrics.r_squared` defines it.
-- A coefficient, error, residual or prediction that `float64` cannot hold raises `ArithmeticError`. Reading the model before `fit` raises `RuntimeError`.
+- A coefficient that `float64` cannot hold exactly raises `ArithmeticError`, and so does a standard error, residual or prediction that overflows, or a standard error that would become zero. Residuals and errors below the normal range are rounded. Reading the model before `fit` raises `RuntimeError`.
 
 ## Usage
 
