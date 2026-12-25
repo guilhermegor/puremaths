@@ -1,34 +1,43 @@
 """Property: on seeded cases across the float range, a result is right or the call raises.
 
-It is not a guarantee: ``solve`` can return zero for a representable unknown that these cases
-do not reach (issue #78).
-
 The oracle is exact ``Fraction`` arithmetic, for orders up to 3. "Right" means within the
 partial-pivoting backward-error bound, a small multiple of ``|L||U|``.
 
 The ``full`` pool spans the float range, where most systems raise. The ``moderate`` pool is
-there so that values are returned and checked at every order.
+there so that values are returned and checked at every order. The ``negligible`` pool, for
+``solve``, mixes subnormal and huge entries. ``determinant`` and ``matrix_rank`` are not run on
+it: float64 rounding itself, with no range limit, gets a few of its cases wrong.
 """
 
 import contextlib
 from fractions import Fraction
+from functools import reduce
 from itertools import combinations, permutations
 import math
 
 import numpy as np
 import pytest
 
-from puremaths.linear_algebra.core import determinant, matrix_rank, solve
+from puremaths.linear_algebra.core import (
+    _to_wide,
+    _wide_echelon,
+    determinant,
+    inverse,
+    matrix_rank,
+    solve,
+)
 
 
 DICT_EXPONENTS = {
     "full": (-1070, -1000, -540, -60, 0, 0, 0, 60, 540, 1000, 1023),
     "moderate": (-30, 0, 0, 30),
+    "negligible": (-1070, -1030, -515, -60, 0, 0, 0, 0, 60, 515, 996),
 }
 LIST_POOL_SEEDS = [("full", 0), ("full", 1), ("full", 2), ("full", 3)] + [
     ("moderate", 0),
     ("moderate", 1),
 ]
+LIST_SOLVE_POOL_SEEDS = LIST_POOL_SEEDS + [("negligible", int_seed) for int_seed in range(6)]
 FRACTION_TOLERANCE = Fraction(1, 10**9)
 FRACTION_TINY = Fraction(1, 2**1074)
 
@@ -194,7 +203,7 @@ def _rank_is_not_lost(arr_matrix: np.ndarray) -> bool:
     return int_rank is None or int_rank >= _exact_rank(arr_matrix)
 
 
-@pytest.mark.parametrize(("str_pool", "int_seed"), LIST_POOL_SEEDS)
+@pytest.mark.parametrize(("str_pool", "int_seed"), LIST_SOLVE_POOL_SEEDS)
 def test_solve_raises_or_is_right(*, str_pool: str, int_seed: int) -> None:
     """No silently wrong unknown on the seeded cases.
 
@@ -312,3 +321,171 @@ def test_moderate_pool_is_not_vacuous(*, int_order: int | None, float_share: flo
         if int_order in {None, len(b)}
     ]
     assert sum(x is not None for x in list_answers) >= float_share * len(list_answers)
+
+
+@pytest.mark.parametrize("int_seed", range(6))
+def test_negligible_pool_returns_and_raises(*, int_seed: int) -> None:
+    """The solve property sees both outcomes: enough values and enough refusals.
+
+    Parameters
+    ----------
+    int_seed : int
+        Seed of the random systems.
+    """
+    list_answers = [
+        _answer(lambda a=a, b=b: solve(a, arr_constants=b))
+        for a, b in _cases(int_seed, str_pool="negligible")
+    ]
+    int_returned = sum(x is not None for x in list_answers)
+    assert min(int_returned - 150, len(list_answers) - int_returned - 100) >= 0
+
+
+@pytest.mark.parametrize("fn_call", [determinant, matrix_rank])
+@pytest.mark.parametrize(("str_pool", "int_seed"), LIST_POOL_SEEDS)
+def test_determinant_and_rank_return_for_most_cases(
+    *, str_pool: str, int_seed: int, fn_call: object
+) -> None:
+    """Their properties are not vacuous: at least 95% of the calls return a value.
+
+    Parameters
+    ----------
+    str_pool : str
+        Key of the exponent pool.
+    int_seed : int
+        Seed of the random matrices.
+    fn_call : object
+        The function counted.
+    """
+    list_cases = _cases(int_seed, str_pool=str_pool)
+    int_returned = sum(_answer(lambda a=a: fn_call(a)) is not None for a, _ in list_cases)
+    assert int_returned >= 0.95 * len(list_cases)
+
+
+def _round_53(fraction_x: Fraction) -> Fraction:
+    """Round to 53 significant bits, ties to even, with no exponent limit."""
+    int_exponent = abs(fraction_x.numerator).bit_length() - fraction_x.denominator.bit_length()
+    fraction_unit = Fraction(2) ** (int_exponent - 53)
+    fraction_unit *= 2 ** (abs(fraction_x) >= fraction_unit * 2**53)
+    fraction_unit /= 2 ** (abs(fraction_x) < fraction_unit * 2**52)
+    return round(fraction_x / fraction_unit) * fraction_unit
+
+
+def _rounded_step(list_rows: list, *, int_k: int) -> list:
+    """Eliminate column ``int_k`` with partial pivoting, rounding every operation to 53 bits."""
+    int_p = max(range(int_k, len(list_rows)), key=lambda i: abs(list_rows[i][int_k]))
+    dict_swap = {int_k: int_p, int_p: int_k}
+    list_swapped = [list_rows[dict_swap.get(i, i)] for i in range(len(list_rows))]
+    list_pivot = list_swapped[int_k]
+    return list_swapped[: int_k + 1] + [
+        [
+            _round_53(a - _round_53(_round_53(row[int_k] / (list_pivot[int_k] or 1)) * u))
+            for a, u in zip(row, list_pivot, strict=True)
+        ]
+        for row in list_swapped[int_k + 1 :]
+    ]
+
+
+def _upper_wide(arr_matrix: np.ndarray) -> list:
+    """Return the upper triangle of the wide elimination as Fractions."""
+    tuple_work = _wide_echelon(
+        arr_matrix, int_columns=len(arr_matrix), tuple_bound=_to_wide(np.asarray(0.0))
+    )[0]
+    return [
+        Fraction(float(tuple_work[0][i, j])) * Fraction(2) ** int(tuple_work[1][i, j])
+        if tuple_work[0][i, j]
+        else Fraction(0)
+        for i in range(len(arr_matrix))
+        for j in range(i, len(arr_matrix))
+    ]
+
+
+@pytest.mark.parametrize("int_seed", range(3))
+def test_wide_elimination_rounds_like_float64_without_range_limits(*, int_seed: int) -> None:
+    """Bit for bit, on non-singular matrices mixing subnormal and huge entries.
+
+    Parameters
+    ----------
+    int_seed : int
+        Seed of the random matrices.
+    """
+    list_matrices = [
+        a for a, _ in _cases(int_seed, str_pool="negligible")[:250] if sum(_terms(_exact(a)))
+    ]
+    assert [
+        a
+        for a in list_matrices
+        if _upper_wide(a)
+        != [
+            x
+            for i, row in enumerate(
+                reduce(lambda rows, k: _rounded_step(rows, int_k=k), range(len(a)), _exact(a))
+            )
+            for x in row[i:]
+        ]
+    ] == []
+
+
+ARR_POINTS = np.arange(30.0)
+ARR_KERNEL = np.exp(-2.0 * (ARR_POINTS[:, None] - ARR_POINTS[None, :]) ** 2)
+
+
+@pytest.mark.parametrize("int_n", [20, 21, 30])
+def test_raw_gaussian_kernel_solves(*, int_n: int) -> None:
+    """Subnormal entries no longer make solve and inverse refuse.
+
+    Parameters
+    ----------
+    int_n : int
+        Order of the kernel.
+    """
+    arr_kernel = ARR_KERNEL[:int_n, :int_n]
+    np.testing.assert_allclose(
+        np.column_stack(
+            [solve(arr_kernel, arr_constants=ARR_POINTS[:int_n]), inverse(arr_kernel)]
+        ),
+        np.column_stack(
+            [np.linalg.solve(arr_kernel, ARR_POINTS[:int_n]), np.linalg.inv(arr_kernel)]
+        ),
+        rtol=1e-12,
+        atol=1e-12,
+    )
+
+
+@pytest.mark.parametrize(
+    ("fn_call", "list_expected"),
+    [
+        (
+            lambda: solve([[1, 1e-155, 0], [0, 1, 0], [1e-155, 0, 1]], arr_constants=[1, 1, 1]),
+            [1.0, 1.0, 1.0],
+        ),
+        (
+            lambda: solve([[0.49, 0.49], [0.49, -0.49]], arr_constants=[1e308, 0]),
+            [1e308 / 0.98, 1e308 / 0.98],
+        ),
+        (
+            lambda: solve([[1e308, 1e308], [-1e308, 1e308]], arr_constants=[1e308, 0.1]),
+            [0.5, 0.5],
+        ),
+        (
+            lambda: solve(
+                [[1, 0, 0], [0, 1e-15, 1], [1e-25, 0, 1e-15]], arr_constants=[1e-300, 0, 0]
+            ),
+            [1e-300, 1e-295, -1e-310],
+        ),
+        (lambda: determinant([[1, 1e-200, 0], [0, 1, 0], [1e-200, 0, 1]]), 1.0),
+        (lambda: matrix_rank([[1, 1e-200, 0], [0, 1, 0], [1e-200, 0, 1]]), 3),
+        (lambda: matrix_rank([[1, 1e-200], [1e-200, 0]]), 1),
+        (lambda: matrix_rank([[1, 1e-200], [1e-200, 0]], float_tolerance=0.0), 2),
+    ],
+)
+def test_range_limited_input_gives_the_value(*, fn_call: object, list_expected: object) -> None:
+    """Cases that used to raise, or to return a silent zero.
+
+    Parameters
+    ----------
+    fn_call : object
+        Call into the module.
+    list_expected : object
+        The value.
+    """
+    np.testing.assert_allclose(fn_call(), list_expected, rtol=1e-12, atol=0)

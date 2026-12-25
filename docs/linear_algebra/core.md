@@ -44,22 +44,17 @@ $\theta = 2\,\operatorname{atan2}(\|\hat a - \hat b\|, \|\hat a + \hat b\|)$, wi
   because rounding can absorb a tiny entry.
 - **Guards.** Non-square input, shape mismatches, zero vectors in `angle_between` and a
   Minkowski order below 1 raise `ValueError`, as do NaN, infinite or empty vector inputs.
-- **Range.** Overflow raises, except that `determinant`, `distance` and `euclidean_distance`
-  return infinity when the result itself is too large. `solve`, `inverse`, `determinant` and `matrix_rank`
-  retry once with everything scaled by one exact power of two, then raise `OverflowError`, as do
-  `add`, `scalar_multiply`, `matrix_multiply` and `matrix_power`. `determinant` returns `±inf` or
-  `0.0` when the result itself leaves float64.
-- **Underflow.** A value below the float range becomes zero or subnormal, as in NumPy, including
-  an unknown of `solve`. An elimination multiplier below about $2\cdot10^{-308}$ from a non-zero
-  entry raises `OverflowError`.
-  A subnormal entry does this, as in the far tail of a Gaussian kernel: set entries below
-  `np.finfo(float).smallest_normal` to zero first. Elimination can also create such a value from
-  normal entries, as in `[[1, 1e-155, 0], [0, 1, 0], [1e-155, 0, 1]]`, and that raises too.
-- `determinant` and `matrix_rank` also raise it when a product below that range would be lost
-  onto a zero target, as for `[[1, 1e-200], [1e-200, 0]]`.
-- `solve` and `inverse` do not check for such lost products, so an unknown well inside the
-  float range can come back as zero: with `[[1, 0, 0], [0, 1e-15, 1], [1e-25, 0, 1e-15]]` and
-  `b = [1e-300, 0, 0]`, the second unknown is 0 instead of about $10^{-295}$.
+- **Range.** `solve`, `inverse`, `determinant` and `matrix_rank` compute in float64. If a value
+  overflows or underflows on the way, they compute again with each exponent held separately: the
+  rounding is the same, and there is no exponent limit, so nothing is lost. That run is slower,
+  0.3 to 0.5 s against 0.02 s for a 200x200 `solve`.
+- **When `OverflowError` is still raised.** A result beyond float64 (`determinant`, `distance` and
+  `euclidean_distance` return infinity instead); pivot growth beyond the float range;
+  `matrix_rank` when
+  such a second run counts short and rounds away a whole entry above the tolerance. `add`,
+  `scalar_multiply`, `matrix_multiply` and `matrix_power` raise it on overflow.
+- A value below the float range in a result becomes zero or subnormal, as in NumPy. Rounding
+  alone can still make a determinant or a rank wrong when magnitudes differ widely.
 
 ## Usage
 

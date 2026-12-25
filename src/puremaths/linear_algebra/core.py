@@ -27,7 +27,12 @@ from puremaths._internal.utils.typing import type_checker
 
 
 _INT_MATRIX_NDIM = 2
+_INT_ZERO_EXPONENT = -(2**40)
+_INT_SHIFT_LIMIT = 2200
+_INT_MAX_GROWTH = 1023
+_INT_PRECISION = 53
 _T = TypeVar("_T")
+_Wide = tuple[NDArray[np.float64], NDArray[np.int64]]
 
 
 @type_checker
@@ -81,30 +86,8 @@ def _vectors(
 @type_checker
 def _tolerance(arr_matrix: NDArray[np.float64]) -> float:
     """Return the default singularity threshold, ``max(shape) * eps * max|a|``."""
-    return (
-        max(arr_matrix.shape)
-        * float(np.finfo(np.float64).eps)
-        * float(np.max(np.abs(arr_matrix), initial=0.0))
-    )
-
-
-@type_checker
-def _binary_exponent(arr_input: NDArray[np.float64]) -> int:
-    """Return ``e`` with ``max|a| * 2**-e`` in ``[0.5, 1)``, or 0 for an all-zero array.
-
-    Scaling by ``2**-e`` is exact except for entries some 2**1022 below the largest.
-    """
-    return int(np.frexp(np.max(np.abs(arr_input), initial=0.0))[1])
-
-
-@type_checker
-def _scale_exactly(arr_input: NDArray[np.float64], *, int_scale: int) -> NDArray[np.float64]:
-    """Return ``arr_input * 2**-int_scale``, refusing to change any entry's value."""
-    with np.errstate(all="ignore"):
-        arr_out = np.ldexp(arr_input, -int_scale)
-        if not np.array_equal(np.ldexp(arr_out, int_scale), arr_input):
-            raise FloatingPointError("scaling would lose an entry")
-    return arr_out
+    float_factor = max(arr_matrix.shape) * np.finfo(np.float64).eps
+    return float(float_factor * np.max(np.abs(arr_matrix), initial=0.0))
 
 
 @type_checker
@@ -120,46 +103,21 @@ def _trapped(fn_compute: Callable[[], _T]) -> _T:
 
 
 @type_checker
-def _with_fallback(fn_compute: Callable[[int], _T], *, int_scale: int) -> _T:
-    """Compute unscaled, or scaled up if tiny, and only if that fails by ``2**-int_scale``."""
+def _in_float64(fn_plain: Callable[[], _T], *, fn_wide: Callable[[], _T]) -> _T:
+    """Return the plain float64 result, or the wide one if float64's range was left.
+
+    A run that raises no flag rounded exactly as with an unlimited exponent range.
+    """
     try:
-        return _trapped(partial(fn_compute, min(int_scale, 0)))
-    except OverflowError:
-        return _trapped(partial(fn_compute, int_scale))
-
-
-@type_checker
-def _require_multipliers(
-    arr_entries: NDArray[np.float64], *, arr_multipliers: NDArray[np.float64]
-) -> None:
-    """Refuse a non-zero entry whose elimination multiplier is zero or subnormal."""
-    bool_small = np.abs(arr_multipliers) < np.finfo(np.float64).smallest_normal
-    if np.any((arr_entries != 0.0) & bool_small):
-        raise FloatingPointError("underflow in an elimination multiplier")
-
-
-@type_checker
-def _require_updates(
-    arr_multipliers: NDArray[np.float64],
-    *,
-    arr_pivot_row: NDArray[np.float64],
-    arr_target: NDArray[np.float64],
-    bool_enabled: bool = True,
-) -> None:
-    """Refuse a product that vanishes below the float range onto a target holding nothing."""
-    float_tiny = np.finfo(np.float64).smallest_normal
-    bool_lost = (
-        (arr_multipliers != 0.0)
-        & (arr_pivot_row != 0.0)
-        & (np.abs(arr_multipliers * arr_pivot_row) < float_tiny)
-    )
-    if bool_enabled and np.any(bool_lost & (np.abs(arr_target) < float_tiny)):
-        raise FloatingPointError("underflow lost an elimination update")
+        with np.errstate(all="raise"):
+            return fn_plain()
+    except FloatingPointError:
+        return fn_wide()
 
 
 @type_checker
 def _lu_decompose(
-    arr_matrix: NDArray[np.float64], *, bool_check_updates: bool = False
+    arr_matrix: NDArray[np.float64],
 ) -> tuple[NDArray[np.float64], NDArray[np.int64], int]:
     """Factor ``P A = L U`` with partial pivoting, in place on a copy.
 
@@ -167,8 +125,6 @@ def _lu_decompose(
     ----------
     arr_matrix : NDArray[np.float64]
         A square matrix.
-    bool_check_updates : bool, optional
-        Also refuse lost updates; ``determinant`` needs it, ``solve`` does not.
 
     Returns
     -------
@@ -185,15 +141,7 @@ def _lu_decompose(
         arr_lu[[int_k, int_pivot]] = arr_lu[[int_pivot, int_k]]
         arr_perm[[int_k, int_pivot]] = arr_perm[[int_pivot, int_k]]
         int_sign *= 1 - 2 * int(int_pivot != int_k)
-        arr_entries = arr_lu[int_k + 1 :, int_k].copy()
         arr_lu[int_k + 1 :, int_k] /= arr_lu[int_k, int_k] or 1.0
-        _require_multipliers(arr_entries, arr_multipliers=arr_lu[int_k + 1 :, int_k])
-        _require_updates(
-            arr_lu[int_k + 1 :, int_k : int_k + 1],
-            arr_pivot_row=arr_lu[int_k : int_k + 1, int_k + 1 :],
-            arr_target=arr_lu[int_k + 1 :, int_k + 1 :],
-            bool_enabled=bool_check_updates,
-        )
         arr_lu[int_k + 1 :, int_k + 1 :] -= (
             arr_lu[int_k + 1 :, int_k : int_k + 1] * arr_lu[int_k : int_k + 1, int_k + 1 :]
         )
@@ -225,28 +173,313 @@ def _back_substitute(
 
 
 @type_checker
-def _factor(
-    arr_matrix: NDArray[np.float64], *, int_scale: int
-) -> tuple[NDArray[np.float64], int, int]:
-    """Return the LU factors of the scaled matrix, the swap sign and the scale used."""
-    arr_lu, _, int_sign = _lu_decompose(
-        _scale_exactly(arr_matrix, int_scale=int_scale), bool_check_updates=True
-    )
-    return arr_lu, int_sign, int_scale
+def _multiply_pivots(
+    arr_fractions: NDArray[np.float64], *, int_sign: int, int_exponent: int
+) -> float:
+    """Return ``int_sign * prod(arr_fractions) * 2**int_exponent``, or ``+-inf`` or zero."""
+    float_mantissa = float(int_sign)
+    for float_factor in arr_fractions:
+        float_mantissa, int_carry = math.frexp(float_mantissa * float(float_factor))
+        int_exponent += int_carry
+    with np.errstate(over="ignore", under="ignore"):
+        return float(np.ldexp(float_mantissa, max(min(int_exponent, 5000), -5000)))
 
 
 @type_checker
-def _solve_system(
-    arr_matrix: NDArray[np.float64], *, arr_constants: NDArray[np.float64], int_scale: int
+def _plain_determinant(arr_matrix: NDArray[np.float64]) -> float:
+    """Return the determinant from float64 LU factors."""
+    arr_lu, _, int_sign = _lu_decompose(arr_matrix)
+    arr_fractions, arr_exponents = np.frexp(np.diag(arr_lu))
+    return _multiply_pivots(
+        arr_fractions, int_sign=int_sign, int_exponent=int(np.sum(arr_exponents))
+    )
+
+
+@type_checker
+def _plain_solve(
+    arr_matrix: NDArray[np.float64], *, arr_constants: NDArray[np.float64]
 ) -> NDArray[np.float64]:
-    """Solve the system with both sides scaled by ``2**-int_scale``, which keeps ``x``."""
-    arr_a = _scale_exactly(arr_matrix, int_scale=int_scale)
-    arr_b = _scale_exactly(arr_constants, int_scale=int_scale)
-    arr_lu, arr_perm, _ = _lu_decompose(arr_a)
-    if np.min(np.abs(np.diag(arr_lu))) <= _tolerance(arr_a):
+    """Solve the system in float64."""
+    arr_lu, arr_perm, _ = _lu_decompose(arr_matrix)
+    if np.min(np.abs(np.diag(arr_lu))) <= _tolerance(arr_matrix):
         raise ValueError("matrix is singular to working precision")
-    arr_y = _forward_substitute(arr_lu, arr_rhs=arr_b[arr_perm])
+    arr_y = _forward_substitute(arr_lu, arr_rhs=arr_constants[arr_perm])
     return _back_substitute(arr_lu, arr_rhs=arr_y)
+
+
+@type_checker
+def _widen(arr_values: NDArray[np.float64], *, arr_exponents: NDArray[np.int64]) -> _Wide:
+    """Return ``arr_values * 2**arr_exponents`` with the fractions normalised again."""
+    arr_fractions, arr_shifts = np.frexp(arr_values)
+    arr_total = np.where(arr_fractions == 0.0, _INT_ZERO_EXPONENT, arr_exponents + arr_shifts)
+    return np.asarray(arr_fractions), np.asarray(arr_total, dtype=np.int64)
+
+
+@type_checker
+def _to_wide(arr_values: NDArray[np.float64]) -> _Wide:
+    """Return a float64 array in wide form.
+
+    A wide array is a pair (fraction in ``[0.5, 1)`` or 0, exponent): float64 rounding with
+    an unlimited exponent range.
+    """
+    return _widen(arr_values, arr_exponents=np.zeros(arr_values.shape, dtype=np.int64))
+
+
+@type_checker
+def _take(
+    tuple_wide: _Wide,
+    *,
+    index: int | list[int] | NDArray[np.int64] | tuple[int | NDArray[np.int64], ...],
+) -> _Wide:
+    """Return a copy of part of a wide array."""
+    return np.array(tuple_wide[0][index]), np.array(tuple_wide[1][index])
+
+
+@type_checker
+def _put(
+    tuple_wide: _Wide,
+    *,
+    index: int | list[int] | NDArray[np.int64] | tuple[int | NDArray[np.int64], ...],
+    tuple_values: _Wide,
+) -> None:
+    """Write wide values into part of a wide array."""
+    tuple_wide[0][index], tuple_wide[1][index] = tuple_values
+
+
+@type_checker
+def _shift(
+    arr_fractions: NDArray[np.float64], *, arr_by: NDArray[np.int64]
+) -> NDArray[np.float64]:
+    """Return fractions shifted by at most zero places; far smaller terms become zero."""
+    return np.asarray(
+        np.ldexp(arr_fractions, np.clip(arr_by, -_INT_SHIFT_LIMIT, 0).astype(np.int32))
+    )
+
+
+@type_checker
+def _subtract_product(tuple_target: _Wide, *, tuple_left: _Wide, tuple_right: _Wide) -> _Wide:
+    """Return ``target - left * right``, rounding each operation once, as float64 does."""
+    arr_p, arr_pe = _widen(
+        np.asarray(tuple_left[0] * tuple_right[0]),
+        arr_exponents=np.asarray(tuple_left[1] + tuple_right[1]),
+    )
+    arr_top = np.asarray(np.maximum(tuple_target[1], arr_pe))
+    with np.errstate(under="ignore"):
+        arr_difference = _shift(tuple_target[0], arr_by=tuple_target[1] - arr_top) - _shift(
+            arr_p, arr_by=arr_pe - arr_top
+        )
+    return _widen(np.asarray(arr_difference), arr_exponents=arr_top)
+
+
+@type_checker
+def _divide(tuple_left: _Wide, *, tuple_right: _Wide) -> _Wide:
+    """Return ``left / right`` for a non-zero divisor."""
+    return _widen(
+        np.asarray(tuple_left[0] / tuple_right[0]),
+        arr_exponents=np.asarray(tuple_left[1] - tuple_right[1]),
+    )
+
+
+@type_checker
+def _largest(tuple_wide: _Wide) -> int:
+    """Return the index of the largest magnitude in a wide vector."""
+    arr_ties = tuple_wide[1] == np.max(tuple_wide[1])
+    return int(np.argmax(np.where(arr_ties, np.abs(tuple_wide[0]), -1.0)))
+
+
+@type_checker
+def _exceeds(tuple_value: _Wide, *, tuple_bound: _Wide) -> bool:
+    """Return whether ``|value| > bound`` for two wide scalars."""
+    return (int(tuple_value[1]), abs(float(tuple_value[0]))) > (
+        int(tuple_bound[1]),
+        float(tuple_bound[0]),
+    )
+
+
+@type_checker
+def _wide_tolerance(arr_matrix: NDArray[np.float64]) -> _Wide:
+    """Return ``max(shape) * eps * max|a|`` without underflow."""
+    arr_fraction, arr_exponent = _to_wide(np.asarray(np.max(np.abs(arr_matrix), initial=0.0)))
+    float_factor = max(arr_matrix.shape) * float(np.finfo(np.float64).eps)
+    return _widen(np.asarray(arr_fraction * float_factor), arr_exponents=arr_exponent)
+
+
+@type_checker
+def _require_no_absorption(
+    tuple_below: _Wide, *, tuple_multipliers: _Wide, tuple_row: _Wide, tuple_floor: _Wide
+) -> None:
+    """Refuse an entry above ``tuple_floor`` that the update rounds away whole."""
+    arr_p, arr_pe = _widen(
+        np.asarray(tuple_multipliers[0] * tuple_row[0]),
+        arr_exponents=np.asarray(tuple_multipliers[1] + tuple_row[1]),
+    )
+    arr_fractions, arr_exponents = tuple_below
+    bool_above = (arr_exponents > tuple_floor[1]) | (
+        (arr_exponents == tuple_floor[1]) & (np.abs(arr_fractions) > tuple_floor[0])
+    )
+    bool_absorbed = (arr_p != 0.0) & (arr_pe - arr_exponents > _INT_PRECISION)
+    if np.any(bool_above & bool_absorbed):
+        raise OverflowError("elimination leaves the float64 range: an entry was rounded away")
+
+
+@type_checker
+def _wide_eliminate(
+    tuple_work: _Wide,
+    *,
+    int_row: int,
+    int_col: int,
+    int_pivot: int,
+    tuple_floor: _Wide,
+) -> None:
+    """Swap the pivot into ``int_row`` and clear column ``int_col`` below it, in place."""
+    list_order = [int_pivot, int_row]
+    _put(tuple_work, index=[int_row, int_pivot], tuple_values=_take(tuple_work, index=list_order))
+    arr_below = np.arange(int_row + 1, tuple_work[0].shape[0])
+    tuple_multipliers = _divide(
+        _take(tuple_work, index=np.ix_(arr_below, np.array([int_col]))),
+        tuple_right=_take(tuple_work, index=(int_row, int_col)),
+    )
+    arr_rows = np.flatnonzero(tuple_multipliers[0])
+    arr_columns = np.flatnonzero(tuple_work[0][int_row])
+    tuple_multipliers = _take(tuple_multipliers, index=arr_rows)
+    tuple_row = _take(tuple_work, index=np.ix_(np.array([int_row]), arr_columns))
+    index_block = np.ix_(arr_rows + int_row + 1, arr_columns)
+    tuple_target = _take(tuple_work, index=index_block)
+    arr_right = np.flatnonzero(arr_columns > int_col)
+    _require_no_absorption(
+        _take(tuple_target, index=np.ix_(np.arange(arr_rows.size), arr_right)),
+        tuple_multipliers=tuple_multipliers,
+        tuple_row=_take(tuple_row, index=np.ix_(np.array([0]), arr_right)),
+        tuple_floor=tuple_floor,
+    )
+    tuple_below = _subtract_product(
+        tuple_target, tuple_left=tuple_multipliers, tuple_right=tuple_row
+    )
+    _put(tuple_work, index=index_block, tuple_values=tuple_below)
+
+
+@type_checker
+def _wide_step(
+    tuple_work: _Wide,
+    *,
+    int_row: int,
+    int_col: int,
+    tuple_bound: _Wide,
+    tuple_floor: _Wide,
+) -> tuple[int, int]:
+    """Eliminate one column; return the pivots found (0 or 1) and the swap sign."""
+    arr_below = np.arange(int_row, tuple_work[0].shape[0])
+    tuple_column = _take(tuple_work, index=(arr_below, int_col))
+    int_pivot = int_row + _largest(tuple_column) if arr_below.size else int_row
+    if not arr_below.size or not _exceeds(
+        _take(tuple_work, index=(int_pivot, int_col)), tuple_bound=tuple_bound
+    ):
+        return 0, 1
+    _wide_eliminate(
+        tuple_work,
+        int_row=int_row,
+        int_col=int_col,
+        int_pivot=int_pivot,
+        tuple_floor=tuple_floor,
+    )
+    return 1, 1 if int_pivot == int_row else -1
+
+
+@type_checker
+def _wide_echelon(
+    arr_matrix: NDArray[np.float64],
+    *,
+    int_columns: int,
+    tuple_bound: _Wide,
+    tuple_floor: _Wide | None = None,
+) -> tuple[_Wide, int, int]:
+    """Return an echelon form in wide arithmetic, its pivot count and the swap sign."""
+    tuple_work = _to_wide(arr_matrix)
+    tuple_unreachable = np.array(1.0), np.array(-_INT_ZERO_EXPONENT, dtype=np.int64)
+    tuple_floor = tuple_unreachable if tuple_floor is None else tuple_floor
+    int_row, int_sign = 0, 1
+    for int_col in range(int_columns):
+        int_found, int_swap = _wide_step(
+            tuple_work,
+            int_row=int_row,
+            int_col=int_col,
+            tuple_bound=tuple_bound,
+            tuple_floor=tuple_floor,
+        )
+        int_row, int_sign = int_row + int_found, int_sign * int_swap
+    return tuple_work, int_row, int_sign
+
+
+@type_checker
+def _require_bounded_growth(tuple_work: _Wide, *, arr_matrix: NDArray[np.float64]) -> None:
+    """Refuse pivot growth beyond float64's range: such factors carry no correct digit."""
+    int_order = arr_matrix.shape[0]
+    int_before = int(np.max(_to_wide(arr_matrix)[1]))
+    if int(np.max(tuple_work[1][:, :int_order])) - int_before > _INT_MAX_GROWTH:
+        raise OverflowError("elimination leaves the float64 range: pivot growth")
+
+
+@type_checker
+def _narrow(tuple_wide: _Wide) -> NDArray[np.float64]:
+    """Return the nearest float64 values, raising ``OverflowError`` for any too large."""
+    with np.errstate(over="ignore", under="ignore"):
+        arr_out = np.ldexp(tuple_wide[0], np.clip(tuple_wide[1], -5000, 5000).astype(np.int32))
+    _require_in_range(np.asarray(arr_out), str_name="solution")
+    return np.asarray(arr_out)
+
+
+@type_checker
+def _wide_back_substitute(tuple_work: _Wide, *, int_order: int) -> _Wide:
+    """Solve the upper triangle of an eliminated ``[U | y]`` in wide arithmetic."""
+    arr_right = np.arange(int_order, tuple_work[0].shape[1])
+    tuple_rhs = _take(tuple_work, index=np.ix_(np.arange(int_order), arr_right))
+    for int_i in range(int_order - 1, -1, -1):
+        tuple_unknown = _divide(
+            _take(tuple_rhs, index=int_i), tuple_right=_take(tuple_work, index=(int_i, int_i))
+        )
+        _put(tuple_rhs, index=int_i, tuple_values=tuple_unknown)
+        arr_above = np.flatnonzero(tuple_work[0][:int_i, int_i])
+        tuple_above = _subtract_product(
+            _take(tuple_rhs, index=arr_above),
+            tuple_left=_take(tuple_work, index=np.ix_(arr_above, np.array([int_i]))),
+            tuple_right=_take(tuple_rhs, index=np.array([int_i])),
+        )
+        _put(tuple_rhs, index=arr_above, tuple_values=tuple_above)
+    return tuple_rhs
+
+
+@type_checker
+def _wide_solve(
+    arr_matrix: NDArray[np.float64], *, arr_constants: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    """Solve the system in wide arithmetic, eliminating ``[A | b]`` together."""
+    int_order = arr_matrix.shape[0]
+    tuple_work, int_rank, _ = _wide_echelon(
+        np.column_stack([arr_matrix, arr_constants]),
+        int_columns=int_order,
+        tuple_bound=_wide_tolerance(arr_matrix),
+    )
+    if int_rank < int_order:
+        raise ValueError("matrix is singular to working precision")
+    _require_bounded_growth(tuple_work, arr_matrix=arr_matrix)
+    return _narrow(_wide_back_substitute(tuple_work, int_order=int_order))
+
+
+@type_checker
+def _wide_determinant(arr_matrix: NDArray[np.float64]) -> float:
+    """Return the determinant from wide elimination; a column with no pivot gives zero."""
+    int_order = arr_matrix.shape[0]
+    tuple_work, int_rank, int_sign = _wide_echelon(
+        arr_matrix, int_columns=int_order, tuple_bound=_to_wide(np.asarray(0.0))
+    )
+    if int_rank < int_order:
+        return 0.0
+    _require_bounded_growth(tuple_work, arr_matrix=arr_matrix)
+    arr_diagonal = np.arange(int_order)
+    arr_fractions, arr_exponents = _take(tuple_work, index=(arr_diagonal, arr_diagonal))
+    return _multiply_pivots(
+        arr_fractions, int_sign=int_sign, int_exponent=int(np.sum(arr_exponents))
+    )
 
 
 @type_checker
@@ -297,32 +530,50 @@ def _eliminate(
     arr_work[[int_row, int_pivot]] = arr_work[[int_pivot, int_row]]
     arr_entries = arr_work[int_row + 1 :, int_col : int_col + 1]
     arr_multipliers = arr_entries / arr_work[int_row, int_col]
-    _require_multipliers(arr_entries, arr_multipliers=arr_multipliers)
-    _require_updates(
-        arr_multipliers,
-        arr_pivot_row=arr_work[int_row : int_row + 1],
-        arr_target=arr_work[int_row + 1 :],
-    )
     arr_work[int_row + 1 :] -= arr_multipliers * arr_work[int_row : int_row + 1]
 
 
 @type_checker
-def _count_pivots(
-    arr_matrix: NDArray[np.float64], *, float_tolerance: float | None, int_scale: int
-) -> int:
-    """Return the number of pivots of the matrix scaled by ``2**-int_scale``."""
-    arr_work = _scale_exactly(arr_matrix, int_scale=int_scale)
-    float_tol = (
-        _tolerance(arr_work)
-        if float_tolerance is None
-        else float(_scale_exactly(np.asarray(float_tolerance), int_scale=int_scale))
-    )
+def _count_pivots(arr_matrix: NDArray[np.float64], *, float_tolerance: float | None) -> int:
+    """Return the number of pivots found in float64."""
+    arr_work = arr_matrix.copy()
+    float_tol = _tolerance(arr_work) if float_tolerance is None else float_tolerance
     int_row = 0
     for int_col in range(arr_work.shape[1]):
         int_pivot = _pivot_row(arr_work, int_row=int_row, int_col=int_col, float_tol=float_tol)
         _eliminate(arr_work, int_row=int_row, int_col=int_col, int_pivot=int_pivot)
         int_row += int_pivot is not None
     return int_row
+
+
+@type_checker
+def _require_no_lost_pivot(
+    arr_matrix: NDArray[np.float64], *, int_rank: int, tuple_bound: _Wide
+) -> None:
+    """Refuse a short count if rounding removed a whole entry above the tolerance."""
+    if int_rank == min(arr_matrix.shape):
+        return
+    _wide_echelon(
+        arr_matrix,
+        int_columns=arr_matrix.shape[1],
+        tuple_bound=tuple_bound,
+        tuple_floor=tuple_bound,
+    )
+
+
+@type_checker
+def _wide_count_pivots(arr_matrix: NDArray[np.float64], *, float_tolerance: float | None) -> int:
+    """Return the number of pivots found in wide arithmetic."""
+    tuple_bound = (
+        _wide_tolerance(arr_matrix)
+        if float_tolerance is None
+        else _to_wide(np.asarray(float_tolerance, dtype=np.float64))
+    )
+    int_rank = _wide_echelon(arr_matrix, int_columns=arr_matrix.shape[1], tuple_bound=tuple_bound)[
+        1
+    ]
+    _require_no_lost_pivot(arr_matrix, int_rank=int_rank, tuple_bound=tuple_bound)
+    return int_rank
 
 
 @type_checker
@@ -586,15 +837,13 @@ def determinant(arr_matrix: ArrayLike) -> float:
     ValueError
         If the matrix is not square or not finite.
     OverflowError
-        If the elimination overflows, a multiplier is below about ``2e-308``, or a product
-        below that would be lost onto a zero target, with and without scaling.
+        If pivot growth exceeds the float64 range.
 
     Notes
     -----
     Product of the LU pivots, as in [1]_. The pivot product is kept as mantissa and
-    exponent. The matrix is factored as given (a tiny one is scaled up). If that fails it is
-    scaled by an exact power of two and factored once more; otherwise ``OverflowError`` is
-    raised.
+    exponent. The matrix is factored in float64. If that leaves the float64 range on the way,
+    it is factored again with the exponents held separately, which rounds the same way.
 
     There is no singularity guard: rounding can leave a singular matrix with a small non-zero
     determinant, so do not test singularity with ``determinant(A) == 0``.
@@ -605,18 +854,9 @@ def determinant(arr_matrix: ArrayLike) -> float:
        Baltimore: Johns Hopkins University Press, 2013. ISBN 978-1-4214-0794-4. Chap. 3.
     """
     arr_a = _square(arr_matrix)
-    arr_lu, int_sign, int_scale = _with_fallback(
-        lambda int_scale: _factor(arr_a, int_scale=int_scale),
-        int_scale=_binary_exponent(arr_a),
+    return _in_float64(
+        partial(_plain_determinant, arr_a), fn_wide=partial(_wide_determinant, arr_a)
     )
-    arr_mantissas, arr_exponents = np.frexp(np.diag(arr_lu))
-    float_mantissa, int_exponent = float(int_sign), int_scale * arr_a.shape[0]
-    int_exponent += int(np.sum(arr_exponents))
-    for float_factor in arr_mantissas:
-        float_mantissa, int_carry = math.frexp(float_mantissa * float(float_factor))
-        int_exponent += int_carry
-    with np.errstate(over="ignore", under="ignore"):
-        return float(np.ldexp(float_mantissa, int_exponent))
 
 
 @type_checker
@@ -643,15 +883,13 @@ def solve(arr_coefficients: ArrayLike, *, arr_constants: ArrayLike) -> NDArray[n
         If ``A`` is not square, ``b`` does not match, an entry is not finite, or ``A`` is
         singular within ``max(n) * eps * max|A|``.
     OverflowError
-        If an intermediate or final value overflows float64, or a non-zero entry gives an
-        elimination multiplier below about ``2e-308``. This can happen even when ``x`` itself
-        is representable: a loud error is preferred to a wrong value.
+        If an unknown exceeds the float64 range, or pivot growth does.
 
     Notes
     -----
-    LU with partial pivoting, as in [1]_. The system is solved as given, except that a matrix
-    with no entry of 0.5 or more in magnitude is first scaled up with ``b``. If that leaves the
-    float64 range, ``A`` and ``b`` are scaled by the same exact power of two and solved again.
+    LU with partial pivoting, as in [1]_. The system is solved in float64. If an intermediate
+    value overflows or underflows, it is solved again with the exponents held separately, so
+    nothing is lost on the way; that run is several times slower.
 
     The singularity test is relative to the largest entry of ``A``, so a solvable but badly
     scaled system such as ``diag(1e20, 1)`` is rejected. Rescale rows and columns first:
@@ -659,11 +897,7 @@ def solve(arr_coefficients: ArrayLike, *, arr_constants: ArrayLike) -> NDArray[n
     column of ``A`` by its largest magnitude, and divide each computed unknown by its column's
     factor. Rows alone are not enough for ``[[1e20, 1], [1e20, 2]]``. The test can also miss a
     nearly singular matrix whose pivots are all large. An unknown below the float64 range comes
-    back as zero or subnormal. Products lost below the float range are not checked here, so an
-    unknown well inside the range can also come back as zero: with ``A = [[1, 0, 0],
-    [0, 1e-15, 1], [1e-25, 0, 1e-15]]`` and ``b = [1e-300, 0, 0]``, ``x[1]`` is 0 instead of
-    about ``1e-295``. This is unlike
-    in ``determinant`` and ``matrix_rank``.
+    back as zero or subnormal.
 
     References
     ----------
@@ -673,9 +907,9 @@ def solve(arr_coefficients: ArrayLike, *, arr_constants: ArrayLike) -> NDArray[n
     arr_a = _square(arr_coefficients)
     arr_b = _constants(arr_a, arr_input=arr_constants)
     arr_columns = arr_b.reshape(arr_b.shape[0], -1)
-    arr_x = _with_fallback(
-        lambda int_scale: _solve_system(arr_a, arr_constants=arr_columns, int_scale=int_scale),
-        int_scale=_binary_exponent(arr_a),
+    arr_x = _in_float64(
+        partial(_plain_solve, arr_a, arr_constants=arr_columns),
+        fn_wide=partial(_wide_solve, arr_a, arr_constants=arr_columns),
     )
     return arr_x.reshape(arr_b.shape)
 
@@ -699,8 +933,7 @@ def inverse(arr_matrix: ArrayLike) -> NDArray[np.float64]:
     ValueError
         If the matrix is not square, not finite, or singular.
     OverflowError
-        If an intermediate or final value overflows float64, or a non-zero entry gives an
-        elimination multiplier below about ``2e-308``.
+        If an entry of the inverse exceeds the float64 range, or pivot growth does.
 
     Notes
     -----
@@ -737,8 +970,8 @@ def matrix_rank(arr_matrix: ArrayLike, *, float_tolerance: float | None = None) 
     ValueError
         If the input is not 2-D or not finite, or the tolerance is negative or NaN.
     OverflowError
-        If the elimination overflows, a multiplier is below about ``2e-308``, or a product
-        below that would be lost onto a zero target, with and without scaling.
+        If the elimination leaves the float64 range, the count is below ``min(shape)`` and a
+        whole entry above the tolerance was rounded away.
 
     Notes
     -----
@@ -757,11 +990,9 @@ def matrix_rank(arr_matrix: ArrayLike, *, float_tolerance: float | None = None) 
     arr_a = _matrix(arr_matrix)
     if float_tolerance is not None:
         _non_negative(float_tolerance)
-    return _with_fallback(
-        lambda int_scale: _count_pivots(
-            arr_a, float_tolerance=float_tolerance, int_scale=int_scale
-        ),
-        int_scale=_binary_exponent(arr_a),
+    return _in_float64(
+        partial(_count_pivots, arr_a, float_tolerance=float_tolerance),
+        fn_wide=partial(_wide_count_pivots, arr_a, float_tolerance=float_tolerance),
     )
 
 

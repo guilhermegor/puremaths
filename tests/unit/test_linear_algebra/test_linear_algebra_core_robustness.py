@@ -4,7 +4,6 @@ import numpy as np
 import pytest
 
 from puremaths.linear_algebra.core import (
-    _with_fallback,
     add,
     angle_between,
     determinant,
@@ -326,11 +325,6 @@ def test_scalar_inputs_give_a_scalar_array(*, fn_call: object, float_expected: f
     assert fn_call() == np.asarray(float_expected)
 
 
-def test_data_is_not_scaled_unless_the_plain_computation_fails() -> None:
-    """Scaling must not be the default: identity(2097) once had rank 0 because it was."""
-    assert _with_fallback(lambda int_scale: int_scale, int_scale=2097) == 0
-
-
 def test_solve_reports_pivot_growth_overflow() -> None:
     """Wilkinson growth 2**1099 overflows; NaN pivots must not pass as a solution."""
     arr_growth = np.eye(1100) - np.tril(np.ones((1100, 1100)), -1)
@@ -339,29 +333,35 @@ def test_solve_reports_pivot_growth_overflow() -> None:
         solve(arr_growth, arr_constants=np.ones(1100))
 
 
-def test_determinant_raises_when_a_multiplier_underflows() -> None:
-    """1e-300 / 1e300 is 0 in float64; returning 0 instead of -1 would be silent."""
-    with pytest.raises(OverflowError, match="float64 range"):
-        determinant([[1e300, 1e300], [1e-300, 0.0]])
+def test_determinant_survives_an_underflowing_multiplier() -> None:
+    """1e-300 / 1e300 is 0 in float64; the determinant is -1, not 0."""
+    assert determinant([[1e300, 1e300], [1e-300, 0.0]]) == pytest.approx(-1.0, rel=1e-15)
 
 
-@pytest.mark.parametrize("fn_call", [determinant, matrix_rank])
-def test_lost_update_before_huge_pivots_raises(*, fn_call: object) -> None:
-    """The determinant is about 0.05; a product lost onto a zero target once gave 0.0.
+@pytest.mark.parametrize(
+    ("fn_call", "float_expected"),
+    [
+        (determinant, -0.05011050210801669),
+        (lambda a: matrix_rank(a, float_tolerance=0.0), 3),
+    ],
+)
+def test_lost_update_before_huge_pivots_is_kept(*, fn_call: object, float_expected: float) -> None:
+    """A product below the float range once gave a determinant of 0.0.
 
     Parameters
     ----------
     fn_call : object
         The function under test.
+    float_expected : float
+        The exact value.
     """
-    with pytest.raises(OverflowError, match="float64 range"):
-        fn_call(
-            [
-                [0.5985592951212162, 0.0, -0.09946107543508043],
-                [0.0, 0.0, -1.791074584542624e300],
-                [-7.851895959805049e300, -4.674206593707221e-302, 1.2310441155517344e307],
-            ]
-        )
+    assert fn_call(
+        [
+            [0.5985592951212162, 0.0, -0.09946107543508043],
+            [0.0, 0.0, -1.791074584542624e300],
+            [-7.851895959805049e300, -4.674206593707221e-302, 1.2310441155517344e307],
+        ]
+    ) == pytest.approx(float_expected, rel=1e-12)
 
 
 @pytest.mark.parametrize(
