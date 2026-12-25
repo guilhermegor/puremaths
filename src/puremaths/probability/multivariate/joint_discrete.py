@@ -15,6 +15,9 @@ from puremaths.probability.multivariate._tabulated_law import _TabulatedLaw
 __all__ = ["JointDiscreteDistribution"]
 
 
+_SUMMABLE_BELOW = 2.0
+
+
 @type_checker
 def _check_points(arr_point: NDArray[np.float64], *, str_name: str) -> None:
     """Raise ``ValueError`` unless the points are a vector of distinct finite numbers."""
@@ -40,7 +43,10 @@ def _check_cells(arr_pmf: NDArray[np.float64]) -> None:
 @type_checker
 def _check_total(arr_pmf: NDArray[np.float64]) -> None:
     """Raise ``ValueError`` when the table does not total 1; it is never renormalised."""
-    float_total = math.fsum(arr_pmf.ravel().tolist())
+    float_largest = float(arr_pmf.max())
+    float_total = (
+        math.fsum(arr_pmf.ravel().tolist()) if float_largest < _SUMMABLE_BELOW else float_largest
+    )
     if not abs(float_total - 1.0) <= FLOAT_MAX_EXCESS_MASS:
         raise ValueError(f"array_pmf must total 1 within {FLOAT_MAX_EXCESS_MASS}: {float_total}")
 
@@ -97,6 +103,30 @@ def _unit_scale(arr_deviation: NDArray[np.float64]) -> NDArray[np.float64]:
     return arr_deviation / float_scale
 
 
+@type_checker
+def _unit_norm(arr_vector: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Return the vector over its Euclidean norm, scaled first so no square underflows."""
+    arr_scaled = _unit_scale(arr_vector)
+    return arr_scaled / math.sqrt(math.fsum((arr_scaled**2).tolist()))
+
+
+@type_checker
+def _cell_products(
+    arr_mass: NDArray[np.float64],
+    *,
+    arr_x: NDArray[np.float64],
+    arr_y: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """Return ``mass * x * y``, with no under- or overflow before the three are multiplied.
+
+    Mantissas are multiplied and exponents added, so a tiny mass times a tiny deviation is
+    not lost before a large one brings the term back into range.
+    """
+    arr_mantissa, arr_exponent = np.frexp(np.stack([arr_mass, arr_x, arr_y]))
+    with np.errstate(over="ignore", invalid="ignore"):
+        return np.ldexp(np.prod(arr_mantissa, axis=0), np.sum(arr_exponent, axis=0))
+
+
 class JointDiscreteDistribution(metaclass=TypeChecker):
     """The joint law of two discrete variables ``X`` and ``Y`` on finitely many points.
 
@@ -147,9 +177,7 @@ class JointDiscreteDistribution(metaclass=TypeChecker):
     def marginal_x(self) -> FiniteDiscreteDistribution:
         """Return the law of ``X``: the row totals of the table.
 
-        ``mean`` and ``var`` of this law are sums that are not divided by the total of the table,
-        so a total slightly off 1 disturbs them when the points are large. :meth:`covariance` and
-        :meth:`correlation` do not have this error.
+        The masses are kept as they are; the moments divide by their total.
 
         Returns
         -------
@@ -161,9 +189,7 @@ class JointDiscreteDistribution(metaclass=TypeChecker):
     def marginal_y(self) -> FiniteDiscreteDistribution:
         """Return the law of ``Y``: the column totals of the table.
 
-        ``mean`` and ``var`` of this law are sums that are not divided by the total of the table,
-        so a total slightly off 1 disturbs them when the points are large. :meth:`covariance` and
-        :meth:`correlation` do not have this error.
+        The masses are kept as they are; the moments divide by their total.
 
         Returns
         -------
@@ -237,10 +263,13 @@ class JointDiscreteDistribution(metaclass=TypeChecker):
         if not float_tolerance >= 0.0:
             raise ValueError(f"float_tolerance must be non-negative, got {float_tolerance}")
         float_total = math.fsum(self._list_mass_x)
-        arr_product = np.outer(self._list_mass_x, self._list_mass_y)
         return all(
-            math.isclose(float_cell * float_total, float_product, rel_tol=float_tolerance)
-            for float_cell, float_product in zip(self._arr_pmf.flat, arr_product.flat, strict=True)
+            math.isclose(
+                float_cell / float_row, float_column / float_total, rel_tol=float_tolerance
+            )
+            for list_cell, float_row in zip(self._arr_pmf.tolist(), self._list_mass_x, strict=True)
+            if float_row > 0.0
+            for float_cell, float_column in zip(list_cell, self._list_mass_y, strict=True)
         )
 
     def covariance(self) -> float:
@@ -257,8 +286,7 @@ class JointDiscreteDistribution(metaclass=TypeChecker):
             If the points are too far apart for the products to fit in ``float64``.
         """
         arr_mass, arr_x, arr_y = self._massed_deviations()
-        with np.errstate(over="ignore", invalid="ignore"):
-            arr_term = (arr_mass * arr_x) * arr_y
+        arr_term = _cell_products(arr_mass, arr_x=arr_x, arr_y=arr_y)
         _check_finite_result(arr_term)
         return math.fsum(arr_term.tolist())
 
@@ -279,11 +307,10 @@ class JointDiscreteDistribution(metaclass=TypeChecker):
         """
         arr_mass, arr_x, arr_y = self._massed_deviations()
         _check_finite_result(np.concatenate([arr_x, arr_y]))
-        arr_x, arr_y = _unit_scale(arr_x), _unit_scale(arr_y)
-        float_cross = math.fsum((arr_mass * arr_x * arr_y).tolist())
-        float_spread_x = math.sqrt(math.fsum((arr_mass * arr_x**2).tolist()))
-        float_spread_y = math.sqrt(math.fsum((arr_mass * arr_y**2).tolist()))
-        return max(-1.0, min(1.0, float_cross / (float_spread_x * float_spread_y)))
+        arr_root = np.sqrt(arr_mass)
+        arr_x = _unit_norm(arr_root * _unit_scale(arr_x))
+        arr_y = _unit_norm(arr_root * _unit_scale(arr_y))
+        return max(-1.0, min(1.0, math.fsum((arr_x * arr_y).tolist())))
 
     def _massed_deviations(
         self,

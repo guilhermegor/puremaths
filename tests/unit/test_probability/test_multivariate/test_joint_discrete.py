@@ -301,6 +301,85 @@ def test_an_unordered_or_complex_input_raises_type_error(points: object) -> None
         JointDiscreteDistribution([[1.0]], array_x_points=points, array_y_points=[0])
 
 
+@pytest.mark.filterwarnings("error")
+def test_a_total_that_overflows_is_a_value_error() -> None:
+    """Two cells of 1e308 cannot be summed in ``float64``."""
+    with pytest.raises(ValueError, match="total 1"):
+        _joint([[1e308, 1e308]])
+
+
+@pytest.mark.parametrize(
+    ("str_axis", "str_method", "float_expected"),
+    [
+        ("marginal_x", "mean", 0.130057),
+        ("marginal_y", "mean", 0.63016),
+        ("marginal_x", "ppf", 0.0),
+    ],
+)
+def test_an_accepted_table_has_usable_marginals(
+    *, str_axis: str, str_method: str, float_expected: float
+) -> None:
+    """The table totals ``1.000001``; its row totals sum to ``1.0000010000000001``."""
+    cls_law = getattr(_joint([[0.304, 0.565944], [0.065841, 0.064216]]), str_axis)()
+    tuple_argument = (0.5,) if str_method == "ppf" else ()
+    float_got = getattr(cls_law, str_method)(*tuple_argument)
+    assert float_got == pytest.approx(float_expected, rel=1e-5)
+
+
+@pytest.mark.parametrize("float_mass", [0.9999999, 1.0000009, 0.9999999999999999])
+@pytest.mark.parametrize(("str_method", "float_expected"), [("mean", 1e9), ("var", 0.0)])
+def test_a_marginal_on_one_point_is_exact_whatever_the_total(
+    *, float_mass: float, str_method: str, float_expected: float
+) -> None:
+    """A single point is its own mean and does not vary."""
+    cls_law = _joint([[float_mass]], array_x_points=[1e9]).marginal_x()
+    assert getattr(cls_law, str_method)() == float_expected
+
+
+@pytest.mark.parametrize(
+    ("str_method", "float_expected"),
+    [("var", 0.25), ("skewness", 0.0), ("kurtosis", -2.0), ("std", 0.5)],
+)
+def test_a_marginal_summary_divides_by_the_total(
+    *, str_method: str, float_expected: float
+) -> None:
+    """Two equal masses at a large offset, totalling ``1 - 2e-7``."""
+    arr_table = [[0.5 - 1e-7], [0.5 - 1e-7]]
+    cls_law = _joint(arr_table, array_x_points=[1e9, 1e9 + 1]).marginal_x()
+    assert getattr(cls_law, str_method)() == pytest.approx(float_expected, abs=1e-9)
+
+
+def test_a_marginal_mean_of_points_far_apart_is_finite() -> None:
+    """The difference of the two points does not fit in ``float64``."""
+    cls_law = _joint([[0.9], [0.1]], array_x_points=[1.7e308, -1.7e308]).marginal_x()
+    assert cls_law.mean() == pytest.approx(0.8 * 1.7e308)
+
+
+@pytest.mark.parametrize("float_tiny", [1e-200, 1e-30])
+def test_a_zero_cell_under_positive_marginals_is_dependence(float_tiny: float) -> None:
+    """The product of the marginals is positive, even where ``float64`` cannot hold it."""
+    cls_law = _joint([[1.0, float_tiny], [float_tiny, 0.0]])
+    assert not cls_law.is_independent()
+
+
+def test_covariance_keeps_a_term_that_underflows_half_way() -> None:
+    """``1e-300 * 1e-30`` is below the range; times ``1e30`` it is not."""
+    cls_law = _joint(
+        [[1.0, 0.0], [0.0, 1e-300]], array_x_points=[0, 1e-30], array_y_points=[0, 1e30]
+    )
+    assert cls_law.covariance() == pytest.approx(1e-300, rel=1e-12, abs=0.0)
+
+
+@pytest.mark.parametrize("float_mass", [5e-324, 1e-320, 1e-200])
+def test_correlation_of_subnormal_masses(float_mass: float) -> None:
+    """``cov = 6p``, ``var_x = 9p`` and ``var_y = 6p``."""
+    cls_law = _joint(
+        [[1.0, 0.0, 0.0], [0.0, float_mass, 0.0], [0.0, 0.0, 2 * float_mass]],
+        array_y_points=[0, 2, 1],
+    )
+    assert cls_law.correlation() == pytest.approx(6 / math.sqrt(54), rel=1e-12)
+
+
 def test_the_marginal_pmf_of_nan_is_nan(joint: JointDiscreteDistribution) -> None:
     """NaN stays NaN, as in the interface."""
     assert math.isnan(joint.marginal_x().pmf(math.nan))
