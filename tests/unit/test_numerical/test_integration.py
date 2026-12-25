@@ -366,7 +366,6 @@ def test_sampled_rules_reversed_data_change_the_sign(fn_rule: object) -> None:
         {"y": [1.0, math.inf, 1.0]},
         {"y": [1.0]},
         {"y": [[1.0, 2.0, 3.0]]},
-        {"y": np.array([1j, 2j, 3j])},
         {"y": [1, 2, 3], "x": [0, 1]},
         {"y": [1, 2, 3], "x": [0, 1, 1]},
         {"y": [1, 2, 3], "x": [0, 2, 1]},
@@ -391,6 +390,19 @@ def test_sampled_rules_reject_invalid_input(*, fn_rule: object, dict_call: dict)
     """
     with pytest.raises(ValueError, match="must|not both"):
         fn_rule(**dict_call)
+
+
+@pytest.mark.parametrize("fn_rule", TUPLE_SAMPLED)
+def test_sampled_rules_reject_complex_samples(fn_rule: object) -> None:
+    """Complex samples are refused as a wrong type, as by every array parameter.
+
+    Parameters
+    ----------
+    fn_rule : object
+        The integration rule under test.
+    """
+    with pytest.raises(TypeError, match="complex values are not accepted"):
+        fn_rule(np.array([1j, 2j, 3j]))
 
 
 @pytest.mark.parametrize("fn_rule", TUPLE_SAMPLED)

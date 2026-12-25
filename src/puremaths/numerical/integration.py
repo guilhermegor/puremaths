@@ -7,7 +7,7 @@ Sampled-data rules take the values ``y`` and either the points ``x`` (strictly i
 strictly decreasing, evenly spaced or not) or a constant spacing ``dx``. Function rules take
 finite limits; reversed limits change the sign and equal limits give 0.0. A NaN or infinite
 input or function value raises ``ValueError``; an overflow raises ``ArithmeticError``; a
-complex function value raises ``TypeError``.
+complex sample or function value raises ``TypeError``.
 """
 
 from collections.abc import Callable
@@ -57,8 +57,6 @@ def _sampled(
     y: ArrayLike, *, x: ArrayLike | None, dx: float | None, min_points: int
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
     """Return the validated samples and the signed width of each interval."""
-    bool_complex = np.iscomplexobj(y) or np.iscomplexobj([] if x is None else x)
-    _require(not bool_complex, message="y and x must be real")
     array_y = as_float_array(y)
     _require(
         array_y.ndim == 1 and array_y.size >= min_points,
@@ -117,6 +115,8 @@ def trapezoid(y: ArrayLike, *, x: ArrayLike | None = None, dx: float | None = No
 
     Raises
     ------
+    TypeError
+        If ``y`` or ``x`` holds complex values, or is a ``dict`` or a ``set``.
     ValueError
         If the samples or the spacing are outside the domain above, or both ``x`` and ``dx``
         are given.
@@ -161,6 +161,8 @@ def cumulative_trapezoid(
 
     Raises
     ------
+    TypeError
+        If ``y`` or ``x`` holds complex values, or is a ``dict`` or a ``set``.
     ValueError
         If the samples or the spacing are outside the domain above, or both ``x`` and ``dx``
         are given.
@@ -247,6 +249,8 @@ def simpson(y: ArrayLike, *, x: ArrayLike | None = None, dx: float | None = None
 
     Raises
     ------
+    TypeError
+        If ``y`` or ``x`` holds complex values, or is a ``dict`` or a ``set``.
     ValueError
         If the samples or the spacing are outside the domain above, or both ``x`` and ``dx``
         are given.
@@ -564,9 +568,7 @@ def adaptive_simpson(
        Available at: https://dlmf.nist.gov/3.5.ii. Accessed: 24 Dec. 2026.
     """
     _check_limits(low=low, high=high)
-    _require(
-        bool(math.isfinite(tol) and tol > 0), message=f"tol must be positive and finite: {tol}"
-    )
+    _require(math.isfinite(tol) and tol > 0, message=f"tol must be positive and finite: {tol}")
     if low == high:
         return 0.0
     float_low, float_high = min(low, high), max(low, high)

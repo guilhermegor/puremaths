@@ -28,6 +28,64 @@ dev + docs), and `precommit` (install the git hooks). Poetry is auto-installed i
 Re-running `venv` from inside the project virtualenv is safe: it bootstraps from a base
 interpreter, and refuses to delete the `.venv` it is running from.
 
+## Naming parameters
+
+Every public parameter carries a type prefix. `array_x` is the independent data and `array_y` the
+dependent data, vector or matrix. See also the [architecture page](architecture.md).
+
+| Parameter | Name |
+|-----------|------|
+| independent data; dependent data (vector or matrix) | `array_x`; `array_y` |
+| one sample | `array_sample` |
+| two samples, neither dependent (paired or not) | `array_sample_1`, `array_sample_2` |
+| any number of samples | `list_arrays` |
+| a data matrix, one row per observation | `array_data` |
+| matrix algebra: one matrix; two operands | `array_matrix`; `array_left`, `array_right` |
+| a linear system | `array_coefficients`, `array_constants` |
+| interpolation query points (`predict` takes `array_x`) | `array_x_new` |
+| a callable | `fn_function`, `fn_derivative`, `fn_jacobian`, `fn_model` |
+| a point; a bracket | `float_x`; `float_low`, `float_high` |
+| start values | `float_x0`, `float_x1`, `array_x0`, `array_parameters0` |
+| tolerance; step | `float_tolerance`; `float_step` |
+| iteration and evaluation limits | `int_max_iterations`, `int_max_evaluations` |
+| a quantile level (`ppf`, `isf`); a success probability; a confidence level | `float_q`; `float_p`; `float_confidence` |
+| degrees of freedom | `float_degrees_of_freedom` (`_numerator`, `_denominator`) |
+| an option | `str_<what>`, `bool_<what>` |
+
+Words are written whole (`tolerance`, `iterations`). Distributions keep SciPy's **method** names
+(`pdf`, `cdf`, `ppf`); their parameters take the prefix.
+
+`array_` and `arr_` are different things. `array_` names a public, array-like parameter: a list,
+tuple, range or `ndarray`. `arr_` (the shared convention in `.claude/CLAUDE.md`) names a variable
+that already is an `np.ndarray`:
+
+```python
+def median(array_sample: ArrayLike) -> float:
+    arr_sample = as_float_array(array_sample)
+```
+
+### Current names and targets
+
+The rename is not done yet. It breaks calls that pass these names, so the modules already released
+change together in one minor version before 1.0.0, listed in its release notes and without a
+deprecation period. Modules marked *in review* are not on `main`; their names are read
+from the open branches. A parameter missing from a row already has its target name.
+
+| Module | Today → target |
+|--------|----------------|
+| `special.gamma_beta` | no change |
+| `numerical.interpolation` (in review) | `arr_x` → `array_x`; `arr_y` → `array_y`; `arr_x_new` → `array_x_new` |
+| `numerical.root_finding` (in review) | `func` → `fn_function`; `deriv` → `fn_derivative`; `jac` → `fn_jacobian`; `low`, `high` → `float_low`, `float_high`; `x0`, `x1` → `float_x0`, `float_x1`; `newton_system`'s `x0` → `array_x0`; `tol` → `float_tolerance`; `max_iter` → `int_max_iterations` |
+| `numerical.least_squares` (in review) | `model` → `fn_model`; `xdata` → `array_x`; `ydata` → `array_y`; `p0` → `array_parameters0`; `jac` → `fn_jacobian`; `tol` → `float_tolerance`; `max_iter` → `int_max_iterations`; `damping` → `float_damping` |
+| `numerical.differentiation` | `func` → `fn_function`; `x` → `float_x`; `h` → `float_step`; `levels` → `int_levels`; `derivative` → `int_derivative`; `error_order` → `int_error_order` |
+| `numerical.integration` (in review) | `y` → `array_y`; `x` → `array_x`; `dx` → `float_step`; `func` → `fn_function`; `low`, `high` → `float_low`, `float_high`; `points` → `int_points`; `tol` → `float_tolerance`; `max_evaluations` → `int_max_evaluations` |
+| `linear_algebra.core` (in review) | `arr_left`, `arr_right` → `array_left`, `array_right`; `arr_input` → `array_matrix`; `arr_matrix` → `array_matrix`; `arr_coefficients` → `array_coefficients`; `arr_constants` → `array_constants` |
+| `statistics.descriptive`: `central_tendency`, `dispersion`, `moments`, `quantiles` | `array_input` → `array_sample`; `array_returns` stays |
+| `statistics.descriptive.covariance` | `covariance` and `correlation`: `array_x`, `array_y` → `array_sample_1`, `array_sample_2` |
+| `probability.interface` | `x` → `float_x`; `q` → `float_q`; `k` → `int_order`; `confidence` → `float_confidence` |
+
+---
+
 ## Tests and linting
 
 ```bash
@@ -37,6 +95,11 @@ poe lint                # ruff + mypy + codespell + pydocstyle + shell/sql/yaml 
 ```
 
 CI runs the same gates on every pull request; keep them green locally before pushing.
+
+A new push to a pull request cancels the runs still going for the previous commit (tests, docs
+build, assertion weakening, gate integrity, PR title and body checks), because only the head is
+judged. Runs for `main`, tags, releases and manual dispatches are never cancelled, not even while
+queued: each gets its own concurrency group.
 
 ## Verifying the built package
 
