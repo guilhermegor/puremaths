@@ -1,6 +1,6 @@
 """Public functions accept the same containers and the same NumPy scalars."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 import importlib
 import inspect
 import math
@@ -27,6 +27,14 @@ DICT_SHAPE_OVERRIDES = {
     ("matrix_multiply", "arr_right"): "square",
     ("solve", "arr_coefficients"): "square",
     ("solve", "arr_constants"): "pair",
+    ("precision_score", "array_y"): "pair",
+    ("precision_score", "array_y_predicted"): "pair",
+    ("recall_score", "array_y"): "pair",
+    ("recall_score", "array_y_predicted"): "pair",
+    ("f1_score", "array_y"): "pair",
+    ("f1_score", "array_y_predicted"): "pair",
+    ("roc_auc_score", "array_y"): "pair",
+    ("roc_auc_score", "array_y_score"): "pair",
 }
 DICT_VECTORS = {
     "tuple": tuple(LIST_VECTOR),
@@ -110,34 +118,6 @@ def _separate_predictions(dict_values: dict[str, object]) -> dict[str, object]:
     }
 
 
-SET_BINARY_FUNCTIONS = {"precision_score", "recall_score", "f1_score", "roc_auc_score"}
-
-
-def _keep_two_classes(
-    dict_values: dict[str, object], *, func: Callable[..., object]
-) -> dict[str, object]:
-    """Cut the samples of a two-class score to two values, keeping a shared object shared.
-
-    Parameters
-    ----------
-    dict_values : dict[str, object]
-        Value of each array parameter.
-    func : Callable[..., object]
-        Function under test.
-
-    Returns
-    -------
-    dict[str, object]
-        The same values, cut for the functions of ``SET_BINARY_FUNCTIONS``.
-    """
-    dict_cut = {
-        id(value): value[:2]
-        for value in dict_values.values()
-        if func.__name__ in SET_BINARY_FUNCTIONS and isinstance(value, Sequence | np.ndarray)
-    }
-    return {name: dict_cut.get(id(value), value) for name, value in dict_values.items()}
-
-
 def _public_functions() -> list[Callable[..., object]]:
     """Return every public function of the package.
 
@@ -189,7 +169,7 @@ def _call(func: Callable[..., object], *, dict_values: dict[str, object]) -> obj
         name: value
         for name, value in (DICT_SCALAR_ARGUMENTS | DICT_CALLBACKS).items()
         if name in cls_signature.parameters
-    } | _separate_predictions(_keep_two_classes(dict_values, func=func))
+    } | _separate_predictions(dict_values)
     str_first = next(iter(cls_signature.parameters))
     cls_result = func(dict_all.pop(str_first), **dict_all)
     return getattr(cls_result, "root", cls_result)

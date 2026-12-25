@@ -24,7 +24,7 @@ $$\text{AIC}=2k-2\ln\hat L,\qquad \text{BIC}=k\ln n-2\ln\hat L.$$
 - The criteria take a log-likelihood, not data, so they also serve any other likelihood.
 - **Domain.** Finite, non-empty, one-dimensional samples of equal length. NaN and infinity raise `ValueError`. $R^2$ also needs observations that are not all equal; scikit-learn returns 1.0 or 0.0 there, this raises.
 - **Errors.** A perfect fit raises `ValueError` in the log-likelihood, which has no upper bound there. A result that `float64` cannot hold raises `ArithmeticError`: a residual beyond about $1.8\times10^{308}$, a mean squared error that overflows, an overflowing ratio in $R^2$, or a mean error below about $2.2\times10^{-308}$ that would lose bits or become zero. A value that small but exact, such as $2^{-1040}$, is returned.
-- **Scaling.** Residuals are divided by a power of two, which is exact, before they are squared or summed, so intermediate values do not overflow. The observations of $R^2$ are shifted by their first value before the mean, so a large offset does not round the spread away.
+- **Scaling.** Residuals are divided by a power of two before they are squared or summed, so intermediate values do not overflow. The division is exact unless a scaled value underflows, which happens to a residual about $10^{308}$ times smaller than the largest; its share of the result is far below the rounding error. The observations of $R^2$ are shifted by their first value before the mean, so a large offset does not round the spread away.
 - **Accuracy.** For generated samples of up to 60 values with magnitudes from $10^{-100}$ to $10^{100}$, results agree with scikit-learn and SciPy to a relative $10^{-11}$.
 - **Cost.** O(n) time and O(n) space.
 
