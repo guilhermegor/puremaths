@@ -1,8 +1,10 @@
 # Curve interpolation
 
 Two ways to join the points of a curve without the overshoot of a plain spline. They take plain
-`x` and `y` arrays, with no rates and no day counts, and sit in the `numerical` layer. Their
-arguments match [`linear_interpolation`](interpolation.md), so one can replace the other.
+`x` and `y` arrays, with no rates and no day counts, and sit in the `numerical` layer. They
+behave like [`linear_interpolation`](interpolation.md), but their keywords are `array_y` and
+`array_x_new` where it still has `arr_y` and `arr_x_new`, until it is renamed (#89). Replacing
+one function by another means renaming those two keywords.
 
 ## Theory
 
@@ -31,15 +33,20 @@ with a limited three-point formula at the two ends.
   which does the latter, is not implemented.
 - **Domain.** Finite, strictly increasing `array_x` with at least two knots, finite `array_y`
   (strictly positive for log-linear). Anything else raises `ValueError`, and so does a query
-  outside the knots unless a policy is chosen. A width, secant slope or result that `float64`
-  cannot hold raises `ArithmeticError`.
+  outside the knots unless a policy is chosen. A secant slope or result that `float64` cannot
+  hold raises `ArithmeticError`, and so do data that cannot be scaled without loss.
+- **Extreme magnitudes.** Very large or small data is scaled by a power of two first, which is
+  exact, so a width beyond `float64` (from -1e308 to 1e308) still gives the right value.
+- **Far from the knots.** Each query is measured from the nearer knot. Log-linear stays accurate
+  at any distance, up to overflow. The cubic bounds the rounding of its terms and raises when
+  that could exceed $10^{-8}$ of the value: a constant curve returns its value anywhere, while
+  linear data at $10^{12}$ widths raises.
 - **Error.** Inside the knots, the monotone cubic is within $10^{-12} \max|y|$ of SciPy on 300
   random curves (widths over six decades, ordinates over ten), and log-linear within a relative
   $10^{-12}$ of `numpy.interp` on the logarithms. A monotone input gives a monotone output to
   within $10^{-13} \max|y|$ of rounding.
 - **Outside the knots.** `"clamp"` holds the end value. `"extrapolate"` continues the last
-  growth rate (log-linear) or the end cubic, which **can turn around** and loses accuracy quickly
-  with distance, as any extrapolated polynomial does.
+  growth rate (log-linear) or the end cubic, which **can turn around**.
 - **Cost.** O(n) to check the knots and build the slopes, O(m log n) for m queries, O(n + m)
   memory.
 

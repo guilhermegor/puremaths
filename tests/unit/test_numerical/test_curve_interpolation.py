@@ -1,6 +1,9 @@
 """Log-linear and monotone cubic interpolation, with SciPy and closed forms as oracles."""
 
 from collections.abc import Callable
+import contextlib
+from fractions import Fraction
+import math
 
 import numpy as np
 import pytest
@@ -14,6 +17,7 @@ from puremaths.numerical.curve_interpolation import (
 
 LIST_FUNCTIONS = [log_linear_interpolation, monotone_cubic_interpolation]
 LIST_POLICIES = ["raise", "clamp", "extrapolate"]
+pytestmark = pytest.mark.filterwarnings("error")
 
 
 def _random_curve(int_seed: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -23,6 +27,81 @@ def _random_curve(int_seed: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     arr_y = 10.0 ** cls_rng.uniform(-5, 5) * cls_rng.uniform(-1, 1, int_knots)
     arr_q = np.concatenate([arr_x, cls_rng.uniform(arr_x[0], arr_x[-1], 50)])
     return arr_x, arr_y, arr_q
+
+
+def _sign(cls_value: Fraction) -> int:
+    return (cls_value > 0) - (cls_value < 0)
+
+
+def _inner_slope(*, tuple_h: tuple, tuple_d: tuple) -> Fraction:
+    cls_first, cls_second = 2 * tuple_h[1] + tuple_h[0], tuple_h[1] + 2 * tuple_h[0]
+    return (
+        (cls_first + cls_second) / (cls_first / tuple_d[0] + cls_second / tuple_d[1])
+        if _sign(tuple_d[0]) * _sign(tuple_d[1]) > 0
+        else Fraction(0)
+    )
+
+
+def _end_slope(*, tuple_h: tuple, tuple_d: tuple) -> Fraction:
+    cls_slope = ((2 * tuple_h[0] + tuple_h[1]) * tuple_d[0] - tuple_h[0] * tuple_d[1]) / (
+        tuple_h[0] + tuple_h[1]
+    )
+    bool_steep = _sign(tuple_d[0]) != _sign(tuple_d[1]) and abs(cls_slope) > 3 * abs(tuple_d[0])
+    cls_limited = 3 * tuple_d[0] if bool_steep else cls_slope
+    return cls_limited if _sign(cls_slope) == _sign(tuple_d[0]) else Fraction(0)
+
+
+def _exact_value(*, list_x: list, list_y: list, float_q: float) -> tuple[Fraction, Fraction]:
+    """PCHIP in rational arithmetic, for three knots or more."""
+    list_xs, list_ys = [Fraction(v) for v in list_x], [Fraction(v) for v in list_y]
+    list_h = [b - a for a, b in zip(list_xs, list_xs[1:], strict=False)]
+    list_d = [(b - a) / h for a, b, h in zip(list_ys, list_ys[1:], list_h, strict=False)]
+    list_m = [
+        _end_slope(tuple_h=(list_h[0], list_h[1]), tuple_d=(list_d[0], list_d[1])),
+        *[
+            _inner_slope(tuple_h=(list_h[k - 1], list_h[k]), tuple_d=(list_d[k - 1], list_d[k]))
+            for k in range(1, len(list_d))
+        ],
+        _end_slope(tuple_h=(list_h[-1], list_h[-2]), tuple_d=(list_d[-1], list_d[-2])),
+    ]
+    int_i = min(max(sum(v <= Fraction(float_q) for v in list_xs) - 1, 0), len(list_d) - 1)
+    cls_t = (Fraction(float_q) - list_xs[int_i]) / list_h[int_i]
+    cls_value = (
+        list_ys[int_i] * (2 * cls_t**3 - 3 * cls_t**2 + 1)
+        + list_m[int_i] * list_h[int_i] * (cls_t**3 - 2 * cls_t**2 + cls_t)
+        + list_ys[int_i + 1] * (3 * cls_t**2 - 2 * cls_t**3)
+        + list_m[int_i + 1] * list_h[int_i] * (cls_t**3 - cls_t**2)
+    )
+    return cls_value, max(abs(list_ys[int_i]), abs(list_ys[int_i + 1]), abs(cls_value))
+
+
+def _is_exact_or_refused(*, list_x: list, list_y: list, float_q: float) -> bool:
+    cls_exact, cls_size = _exact_value(list_x=list_x, list_y=list_y, float_q=float_q)
+    with contextlib.suppress(ArithmeticError):
+        arr_got = monotone_cubic_interpolation(
+            list_x, array_y=list_y, array_x_new=float_q, str_extrapolation="extrapolate"
+        )
+        return abs(Fraction(float(arr_got)) - cls_exact) <= cls_size / 10**7
+    return True
+
+
+def _extreme_curve(int_seed: int) -> tuple[list, list, list]:
+    cls_rng = np.random.default_rng(int_seed)
+    int_knots = int(cls_rng.integers(3, 6))
+    arr_x = np.cumsum(cls_rng.integers(1, 9, int_knots) * 0.3)
+    arr_x *= cls_rng.choice([1.0, 1e300, 1e-300, 1e-320])
+    arr_base = cls_rng.uniform(-1.5, 1.5, int_knots)
+    list_shapes = [
+        arr_base,
+        np.full(int_knots, arr_base[0]),
+        np.arange(1.0, int_knots + 1),
+        1 + arr_base * 1e-10,
+    ]
+    arr_y = list_shapes[int_seed % 4] * cls_rng.choice([1.0, 1e5, 1e300, 1e-300, 3e307])
+    float_span = float(arr_x[-1] - arr_x[0])
+    list_q = [float(arr_x[-1]) + float_span * f for f in (0.0, 1.0, 1e3, 1e6, 1e12)]
+    list_q += cls_rng.uniform(arr_x[0], arr_x[-1], 4).tolist()
+    return arr_x.tolist(), arr_y.tolist(), [q for q in list_q if math.isfinite(q)]
 
 
 @pytest.mark.parametrize("int_seed", range(300))
@@ -226,18 +305,15 @@ def test_log_linear_unrepresentable_value_raises(*, float_q: float) -> None:
 
 
 @pytest.mark.parametrize(
-    ("list_x", "list_y", "list_q"),
+    ("list_x", "list_y"),
     [
-        ([0.0, 1e-300], [0.0, 1e300], [0.0]),
-        ([-1e308, 1e308], [0.0, 1.0], [0.0]),
-        ([0.0, 1e300], [0.0, 1e-300], [0.0]),
-        ([0.0, 1.0], [-1e308, 1e308], [0.5]),
+        ([0.0, 5e-324, 1.0], [0.0, 1.0, 2.0]),
+        ([0.0, 1.0, 2.0], [0.0, 1e-300, 1e300]),
+        ([-1e308, 1e-300], [0.0, 1.0]),
     ],
 )
-def test_monotone_cubic_unrepresentable_slope_raises(
-    *, list_x: list, list_y: list, list_q: list
-) -> None:
-    """A width or secant beyond binary64 is refused, not turned into a flat curve.
+def test_monotone_cubic_unrepresentable_data_raises(*, list_x: list, list_y: list) -> None:
+    """A secant beyond binary64, or data that cannot be scaled exactly, is refused.
 
     Parameters
     ----------
@@ -245,11 +321,111 @@ def test_monotone_cubic_unrepresentable_slope_raises(
         Abscissae.
     list_y : list
         Ordinates.
-    list_q : list
-        Queries.
     """
     with pytest.raises(ArithmeticError, match="binary64"):
-        monotone_cubic_interpolation(list_x, array_y=list_y, array_x_new=list_q)
+        monotone_cubic_interpolation(list_x, array_y=list_y, array_x_new=list_x[0])
+
+
+@pytest.mark.parametrize(
+    ("list_x", "list_y", "float_q", "float_expected"),
+    [
+        ([0.0, 1.0], [1.0, 1.0], 1e6, 1.0),
+        ([0.0, 1.0, 2.0], [0.0, 8e307, -3e307], 0.5, 6.1875e307),
+        ([0.0, 2.0, 4.0], [0.0, 1.2e308, 1.2e308], 1.0, 8.25e307),
+        ([-1e308, 1e308], [0.0, 1.0], 0.0, 0.5),
+        ([-1e308, 1e308], [-1e308, 1e308], 5e307, 5e307),
+        ([0.0, 1e-300], [0.0, 1e300], 0.5e-300, 5e299),
+        ([0.0, 5e-324, 1e-323], [0.0, 5e-324, 1e-323], 5e-324, 5e-324),
+        ([0.0, 1.0, 2.0], [0.0, 1.0, 0.0], 1.0, 1.0),
+    ],
+)
+def test_monotone_cubic_extreme_data_returns_the_exact_value(
+    *, list_x: list, list_y: list, float_q: float, float_expected: float
+) -> None:
+    """Overflowing slopes or tangents, subnormal widths and opposite secants, without warnings.
+
+    Parameters
+    ----------
+    list_x : list
+        Abscissae.
+    list_y : list
+        Ordinates.
+    float_q : float
+        Query.
+    float_expected : float
+        Value from exact arithmetic.
+    """
+    with np.errstate(all="raise"):
+        arr_got = monotone_cubic_interpolation(
+            list_x, array_y=list_y, array_x_new=float_q, str_extrapolation="extrapolate"
+        )
+
+    assert arr_got == pytest.approx(float_expected, rel=1e-14)
+
+
+@pytest.mark.parametrize(
+    ("list_x", "list_y", "float_q", "float_expected"),
+    [
+        ([-1e308, 1e308], [1.0, 4.0], 0.0, 2.0),
+        ([-1e308, 1e308], [1.0, 4.0], 1e308, 4.0),
+        ([0.0, 1.0], [7.0, 7.0], 1e300, 7.0),
+        ([0.0, 1.0], [1.0, 1.0 + 2**-30], 2.0**30, math.exp(2**30 * math.log1p(2**-30))),
+        ([0.0, 1.0], [1e-300, 1e-150], 2.5, 1e75),
+    ],
+)
+def test_log_linear_extreme_data_returns_the_exact_value(
+    *, list_x: list, list_y: list, float_q: float, float_expected: float
+) -> None:
+    """Widths beyond float64, flat curves and nearly equal ordinates far away.
+
+    Parameters
+    ----------
+    list_x : list
+        Abscissae.
+    list_y : list
+        Ordinates.
+    float_q : float
+        Query.
+    float_expected : float
+        Value from the closed form.
+    """
+    with np.errstate(all="raise"):
+        arr_got = log_linear_interpolation(
+            list_x, array_y=list_y, array_x_new=float_q, str_extrapolation="extrapolate"
+        )
+
+    assert arr_got == pytest.approx(float_expected, rel=1e-12)
+
+
+def test_monotone_cubic_far_extrapolation_that_cancels_raises() -> None:
+    """Linear data far away: rounding in the cubic terms would swamp the value."""
+    with pytest.raises(ArithmeticError, match="accuracy"):
+        monotone_cubic_interpolation(
+            [0.0, 0.3, 1.0],
+            array_y=[0.0, 0.3, 1.0],
+            array_x_new=1e12,
+            str_extrapolation="extrapolate",
+        )
+
+
+@pytest.mark.parametrize("int_seed", range(100))
+def test_monotone_cubic_extreme_magnitudes_and_far_queries_never_return_a_wrong_value(
+    *, int_seed: int
+) -> None:
+    """Every returned value agrees with exact rational arithmetic; the rest raise.
+
+    Parameters
+    ----------
+    int_seed : int
+        Seed of the curve.
+    """
+    list_x, list_y, list_q = _extreme_curve(int_seed)
+
+    list_wrong = [
+        q for q in list_q if not _is_exact_or_refused(list_x=list_x, list_y=list_y, float_q=q)
+    ]
+
+    assert list_wrong == []
 
 
 @pytest.mark.parametrize("float_scale", [1e-300, 1e300])
@@ -272,17 +448,33 @@ def test_monotone_cubic_extreme_magnitudes_scale_exactly(*, float_scale: float) 
     )
 
 
+@pytest.mark.parametrize("fn_interpolate", LIST_FUNCTIONS)
 @pytest.mark.parametrize("str_policy", LIST_POLICIES)
-def test_curve_interpolation_query_shape_is_kept(*, str_policy: str) -> None:
-    """A matrix of queries gives a matrix.
+@pytest.mark.parametrize(
+    ("query", "tuple_shape"), [([[0, 0.5], [1, 0.25]], (2, 2)), (0.5, ()), ([0.5], (1,))]
+)
+def test_curve_interpolation_query_shape_is_kept(
+    *,
+    fn_interpolate: Callable[..., np.ndarray],
+    str_policy: str,
+    query: object,
+    tuple_shape: tuple,
+) -> None:
+    """A matrix gives a matrix and a scalar gives a scalar.
 
     Parameters
     ----------
+    fn_interpolate : Callable[..., np.ndarray]
+        Interpolant.
     str_policy : str
         Policy.
+    query : object
+        Query points.
+    tuple_shape : tuple
+        Expected shape.
     """
-    arr_got = monotone_cubic_interpolation(
-        [0, 1], array_y=[0, 1], array_x_new=[[0, 0.5], [1, 0.25]], str_extrapolation=str_policy
+    arr_got = fn_interpolate(
+        [0, 1], array_y=[1, 2], array_x_new=query, str_extrapolation=str_policy
     )
 
-    assert arr_got.shape == (2, 2)
+    assert arr_got.shape == tuple_shape
