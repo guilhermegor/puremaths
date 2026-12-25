@@ -51,6 +51,9 @@ _TINY = 1e-300
 _LOG_FLOAT_MAX = math.log(sys.float_info.max)
 _REFLECTION_THRESHOLD = 0.5
 _LINEAR_SINE_THRESHOLD = 1e-9
+_SERIES_SHAPE = 10.0
+_STABLE_BETA_SHAPE = 100.0
+_HALF_LOG_TWO_PI = 0.5 * math.log(2.0 * math.pi)
 
 
 @type_checker
@@ -574,14 +577,54 @@ def _check_beta_arguments(float_a: float, *, float_b: float, float_x: float) -> 
 
 
 @type_checker
+def _stirling_tail(float_a: float) -> float:
+    """Return ``ln Γ(a) - ((a - 1/2) ln a - a + ln(2π)/2)``, what Stirling's formula omits.
+
+    From ``a = 10`` on it is Stirling's series, so large shapes never subtract two large
+    ``ln Γ`` values [1]_; below, both terms are small and are subtracted directly.
+
+    References
+    ----------
+    .. [1] NIST. *Digital Library of Mathematical Functions*. Sec. 5.11, eq. 5.11.1.
+       https://dlmf.nist.gov/5.11
+    """
+    if float_a < _SERIES_SHAPE:
+        float_leading = (float_a - 0.5) * math.log(float_a) - float_a + _HALF_LOG_TWO_PI
+        return log_gamma(float_a) - float_leading
+    float_inverse = 1.0 / (float_a * float_a)
+    float_series = 1 / 1260 - float_inverse / 1680
+    float_series = 1 / 360 - float_inverse * float_series
+    return (1 / 12 - float_inverse * float_series) / float_a
+
+
+@type_checker
+def _log_beta_scale(float_a: float, *, float_b: float) -> float:
+    """Return ``ln (a B(a, b))``, without subtracting two large ``ln Γ`` values.
+
+    For a large shape, ``ln Γ(big + small) - ln Γ(big)`` is taken from Stirling's formula:
+    the plain difference loses ``eps`` times ``ln Γ(big)``, about 1e-7 at ``big = 5e7``.
+    """
+    float_small, float_big = sorted((float_a, float_b))
+    if float_big < _STABLE_BETA_SHAPE:
+        return log_gamma(float_a + 1.0) + log_gamma(float_b) - log_gamma(float_a + float_b)
+    float_difference = (
+        float_small * math.log(float_big)
+        + (float_big + float_small - 0.5) * math.log1p(float_small / float_big)
+        - float_small
+        + _stirling_tail(float_big + float_small)
+        - _stirling_tail(float_big)
+    )
+    return math.log(float_a) + log_gamma(float_small) - float_difference
+
+
+@type_checker
 def _beta_term(float_a: float, *, float_b: float, float_x: float) -> float:
     """Return ``x^a (1-x)^b / (a B(a, b))``, evaluated in log space.
 
     ``a B(a, b)`` is taken as ``Γ(a+1) Γ(b) / Γ(a+b)``, which needs no ``1/a``.
     """
     float_log_power = float_a * math.log(float_x) + float_b * math.log1p(-float_x)
-    float_log_scale = log_gamma(float_a + 1.0) + log_gamma(float_b) - log_gamma(float_a + float_b)
-    return math.exp(float_log_power - float_log_scale)
+    return math.exp(float_log_power - _log_beta_scale(float_a, float_b=float_b))
 
 
 @type_checker

@@ -43,7 +43,7 @@ def test_invalid_ends_raise(*, float_low: float, float_high: float) -> None:
         Uniform(float_low=float_low, float_high=float_high)
 
 
-@pytest.mark.parametrize("str_method", ["pdf", "cdf", "sf", "ppf", "isf"])
+@pytest.mark.parametrize("str_method", ["pdf", "logpdf", "cdf", "sf", "ppf", "isf"])
 def test_nan_raises(*, str_method: str) -> None:
     """NaN input is invalid."""
     with pytest.raises(ValueError, match="must"):

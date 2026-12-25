@@ -147,3 +147,9 @@ def test_large_degrees_of_freedom_match_the_reference(
     cls_law = ChiSquared(float_degrees_of_freedom=1e8)
     float_got = getattr(cls_law, str_method)(float_argument)
     assert float_got == pytest.approx(float_expected, rel=float_tolerance, abs=0.0)
+
+
+def test_upper_tail_with_small_degrees_of_freedom() -> None:
+    """The value was computed with mpmath at 50 digits."""
+    cls_law = ChiSquared(float_degrees_of_freedom=1e-3)
+    assert cls_law.sf(3.0) == pytest.approx(5.0043134171532828e-5, rel=1e-9, abs=0.0)

@@ -17,7 +17,8 @@ Source: Costa Neto & Cymbalista, *Probabilidades*, chap. 5, sec. 1.
 both ends are exact. The domain is any finite $a < b$ with a finite width; results carry
 ordinary rounding error. A variance, or a density
 for a width below about $5.6 \times 10^{-309}$, beyond the `float64` range raises
-`OverflowError`; `logpdf` still holds that density.
+`OverflowError`; `logpdf` still holds that density. A variance below the `float64` range
+returns 0, from a width of about $5.4 \times 10^{-162}$ down.
 
 ## Usage
 

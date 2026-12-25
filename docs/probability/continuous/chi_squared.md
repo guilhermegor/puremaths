@@ -27,8 +27,10 @@ Observed relative error, by random sampling and not a proof:
 | up to $10^8$ | $10^{-11}$ | $10^{-6}$ |
 
 The density was compared with mpmath and the rest with SciPy. At $\nu$ near $10^8$ SciPy's own
-lower tail is off by up to 20%, checked against mpmath. A quantile inverts `cdf` or `sf`, so it
-carries their error, and one below the smallest normal float raises `ArithmeticError` (the
+lower tail is off by up to 20%, checked against mpmath. A quantile inverts `cdf` or `sf`, so its relative error is theirs multiplied by
+$F(x) / (x f(x))$, or $S(x) / (x f(x))$ on the upper side, which is large where the
+density is flat next to 0 (about $2/\nu$ in the lower tail of chi-squared). It can
+therefore exceed their error, and one below the smallest normal float raises `ArithmeticError` (the
 median for $\nu = 10^{-3}$). A quantile takes about a second at $\nu = 10^8$.
 
 ## Usage

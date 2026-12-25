@@ -3,13 +3,12 @@
 import math
 
 from puremaths._internal.utils.typing import type_checker
-from puremaths.special.gamma_beta import log_gamma, regularized_incomplete_beta
+from puremaths.special.gamma_beta import _stirling_tail, regularized_incomplete_beta
 
 
 _FLOAT_MIN_DEGREES = 1e-3
 _FLOAT_MAX_DEGREES = 1e8
 _HALF_LOG_TWO_PI = 0.5 * math.log(2.0 * math.pi)
-_SERIES_SHAPE = 10.0
 _LOG_NEGLIGIBLE = math.log(1e-30)
 
 
@@ -29,27 +28,6 @@ def _check_degrees(float_degrees: float, *, str_name: str) -> float:
             f"got {float_degrees}"
         )
     return float(float_degrees)
-
-
-@type_checker
-def _stirling_tail(float_a: float) -> float:
-    """Return ``ln Γ(a) - ((a - 1/2) ln a - a + ln(2π)/2)``, what Stirling's formula omits.
-
-    From ``a = 10`` on it is Stirling's series, so large shapes never subtract two large
-    ``ln Γ`` values [1]_; below, both terms are small and are subtracted directly.
-
-    References
-    ----------
-    .. [1] NIST. *Digital Library of Mathematical Functions*. Sec. 5.11, eq. 5.11.1.
-       https://dlmf.nist.gov/5.11
-    """
-    if float_a < _SERIES_SHAPE:
-        float_leading = (float_a - 0.5) * math.log(float_a) - float_a + _HALF_LOG_TWO_PI
-        return log_gamma(float_a) - float_leading
-    float_inverse = 1.0 / (float_a * float_a)
-    float_series = 1 / 1260 - float_inverse / 1680
-    float_series = 1 / 360 - float_inverse * float_series
-    return (1 / 12 - float_inverse * float_series) / float_a
 
 
 @type_checker

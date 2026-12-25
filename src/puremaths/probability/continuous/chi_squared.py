@@ -3,10 +3,11 @@
 import math
 
 from puremaths._internal.utils.probability_checks import check_probability, log_or_neg_inf
-from puremaths.probability.continuous._common import _check_degrees, _check_point, _stirling_tail
+from puremaths.probability.continuous._common import _check_degrees, _check_point
 from puremaths.probability.continuous._quantile import _positive_quantile
 from puremaths.probability.interface import ContinuousDistribution
 from puremaths.special.gamma_beta import (
+    _stirling_tail,
     regularized_lower_incomplete_gamma,
     regularized_upper_incomplete_gamma,
 )

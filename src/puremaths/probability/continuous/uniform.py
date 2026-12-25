@@ -100,7 +100,7 @@ class Uniform(ContinuousDistribution):
         return self._float_low / 2.0 + self._float_high / 2.0
 
     def var(self) -> float:
-        """Return ``(b - a)^2 / 12``.
+        """Return ``(b - a)^2 / 12``; it rounds to 0 for a width below about 5.4e-162.
 
         Raises
         ------

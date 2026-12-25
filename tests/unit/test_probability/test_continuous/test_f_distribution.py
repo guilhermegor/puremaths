@@ -185,3 +185,20 @@ def test_large_degrees_of_freedom_match_the_reference(
     cls_law = _law(1e8, float_denominator=float_denominator)
     float_got = getattr(cls_law, str_method)(float_argument)
     assert float_got == pytest.approx(float_expected, rel=2e-7, abs=0.0)
+
+
+@pytest.mark.parametrize(
+    ("float_numerator", "float_denominator", "float_x", "float_expected"),
+    [
+        (1e-3, 1e8, 1900.0, 0.00011942754393346859),
+        (1e-3, 1e8, 1.0, 0.0035061379064789544),
+        (1e-2, 1e8, 200.0, 0.0011025250826280752),
+        (1e-3, 1e6, 1900.0, 0.00011942791723783522),
+    ],
+)
+def test_small_upper_tail_beside_a_large_shape(
+    *, float_numerator: float, float_denominator: float, float_x: float, float_expected: float
+) -> None:
+    """The lower side is near 1, so its error is amplified; mpmath values at 50 digits."""
+    cls_law = _law(float_numerator, float_denominator=float_denominator)
+    assert cls_law.sf(float_x) == pytest.approx(float_expected, rel=1e-9, abs=0.0)

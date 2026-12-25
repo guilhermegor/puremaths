@@ -31,8 +31,10 @@ Observed relative error, by random sampling and not a proof:
 | up to $10^8$ | $10^{-11}$ | $10^{-5}$ |
 
 The density was compared with mpmath; `cdf` and `sf` with SciPy, and with mpmath where SciPy is
-wrong (it returns `sf = 1` where the mass sits next to 0). A quantile inverts `cdf` or `sf`, so
-it carries their error. A quantile outside the `float64` range raises `ArithmeticError`. With
+wrong (it returns `sf = 1` where the mass sits next to 0). A quantile inverts `cdf` or `sf`, so its relative error is theirs multiplied by
+$F(x) / (x f(x))$, or $S(x) / (x f(x))$ on the upper side, which is large where the
+density is flat next to 0 (about $2/\nu$ in the lower tail of chi-squared). It can
+therefore exceed their error. A quantile outside the `float64` range raises `ArithmeticError`. With
 both degrees of freedom near $10^8$ a quantile takes about ten seconds.
 
 ## Usage

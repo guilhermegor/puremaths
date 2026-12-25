@@ -6,6 +6,8 @@ Branch `feat/26-continuous-distributions`.
 
 - [x] Uniform, Student t, chi-squared and F under `probability/continuous/`, with tests, study
       pages and examples.
+- [x] `special` incomplete beta prefactor takes `ln B` from Stirling's formula for a shape of
+      100 or more: the `ln Γ` difference cost up to 1e-3 in a small F upper tail.
 
 ## Open
 

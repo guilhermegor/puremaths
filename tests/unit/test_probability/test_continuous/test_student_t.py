@@ -156,3 +156,15 @@ def test_large_degrees_of_freedom_match_the_reference(
     cls_law = StudentT(float_degrees_of_freedom=1e8)
     float_got = getattr(cls_law, str_method)(float_argument)
     assert float_got == pytest.approx(float_expected, rel=5e-7, abs=0.0)
+
+
+@pytest.mark.parametrize(
+    ("float_degrees", "float_x", "float_expected"),
+    [(1e8, 1.7, 0.044565464313409415), (1e-3, 1e3, 0.49450325292732594)],
+)
+def test_upper_tail_at_extreme_degrees_of_freedom(
+    *, float_degrees: float, float_x: float, float_expected: float
+) -> None:
+    """Values computed with mpmath at 50 digits."""
+    cls_law = StudentT(float_degrees_of_freedom=float_degrees)
+    assert cls_law.sf(float_x) == pytest.approx(float_expected, rel=1e-9, abs=0.0)

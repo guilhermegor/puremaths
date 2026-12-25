@@ -24,10 +24,12 @@ Observed relative error, by random sampling and not a proof:
 |---|---|---|
 | up to $10^4$ | $10^{-11}$ | $10^{-10}$ |
 | up to $10^6$ | $10^{-11}$ | $10^{-8}$ |
-| up to $10^8$ | $10^{-11}$ | $10^{-6}$ |
+| up to $10^8$ | $10^{-11}$ | $10^{-7}$ |
 
-The density was compared with mpmath and the rest with SciPy. A quantile inverts `cdf` or `sf`,
-so it carries their error. A quantile beyond the `float64` range, as for tiny $\nu$, raises
+The density was compared with mpmath and the rest with SciPy. A quantile inverts `cdf` or `sf`, so its relative error is theirs multiplied by
+$F(x) / (x f(x))$, or $S(x) / (x f(x))$ on the upper side, which is large where the
+density is flat next to 0 (about $2/\nu$ in the lower tail of chi-squared). It can
+therefore exceed their error. A quantile beyond the `float64` range, as for tiny $\nu$, raises
 `ArithmeticError`. The mean and variance are undefined for $\nu \le 1$ and raise `ValueError`.
 
 ## Usage
