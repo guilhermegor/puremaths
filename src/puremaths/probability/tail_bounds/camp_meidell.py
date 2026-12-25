@@ -10,14 +10,14 @@ from puremaths.probability.tail_bounds._premises import _check_premises
 __all__ = ["camp_meidell_bound"]
 
 _SQRT_THREE = math.sqrt(3.0)
-_SMALLEST_K = 2.0 / _SQRT_THREE
+_BRANCH_K = 2.0 / _SQRT_THREE
 
 
 @type_checker
 def _check_not_discrete(cls_distribution: Distribution) -> None:
     """Raise ``ValueError`` for a discrete law, which is not unimodal in the required sense."""
     if isinstance(cls_distribution, DiscreteDistribution):
-        raise ValueError("the Camp-Meidell bound does not hold for discrete laws")
+        raise ValueError("the Camp-Meidell bound is not guaranteed for discrete laws")
 
 
 @type_checker
@@ -25,7 +25,8 @@ def camp_meidell_bound(cls_distribution: Distribution, *, float_k: float) -> flo
     r"""Return an upper bound on :math:`P(|X - \mu| \ge k\sigma)` for a unimodal symmetric law.
 
     **The function cannot verify that the law is unimodal or symmetric**: that is the
-    caller's promise, and for another law the result may be below the true probability.
+    caller's promise, and for another law, such as a mixture with a point mass, the result
+    may be below the true probability.
 
     Parameters
     ----------
@@ -72,4 +73,4 @@ def camp_meidell_bound(cls_distribution: Distribution, *, float_k: float) -> flo
     """
     _check_not_discrete(cls_distribution)
     _check_premises(cls_distribution, float_k=float_k)
-    return 1.0 - float_k / _SQRT_THREE if float_k < _SMALLEST_K else (2.0 / (3.0 * float_k)) ** 2
+    return 1.0 - float_k / _SQRT_THREE if float_k < _BRANCH_K else (2.0 / (3.0 * float_k)) ** 2

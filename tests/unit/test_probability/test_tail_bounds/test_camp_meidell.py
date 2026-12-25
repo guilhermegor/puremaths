@@ -66,6 +66,7 @@ def test_bound_is_tighter_than_chebyshev(
         (math.sqrt(3.0) / 2.0, 0.5),
         (2.0 / math.sqrt(3.0), 1.0 / 3.0),
         (2.0, 1.0 / 9.0),
+        (1e300, 0.0),
     ],
 )
 def test_bound_values(
@@ -88,6 +89,12 @@ def test_invalid_k_raises(
     """``k`` must be positive and finite."""
     with pytest.raises(ValueError, match="float_k"):
         camp_meidell_bound(fn_law("normal"), float_k=float_k)
+
+
+def test_complex_k_raises(fn_law: Callable[[str], ContinuousDistribution]) -> None:
+    """A complex ``k`` is a wrong type."""
+    with pytest.raises(TypeError, match="float_k"):
+        camp_meidell_bound(fn_law("normal"), float_k=2 + 1j)
 
 
 def test_law_without_a_finite_variance_raises(

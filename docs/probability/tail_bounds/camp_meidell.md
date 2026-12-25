@@ -13,6 +13,8 @@ $$P(|X - \mu| \ge k\sigma) \le \begin{cases}
 
 This is [Gauss's inequality](https://en.wikipedia.org/wiki/Gauss%27s_inequality) about the
 mode, which symmetry makes equal to the mean. The two branches meet at $1/3$.
+The case $k \ge 2/\sqrt{3}$ is in Costa Neto and Cymbalista, *Probabilidades*, 2nd ed.,
+Chap. 2, Sec. 8.
 
 ## From formula to code
 
