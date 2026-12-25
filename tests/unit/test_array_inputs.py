@@ -5,7 +5,7 @@ import importlib
 import inspect
 import math
 import pkgutil
-from typing import get_args, get_type_hints
+from typing import get_args, get_origin, get_type_hints
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -42,11 +42,13 @@ def _is_array_like(hint: object) -> bool:
     -------
     bool
         ``True`` for ``ArrayLike``, whether it is a type alias or a flattened union.
+        A callable that returns one is not an array.
     """
     tuple_args = get_args(hint)
     list_missing = [member for member in get_args(ArrayLike) if member not in tuple_args]
     bool_flattened = bool(get_args(ArrayLike)) and not list_missing
-    return hint == ArrayLike or ArrayLike in tuple_args or bool_flattened
+    bool_names_it = hint == ArrayLike or ArrayLike in tuple_args or bool_flattened
+    return get_origin(hint) is not Callable and bool_names_it
 
 
 def _array_parameters(func: Callable[..., object]) -> tuple[str, ...]:
@@ -95,6 +97,9 @@ LIST_FUNCTIONS = [func for func in LIST_PUBLIC if _array_parameters(func)]
 LIST_PARAMETERS = [(func, name) for func in LIST_FUNCTIONS for name in _array_parameters(func)]
 
 
+DICT_CALLBACKS = {"func": lambda v: (v - 1.0) * (v - 4.0)}
+
+
 def _call(func: Callable[..., object], *, dict_values: dict[str, object]) -> object:
     """Call ``func`` with ``dict_values`` and the scalar arguments it requires.
 
@@ -113,11 +118,12 @@ def _call(func: Callable[..., object], *, dict_values: dict[str, object]) -> obj
     cls_signature = inspect.signature(func)
     dict_all = {
         name: value
-        for name, value in DICT_SCALAR_ARGUMENTS.items()
+        for name, value in (DICT_SCALAR_ARGUMENTS | DICT_CALLBACKS).items()
         if name in cls_signature.parameters
     } | dict_values
     str_first = next(iter(cls_signature.parameters))
-    return func(dict_all.pop(str_first), **dict_all)
+    cls_result = func(dict_all.pop(str_first), **dict_all)
+    return getattr(cls_result, "root", cls_result)
 
 
 def _result(func: Callable[..., object], *, str_container: str) -> list[object]:
