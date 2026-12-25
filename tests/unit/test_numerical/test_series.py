@@ -228,7 +228,7 @@ def test_require_agreement_non_finite_estimate_raises(*, float_bad: float) -> No
     """
     arr_estimate = np.asarray([1.0, float_bad])
 
-    with pytest.raises(ArithmeticError, match="coefficient"):
+    with pytest.raises(ArithmeticError, match="coefficient 2 is"):
         _require_agreement(arr_estimate, arr_half=arr_estimate, list_steps=[1e-5, 1e-4])
 
 
@@ -279,3 +279,51 @@ def test_taylor_coefficients_complex_value_raises(*, order: int, value: complex)
     """
     with pytest.raises(TypeError, match="returned a complex value"):
         taylor_coefficients(lambda _: value, x=0.0, order=order)
+
+
+@pytest.mark.parametrize("order", [1, 2])
+def test_taylor_coefficients_lone_true_zero_is_refused(*, order: int) -> None:
+    """With nothing larger to set the scale, the zero slope of a cube at 0 is refused.
+
+    Parameters
+    ----------
+    order : int
+        Degree.
+    """
+    with pytest.raises(ArithmeticError, match="coefficient 1 is"):
+        taylor_coefficients(lambda t: t**3, x=0.0, order=order)
+
+
+@pytest.mark.parametrize("order", [3, 4])
+def test_taylor_coefficients_true_zero_beside_larger_term_returns(*, order: int) -> None:
+    """The same cube passes once the cubic coefficient is asked for.
+
+    Parameters
+    ----------
+    order : int
+        Degree.
+    """
+    arr_got = taylor_coefficients(lambda t: t**3, x=0.0, order=order)
+
+    np.testing.assert_allclose(arr_got, [0, 0, 0, 1, 0][: order + 1], rtol=0, atol=1e-6)
+
+
+def test_taylor_coefficients_known_limit_returns_wrong_third_coefficient() -> None:
+    """Known limit, not wanted behaviour: a large slope lets a c_3 about 13% off through."""
+    arr_got = taylor_coefficients(lambda t: 1e4 * t + math.sin(t), x=1000.0, order=3)
+
+    assert abs(arr_got[3] / (-math.cos(1000.0) / 6) - 1) == pytest.approx(0.13, abs=0.01)
+
+
+@pytest.mark.filterwarnings("error")
+def test_require_agreement_huge_steps_emit_no_warning() -> None:
+    """``h**4`` overflows for a step near 1e80, without a ``RuntimeWarning``."""
+    arr_zero = np.zeros(4)
+
+    assert _require_agreement(arr_zero, arr_half=arr_zero, list_steps=[1e80] * 4) is None
+
+
+def test_taylor_coefficients_checks_centre_before_calling_function() -> None:
+    """``math.sin`` would raise its own error at infinity."""
+    with pytest.raises(ValueError, match="x must be finite"):
+        taylor_coefficients(math.sin, x=math.inf, order=2)

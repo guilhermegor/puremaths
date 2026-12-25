@@ -2,7 +2,8 @@ r"""Taylor polynomial coefficients of a function, by finite differences.
 
 The derivatives come from :mod:`puremaths.numerical.differentiation`. Rounding noise grows
 with the order, so orders above ``INT_MAX_ORDER`` are refused. With the default step every
-coefficient is computed again at half the step, and a disagreement raises.
+coefficient is computed again at half the step, and a disagreement beyond tolerance
+raises. That check is a heuristic: it can miss a wrong value and refuse a good one.
 """
 
 from collections.abc import Callable
@@ -31,20 +32,21 @@ FLOAT_ABSOLUTE_TOLERANCE = 1e-4
 
 
 @type_checker
-def _require_finite_pair(float_value: float, *, x: float) -> float:
-    """Return ``float_value``, raising when it or the point ``x`` is NaN or infinite."""
-    if not (math.isfinite(x) and math.isfinite(float_value)):
-        raise ValueError(f"x and func(x) must be finite, got x={x}, func(x)={float_value}")
+def _require_finite(float_value: float, *, str_name: str) -> float:
+    """Return ``float_value``, raising when it is NaN or infinite."""
+    if not math.isfinite(float_value):
+        raise ValueError(f"{str_name} must be finite, got {float_value}")
     return float_value
 
 
 @type_checker
 def _value(func: Callable[[float], float], *, x: float) -> float:
     """Return ``func(x)``, raising when it is complex or either number is not finite."""
+    _require_finite(x, str_name="x")
     obj_value = func(x)
     if np.iscomplexobj(obj_value):
         raise TypeError(f"func({x}) returned a complex value: {obj_value}")
-    return _require_finite_pair(float(obj_value), x=x)
+    return _require_finite(float(obj_value), str_name=f"func({x})")
 
 
 @type_checker
@@ -70,10 +72,11 @@ def _require_agreement(
     coefficient and one taken from the largest term ``|c_k| h_k^k``, so that a large low
     order does not hide the error of a higher one.
     """
-    arr_powers = np.asarray(list_steps) ** np.arange(1, arr_full.size + 1)
     with np.errstate(over="ignore", invalid="ignore"):
-        float_largest = np.max(np.abs(arr_full), initial=0.0)
-        float_term = np.max(np.abs(arr_full) * arr_powers, initial=0.0)
+        arr_powers = np.asarray(list_steps) ** np.arange(1, arr_full.size + 1)
+        arr_magnitude = np.where(np.isfinite(arr_full), np.abs(arr_full), 0.0)
+        float_largest = np.max(arr_magnitude, initial=0.0)
+        float_term = np.max(arr_magnitude * arr_powers, initial=0.0)
         arr_floor = FLOAT_ABSOLUTE_TOLERANCE * np.fmin(float_largest, float_term / arr_powers)
         arr_allowed = np.maximum(
             FLOAT_RELATIVE_TOLERANCE * np.maximum(np.abs(arr_full), np.abs(arr_half)), arr_floor
@@ -148,6 +151,9 @@ def taylor_coefficients(
         is ``1e-4`` of the smaller of the largest coefficient past the constant and the
         largest term ``|c_j| h_j^j`` divided by ``h_k^k``. A large low order can still hide
         an error: ``1e4*t + sin(t)`` at 1000, order 3, returns a ``c_3`` that is 13% off.
+        A true zero with no larger coefficient beside it is refused, so the outcome can
+        depend on ``order``: ``t**3`` at 0 raises for orders 1 and 2 (``c_1`` estimates
+        ``h**2`` and ``h**2 / 4``) and returns for orders 3 and 4.
 
     Notes
     -----

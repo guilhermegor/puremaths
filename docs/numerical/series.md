@@ -37,7 +37,10 @@ $c_k = f^{(k)}(x) / k!$.
   1e-2, and at least 3e-2 where the error passed 10%.
 - **Limit of the check.** It is a heuristic: two steps can agree and both be wrong, for
   instance on a periodic function sampled near a multiple of its period. It can also refuse
-  a usable result, such as a zero coefficient beside no larger one ($t^6$ at 0). When you
+  a usable result, such as a zero coefficient beside no larger one ($t^6$ at 0, or $t^3$
+  at 0 asked for orders 1 or 2; orders 3 and 4 return, because $c_3 = 1$ sets the floor). An
+  absolute floor would avoid that and would also switch the check off for small-valued
+  functions. When you
   pass `h`, **no check is made**, and a bad step returns a wrong value silently.
 - The step is not made independent of $|x|$: that would fix `sin` at 1000 (error of $c_4$
   1e-5) and break `log`, `sqrt` and `1/t` far from zero.

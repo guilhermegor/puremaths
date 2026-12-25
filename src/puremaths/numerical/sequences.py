@@ -7,7 +7,7 @@ from puremaths._internal.utils.typing import type_checker
 
 @type_checker
 def _double(tuple_pair: tuple[int, int], *, str_bit: str) -> tuple[int, int]:
-    """Turn ``(F(k), F(k+1))`` into the pair at ``2k``, or at ``2k+1`` when ``bit`` is 1."""
+    """Turn ``(F(k), F(k+1))`` into the pair at ``2k``, or at ``2k+1`` when ``str_bit`` is 1."""
     int_low, int_high = tuple_pair
     int_even = int_low * (2 * int_high - int_low)
     int_odd = int_low * int_low + int_high * int_high
