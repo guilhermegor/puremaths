@@ -23,7 +23,7 @@ def _layer_rows(str_page: str) -> dict[str, int]:
     str_section = str_page.split("\n## Layers\n", 1)[1].split("\n## ", 1)[0]
     return {
         str_part: int(cls_row.group(1))
-        for cls_row in re.finditer(r"^\| (\d+) \|([^|]+)\|", str_section, re.MULTILINE)
+        for cls_row in re.finditer(r"^\| *(\d+) *\|([^|]+)\|", str_section, re.MULTILINE)
         for str_part in re.findall(r"`([\w.]+)`", cls_row.group(2))
     }
 
@@ -62,16 +62,21 @@ DICT_IMPORTED_NAMES = {
 
 
 def _imported_parts(path_module: Path, *, list_package: list[str]) -> list[str]:
-    """Return the listed parts of the package that the module imports."""
-    return [
-        str_part
+    """Return the listed parts, and the split parents, that the module imports, once each."""
+    list_below = [
+        str_target.removesuffix(".*").removeprefix(f"{STR_PACKAGE}.")
         for cls_node in ast.walk(ast.parse(path_module.read_text(encoding="utf-8")))
         if type(cls_node) in DICT_IMPORTED_NAMES
         for str_target in DICT_IMPORTED_NAMES[type(cls_node)](cls_node, list_package)
         if str_target.startswith(f"{STR_PACKAGE}.")
-        for str_part in [_part_of(str_target.removeprefix(f"{STR_PACKAGE}."))]
-        if str_part is not None
     ]
+    return list(
+        dict.fromkeys(
+            _part_of(str_below) or str_below
+            for str_below in list_below
+            if _part_of(str_below) or _is_above_the_rows(str_below)
+        )
+    )
 
 
 def _module_problems(path_module: Path, *, path_root: Path) -> list[str]:
@@ -89,7 +94,7 @@ def _module_problems(path_module: Path, *, path_root: Path) -> list[str]:
         else [
             f"{str_shown} must not import {str_target}"
             for str_target in _imported_parts(path_module, list_package=list_package)
-            if str_target != str_part and DICT_ROWS[str_target] >= int_row
+            if str_target != str_part and DICT_ROWS.get(str_target, int_row) >= int_row
         ]
     )
 
@@ -116,8 +121,19 @@ def test_layers_hold_in_the_package() -> None:
 
 
 def test_layers_are_read_from_the_architecture_page() -> None:
-    """The table parses into the parts the page lists, so the check cannot run on nothing."""
-    assert DICT_ROWS["linear_algebra"] < DICT_ROWS["statistics.estimation"]
+    """Every part of the table is read, so a skipped row cannot go unnoticed."""
+    assert set(DICT_ROWS) == {
+        "_internal",
+        "linear_algebra",
+        "special",
+        "numerical",
+        "probability",
+        "statistics.descriptive",
+        "metrics",
+        "regression",
+        "statistics.estimation",
+        "statistics.inference",
+    }
 
 
 @pytest.mark.parametrize(
@@ -130,6 +146,12 @@ def test_layers_are_read_from_the_architecture_page() -> None:
         ("statistics/descriptive/a.py", "from puremaths.statistics import estimation\n"),
         ("_internal/a.py", "from puremaths.linear_algebra import core\n"),
         ("statistics/__init__.py", "from puremaths.statistics import descriptive\n"),
+        ("numerical/a.py", "from puremaths import statistics\n"),
+        ("numerical/a.py", "import puremaths.statistics\n"),
+        ("numerical/a.py", "from puremaths.statistics import *\n"),
+        ("numerical/a.py", "from .. import statistics\n"),
+        ("statistics/inference/a.py", "from puremaths import statistics\n"),
+        ("numerical/a.py", "from puremaths.special import gamma, beta\n"),
     ],
 )
 def test_layers_reject_an_import_that_points_the_wrong_way(

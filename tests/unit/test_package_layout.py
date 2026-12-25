@@ -187,7 +187,7 @@ def test_package_layout_holds_subpackages_or_modules_never_both() -> None:
     assert _mixed_packages(PATH_PACKAGE) == []
 
 
-def test_package_layout_discovery_reaches_nestedpublic_packages() -> None:
+def test_package_layout_discovery_reaches_nested_public_packages() -> None:
     """Discovery finds a nested package, so the layout check cannot pass on an empty scan."""
     assert "puremaths/probability/interface" in map(_package_id, public_packages())
 

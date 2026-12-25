@@ -148,7 +148,10 @@ def test_docs_module_pages_missing_from_nav_is_reported() -> None:
 
 
 def test_docs_module_pages_each_have_a_module() -> None:
-    """No page is left behind by a removed or renamed module."""
+    """In a subpackage that has code, every page has its module or is marked as planned.
+
+    A subpackage that loses its last module is no longer scanned.
+    """
     assert _pages_without_module(PATH_DOCS, path_package=PATH_PACKAGE) == []
 
 
