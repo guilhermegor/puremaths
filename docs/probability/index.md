@@ -11,3 +11,5 @@ Probability distributions behind one SciPy-style interface (`pdf`, `pmf`, `cdf`,
 | [Binomial](discrete/binomial.md) | Successes in `n` independent trials |
 | [Geometric](discrete/geometric.md) | Trials up to the first success |
 | [Poisson](discrete/poisson.md) | Events in an interval at a constant rate |
+| [Chebyshev bound](tail_bounds/chebyshev.md) | Two-sided tail from the variance alone |
+| [Camp-Meidell bound](tail_bounds/camp_meidell.md) | Sharper bound for unimodal symmetric laws |
