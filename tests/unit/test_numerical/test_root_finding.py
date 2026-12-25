@@ -840,3 +840,36 @@ def test_newton_system_converges_to_a_root_at_zero() -> None:
     """Relative steps cannot pass at zero; the collapsed residual does."""
     result = newton_system(lambda v: np.expm1(v) + v, x0=[1.0])
     assert (result.converged, float(result.root[0])) == (True, pytest.approx(0.0, abs=1e-12))
+
+
+@pytest.mark.parametrize(
+    "solver",
+    [
+        lambda: newton_raphson(_tiny_cubic, x0=1.0),
+        lambda: newton_system(lambda v: [_tiny_cubic(v[0])], x0=[1.0]),
+        lambda: secant(_tiny_cubic, x0=1.0, x1=1.3),
+    ],
+    ids=["newton", "system", "secant"],
+)
+def test_open_solvers_from_far_do_not_stop_short_of_a_tiny_root(*, solver: Callable) -> None:
+    """The residual has fallen by 27 orders long before the root near 1e-12 is reached."""
+    result = solver()
+    assert not result.converged or result.root == pytest.approx(1e-12, rel=1e-6)
+
+
+def _tiny_cubic(x: float) -> float:
+    """``(x / 1e-13)**3 - 1000``, whose root is 1e-12."""
+    return (x / 1e-13) ** 3 - 1000.0
+
+
+def test_newton_system_converges_with_a_zero_among_the_unknowns() -> None:
+    """The zero unknown only jitters at rounding level, which no relative step accepts."""
+    arr_matrix = np.array([[2.0, 1.0, 0.3], [0.7, 3.0, 1.1], [0.2, 0.9, 1.7]])
+    arr_root = np.array([1.3, 0.0, -2.1])
+    result = newton_system(
+        lambda v: arr_matrix @ (v - arr_root), x0=[0.4, 0.9, 0.2], jac=lambda v: arr_matrix
+    )
+    assert (result.converged, result.root.tolist()) == (
+        True,
+        pytest.approx(arr_root.tolist(), abs=1e-12),
+    )

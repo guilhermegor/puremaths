@@ -28,6 +28,7 @@ FLOAT_DIFFERENCE_NOISE = math.sqrt(sys.float_info.epsilon)
 FLOAT_QUARTER = 0.25
 INT_ULP_FACTOR = 4
 INT_NOISE_FACTOR = 64
+FLOAT_LANDING_RATIO = 0.01
 
 
 @dataclass(frozen=True)
@@ -247,13 +248,27 @@ def _step_limit(tol: float, *, x: NDArray[np.float64] | float) -> NDArray[np.flo
 
 
 @type_checker
-def _open_done(x: float, *, fx: float, step: float, tol: float, ceiling: float) -> bool:
-    """Stop on an exact zero, a step small beside ``x``, or a small step with ``|fx|`` collapsed.
+def _lands_on_zero(
+    x: NDArray[np.float64] | float, *, step: NDArray[np.float64] | float, tol: float
+) -> NDArray[np.bool_]:
+    """Say where a step of at most ``tol`` left an iterate far smaller than the step itself.
 
-    ``ceiling`` is ``tol`` times the starting residual: it lets a root at zero converge.
+    That is how an iteration arrives at a root at zero; on the way to a small non-zero root
+    the iterate stays as large as the step or larger.
+    """
+    return np.asarray((np.asarray(step) <= tol) & (np.abs(x) <= FLOAT_LANDING_RATIO * step))
+
+
+@type_checker
+def _open_done(x: float, *, fx: float, step: float, tol: float, ceiling: float) -> bool:
+    """Stop on an exact zero, a step small beside ``x``, or an arrival at a root at zero.
+
+    The arrival also needs ``|fx|`` at most ``ceiling``, ``tol`` times the starting residual.
     """
     bool_finite = math.isfinite(x) and math.isfinite(fx)
-    bool_small = step <= _step_limit(tol, x=x) or (step <= tol and abs(fx) <= ceiling)
+    bool_small = step <= _step_limit(tol, x=x) or (
+        abs(fx) <= ceiling and _lands_on_zero(x, step=step, tol=tol)
+    )
     return bool(bool_finite and (bool_small or fx == 0))
 
 
@@ -374,8 +389,9 @@ def newton_raphson(
         omitted, widened to ``6e-6 * max(1, |x|)`` when both samples are equal.
     tol : float
         Stop when ``func`` is exactly zero, when the step is at most
-        ``tol * min(1, abs(x)) + 4 * sys.float_info.epsilon * abs(x)``, or when it is at most
-        ``tol`` and ``abs(func(x))`` is at most ``tol`` times its starting value.
+        ``tol * min(1, abs(x)) + 4 * sys.float_info.epsilon * abs(x)``, or, arriving at a
+        root at zero, when it is at most ``tol``, ``abs(x)`` is at most a hundredth of it and
+        ``abs(func(x))`` is at most ``tol`` times its starting value.
     max_iter : int
         Iteration budget.
 
@@ -475,8 +491,9 @@ def secant(
         Second starting point, distinct from ``x0``.
     tol : float
         Stop when ``func`` is exactly zero, when the step is at most
-        ``tol * min(1, abs(x)) + 4 * sys.float_info.epsilon * abs(x)``, or when it is at most
-        ``tol`` and ``abs(func(x))`` is at most ``tol`` times its starting value.
+        ``tol * min(1, abs(x)) + 4 * sys.float_info.epsilon * abs(x)``, or, arriving at a
+        root at zero, when it is at most ``tol``, ``abs(x)`` is at most a hundredth of it and
+        ``abs(func(x))`` is at most ``tol`` times its starting value.
     max_iter : int
         Iteration budget.
 
@@ -667,6 +684,7 @@ class _Vector(NamedTuple):
     x: NDArray[np.float64]
     fx: NDArray[np.float64]
     step: NDArray[np.float64]
+    noise: NDArray[np.float64]
     stalled: bool = False
 
 
@@ -725,6 +743,13 @@ def _require_finite(matrix: NDArray[np.float64]) -> None:
     """Raise ``ValueError`` when the Jacobian holds a NaN or an infinity."""
     if not np.isfinite(matrix).all():
         raise ValueError("the Jacobian is not finite; cannot step")
+
+
+@type_checker
+def _rounding_level(matrix: NDArray[np.float64], *, x: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Return the size each residual has from rounding alone, ``64 eps |J| |x|``."""
+    arr_terms = np.sum(np.abs(matrix) * np.abs(x), axis=1)
+    return INT_NOISE_FACTOR * sys.float_info.epsilon * arr_terms
 
 
 @type_checker
@@ -858,8 +883,9 @@ def _vector_step(
 ) -> _Vector:
     """Solve ``J dx = -F`` and move by ``dx``, or mark the state stalled."""
     causes.clear()
+    arr_jacobian = jacobian(state.x, state.fx)
     arr_dx = _solve_step(
-        jacobian(state.x, state.fx),
+        arr_jacobian,
         rhs=-state.fx,
         noise=noise,
         first=bool(np.isinf(state.step).all()),
@@ -868,17 +894,24 @@ def _vector_step(
     if arr_dx is None:
         return state._replace(stalled=True)
     arr_x = state.x + arr_dx
-    return _Vector(arr_x, func(arr_x), np.abs(arr_dx))
+    arr_noise = _rounding_level(arr_jacobian, x=arr_x)
+    return _Vector(arr_x, func(arr_x), np.abs(arr_dx), arr_noise)
 
 
 @type_checker
 def _vector_done(state: _Vector, *, tol: float, ceiling: float) -> bool:
-    """Stop when ``F`` is zero, or every step component passes the rule of ``_open_done``."""
+    """Stop when ``F`` is zero, or every step component is small.
+
+    A component is small by the rule of ``_open_done``, or when its step is at most ``tol`` and
+    every residual is down to rounding: an unknown that is zero beside non-zero ones only
+    jitters there.
+    """
+    arr_jitter = (state.step <= tol) & np.all(np.abs(state.fx) <= state.noise)
     bool_collapsed = np.max(np.abs(state.fx)) <= ceiling
     arr_small = (state.step <= _step_limit(tol, x=state.x)) | (
-        bool_collapsed & (state.step <= tol)
+        bool_collapsed & _lands_on_zero(state.x, step=state.step, tol=tol)
     )
-    bool_done = arr_small.all() or not np.any(state.fx)
+    bool_done = (arr_small | arr_jitter).all() or not np.any(state.fx)
     return bool(np.isfinite(state.x).all() and np.isfinite(state.fx).all() and bool_done)
 
 
@@ -911,7 +944,9 @@ def newton_system(
     tol : float
         Stop when ``func`` is exactly zero, or every step component is at most
         ``tol * min(1, abs(x_i)) + 4 * sys.float_info.epsilon * abs(x_i)``. A component also
-        passes at ``tol`` once the largest residual is ``tol`` times its starting value.
+        passes on a step of at most ``tol`` that leaves ``abs(x_i)`` a hundredth of it, once the
+        largest residual is ``tol`` times its starting value, or on such a step once every
+        residual is at most ``64 eps`` times ``abs(jac) @ abs(x)``, its rounding level.
     max_iter : int
         Iteration budget.
 
@@ -957,7 +992,9 @@ def newton_system(
     arr_x0 = as_float_array(x0).copy()
     _require_shape(arr_x0, shape=(arr_x0.size,), name="x0")
     _require_unknowns(arr_x0.size)
-    start = _Vector(arr_x0, vector_func(arr_x0), np.full(arr_x0.shape, math.inf))
+    start = _Vector(
+        arr_x0, vector_func(arr_x0), np.full(arr_x0.shape, math.inf), np.zeros(arr_x0.shape)
+    )
     float_ceiling = tol * float(np.max(np.abs(start.fx)))
     state, int_iter, _ = _drive(
         lambda s: _vector_step(

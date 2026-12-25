@@ -35,8 +35,10 @@ whose root is $r \approx 8.5274\%$.
   Bisection compares the half-width and Brent the bracket width. Newton, secant and
   `newton_system` (each component against its own `x_i`) are stricter near zero: the step must
   be at most `tol*min(1, abs(x)) + 4*eps*abs(x)`, so that an unknown of size `1e-9` is not
-  accepted on a step of `1e-12`; a step up to `tol` also counts once the residual is `tol` times
-  its starting value, which lets a root at zero converge. An exact zero stops any of them at once.
+  accepted on a step of `1e-12`. A root at zero passes when a step of at most `tol` leaves
+  `abs(x)` below a hundredth of it and the residual is `tol` times its starting value. A
+  multiple root at zero (`x**2`) is approached too slowly for that and can end with
+  `converged=False`. An exact zero stops any of them at once.
   An infinite iterate gets no relative term, so it cannot pass as converged.
 - Brent divides the three residuals by `|f(a)|` before interpolating, so their products
   neither underflow nor overflow. `newton_system` divides each equation by its largest
@@ -59,7 +61,9 @@ whose root is $r \approx 8.5274\%$.
   exactly a root is accepted; a NaN value or an infinite end raises. Newton raises on a zero, NaN or infinite
   derivative (`newton_system` on a non-finite Jacobian). `secant` raises when its two starting
   values give a flat chord, or on a NaN or infinitely steep one; a chord that goes flat after
-  the first step returns the last estimate with `converged=False`.
+  the first step returns the last estimate with `converged=False`, where an earlier release reported `True`. In a system, a step of at most
+  `tol` also counts once every residual is down to its rounding level, `64 eps |J| |x|`, so that
+  an unknown equal to zero does not block the others.
 - Bisection and Brent converge on any sign change, including a pole: `1/x` on `[-1, 2]`
   returns a point near 0 with `converged=True`. Continuity is the caller's promise.
 - Running out of `max_iter` does not raise: `converged` is `False` and the last iterate is returned.
