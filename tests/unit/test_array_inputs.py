@@ -1,6 +1,7 @@
 """Public functions accept the same containers and the same NumPy scalars."""
 
 from collections.abc import Callable
+import dataclasses
 import importlib
 import inspect
 import math
@@ -14,7 +15,7 @@ import pytest
 import puremaths
 
 
-SET_MATRIX_PARAMETERS = {"array_data", "arr_matrix"}
+SET_MATRIX_PARAMETERS = {"array_data", "arr_matrix", "array_matrix"}
 DICT_SCALAR_ARGUMENTS = {"float_q": 0.5, "float_scalar": 2.5, "int_exponent": 3}
 LIST_VECTOR = [1, 2, 3, 4, 5]
 LIST_ROWS = [range(1, 4), range(2, 8, 2), range(9, 6, -1), range(1, 10, 4)]
@@ -27,6 +28,9 @@ DICT_SHAPE_OVERRIDES = {
     ("matrix_multiply", "arr_right"): "square",
     ("solve", "arr_coefficients"): "square",
     ("solve", "arr_constants"): "pair",
+    ("cholesky_decomposition", "array_matrix"): "symmetric",
+    ("matrix_square_root", "array_matrix"): "symmetric",
+    ("symmetric_eigendecomposition", "array_matrix"): "symmetric",
 }
 DICT_VECTORS = {
     "tuple": tuple(LIST_VECTOR),
@@ -48,6 +52,12 @@ DICT_SAMPLES = {
         "array": np.array([list(row) for row in LIST_SQUARE_ROWS]),
     },
     "pair": {"tuple": (1, 2), "list": [1, 2], "range": range(1, 3), "array": np.array([1, 2])},
+    "symmetric": {
+        "tuple": ((2, 1), (1, 2)),
+        "list": [[2, 1], [1, 2]],
+        "range": [range(2, 0, -1), range(1, 3)],
+        "array": np.array([[2, 1], [1, 2]]),
+    },
 }
 
 
@@ -207,7 +217,11 @@ def _result(func: Callable[..., object], *, str_container: str) -> list[object]:
         The result, comparable with ``==``.
     """
     dict_values = _samples(func, str_container=str_container)
-    return np.asarray(_call(func, dict_values=dict_values)).tolist()
+    cls_result = _call(func, dict_values=dict_values)
+    list_parts = (
+        dataclasses.astuple(cls_result) if dataclasses.is_dataclass(cls_result) else [cls_result]
+    )
+    return [np.asarray(part).tolist() for part in list_parts]
 
 
 def test_discovery_finds_the_public_array_functions() -> None:

@@ -5,3 +5,4 @@ Matrix operations written by hand, with NumPy arrays used only as containers. It
 | Page | Contents |
 |---|---|
 | [Core operations](core.md) | Products, transpose, determinant, inverse, LU solve, rank, norms |
+| [Decompositions](decompositions.md) | Cholesky, Jacobi eigendecomposition, square root, condition number |
