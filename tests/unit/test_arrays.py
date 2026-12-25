@@ -8,7 +8,7 @@ import sys
 import numpy as np
 import pytest
 
-from puremaths._internal.utils.arrays import as_float_array
+from puremaths._internal.utils.arrays import as_float_array, as_sample
 
 
 PATH_REPO = Path(__file__).resolve().parents[2]
@@ -74,6 +74,18 @@ def test_as_float_array_float64_array_returns_same_object() -> None:
     """A float64 array is passed through without a copy."""
     array_input = np.array([1.0, 2.0])
     assert as_float_array(array_input) is array_input
+
+
+def test_as_sample_finite_vector_returns_float_array() -> None:
+    """A non-empty one-dimensional input comes back as ``float64``."""
+    np.testing.assert_array_equal(as_sample((1, 2)), np.array([1.0, 2.0]), strict=True)
+
+
+@pytest.mark.parametrize("array_input", [[], 1.0, [[1.0, 2.0]], [1.0, np.nan], [np.inf]])
+def test_as_sample_invalid_input_raises_value_error(array_input: object) -> None:
+    """Empty, not one-dimensional and non-finite inputs are refused."""
+    with pytest.raises(ValueError, match="non-empty one-dimensional"):
+        as_sample(array_input)
 
 
 def test_ruff_banned_api_flags_numpy_linalg_in_src(tmp_path: Path) -> None:
