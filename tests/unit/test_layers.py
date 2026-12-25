@@ -64,11 +64,11 @@ DICT_IMPORTED_NAMES = {
 def _imported_parts(path_module: Path, *, list_package: list[str]) -> list[str]:
     """Return the listed parts, and the split parents, that the module imports, once each."""
     list_below = [
-        str_target.removesuffix(".*").removeprefix(f"{STR_PACKAGE}.")
+        str_target.removesuffix(".*").removeprefix(STR_PACKAGE).removeprefix(".")
         for cls_node in ast.walk(ast.parse(path_module.read_text(encoding="utf-8")))
         if type(cls_node) in DICT_IMPORTED_NAMES
         for str_target in DICT_IMPORTED_NAMES[type(cls_node)](cls_node, list_package)
-        if str_target.startswith(f"{STR_PACKAGE}.")
+        if str_target.split(".")[0] == STR_PACKAGE
     ]
     return list(
         dict.fromkeys(
@@ -92,7 +92,7 @@ def _module_problems(path_module: Path, *, path_root: Path) -> list[str]:
         [f"{str_shown} is in no row of the layer table"]
         if int_row is None
         else [
-            f"{str_shown} must not import {str_target}"
+            f"{str_shown} must not import {str_target or STR_PACKAGE}"
             for str_target in _imported_parts(path_module, list_package=list_package)
             if str_target != str_part and DICT_ROWS.get(str_target, int_row) >= int_row
         ]
@@ -152,6 +152,9 @@ def test_layers_are_read_from_the_architecture_page() -> None:
         ("numerical/a.py", "from .. import statistics\n"),
         ("statistics/inference/a.py", "from puremaths import statistics\n"),
         ("numerical/a.py", "from puremaths.special import gamma, beta\n"),
+        ("numerical/a.py", "import puremaths\n"),
+        ("numerical/a.py", "from puremaths import *\n"),
+        ("numerical/a.py", "from .. import *\n"),
     ],
 )
 def test_layers_reject_an_import_that_points_the_wrong_way(
