@@ -15,7 +15,7 @@ from puremaths.probability.multivariate._tabulated_law import _TabulatedLaw
 __all__ = ["JointDiscreteDistribution"]
 
 
-_SUMMABLE_BELOW = 2.0
+_FLOAT_SUMMABLE_BELOW = 2.0
 
 
 @type_checker
@@ -43,9 +43,11 @@ def _check_cells(arr_pmf: NDArray[np.float64]) -> None:
 @type_checker
 def _check_total(arr_pmf: NDArray[np.float64]) -> None:
     """Raise ``ValueError`` when the table does not total 1; it is never renormalised."""
-    float_largest = float(arr_pmf.max())
+    float_largest = float(np.max(arr_pmf))
     float_total = (
-        math.fsum(arr_pmf.ravel().tolist()) if float_largest < _SUMMABLE_BELOW else float_largest
+        math.fsum(arr_pmf.ravel().tolist())
+        if float_largest < _FLOAT_SUMMABLE_BELOW
+        else float_largest
     )
     if not abs(float_total - 1.0) <= FLOAT_MAX_EXCESS_MASS:
         raise ValueError(f"array_pmf must total 1 within {FLOAT_MAX_EXCESS_MASS}: {float_total}")
@@ -253,7 +255,8 @@ class JointDiscreteDistribution(metaclass=TypeChecker):
         Returns
         -------
         bool
-            ``True`` when every cell passes the comparison.
+            ``True`` when every cell passes the comparison. Below a tolerance of 1, a zero cell
+            whose row and column both carry mass never passes, however small their product.
 
         Raises
         ------
@@ -264,7 +267,8 @@ class JointDiscreteDistribution(metaclass=TypeChecker):
             raise ValueError(f"float_tolerance must be non-negative, got {float_tolerance}")
         float_total = math.fsum(self._list_mass_x)
         return all(
-            math.isclose(
+            (float_cell > 0.0 or float_column == 0.0 or float_tolerance >= 1.0)
+            and math.isclose(
                 float_cell / float_row, float_column / float_total, rel_tol=float_tolerance
             )
             for list_cell, float_row in zip(self._arr_pmf.tolist(), self._list_mass_x, strict=True)
@@ -273,7 +277,10 @@ class JointDiscreteDistribution(metaclass=TypeChecker):
         )
 
     def covariance(self) -> float:
-        """Return ``sum((x - mean_x) (y - mean_y) p(x, y))``, the centred sum.
+        """Return ``sum((x - mean_x) (y - mean_y) p(x, y))`` over the total of the table.
+
+        Dividing by the total matches the marginal variances, so the covariance of a variable
+        with itself is its variance.
 
         Returns
         -------
@@ -288,7 +295,7 @@ class JointDiscreteDistribution(metaclass=TypeChecker):
         arr_mass, arr_x, arr_y = self._massed_deviations()
         arr_term = _cell_products(arr_mass, arr_x=arr_x, arr_y=arr_y)
         _check_finite_result(arr_term)
-        return math.fsum(arr_term.tolist())
+        return math.fsum(arr_term.tolist()) / math.fsum(arr_mass.tolist())
 
     def correlation(self) -> float:
         """Return the covariance over the product of the standard deviations, in ``[-1, 1]``.

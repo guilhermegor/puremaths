@@ -380,6 +380,21 @@ def test_correlation_of_subnormal_masses(float_mass: float) -> None:
     assert cls_law.correlation() == pytest.approx(6 / math.sqrt(54), rel=1e-12)
 
 
+def test_the_covariance_of_a_variable_with_itself_is_its_variance() -> None:
+    """A total of ``1 + 9e-7`` divides both, or the covariance exceeds the variance."""
+    cls_law = _joint([[0.5 + 9e-7, 0.0], [0.0, 0.5]])
+    assert cls_law.covariance() == pytest.approx(cls_law.marginal_x().var(), rel=1e-12)
+
+
+@pytest.mark.parametrize(("float_tolerance", "bool_expected"), [(0.9, False), (1.0, True)])
+def test_a_zero_cell_beside_subnormal_marginals(
+    *, float_tolerance: float, bool_expected: bool
+) -> None:
+    """``0.9 * 5e-324`` rounds up to ``5e-324``, which must not pass a zero cell."""
+    cls_law = _joint([[1.0, 5e-324], [5e-324, 0.0]])
+    assert cls_law.is_independent(float_tolerance=float_tolerance) is bool_expected
+
+
 def test_the_marginal_pmf_of_nan_is_nan(joint: JointDiscreteDistribution) -> None:
     """NaN stays NaN, as in the interface."""
     assert math.isnan(joint.marginal_x().pmf(math.nan))
