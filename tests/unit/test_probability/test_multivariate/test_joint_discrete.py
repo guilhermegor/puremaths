@@ -123,6 +123,26 @@ def test_an_outer_product_table_is_independent_with_zero_covariance() -> None:
     assert list_verdict == [(True, True)] * 50
 
 
+@pytest.mark.parametrize("float_total", [1.0 - 1e-7, 1.0 + 9e-7])
+def test_a_total_off_one_does_not_look_like_dependence(float_total: float) -> None:
+    """The product of the marginals carries the total twice, each cell once."""
+    arr_table = np.outer([0.2, 0.3, 0.5], [0.4, 0.6]) * float_total
+    assert _joint(arr_table).is_independent()
+
+
+@pytest.mark.parametrize(
+    ("str_method", "list_argument", "list_want"),
+    [("cdf", [0, 1, 2], [0.4, 0.7, 1.0]), ("ppf", [0.05, 0.5, 0.9], [0.0, 1.0, 2.0])],
+)
+def test_a_marginal_sorts_points_given_in_any_order(
+    *, str_method: str, list_argument: list, list_want: list
+) -> None:
+    """The points 2, 0, 1 carry the masses 0.3, 0.4 and 0.3."""
+    cls_law = _joint([[0.2, 0.1], [0.3, 0.1], [0.2, 0.1]], array_x_points=[2, 0, 1])
+    method = getattr(cls_law.marginal_x(), str_method)
+    assert [method(value) for value in list_argument] == pytest.approx(list_want)
+
+
 @pytest.mark.parametrize(
     ("list_table", "bool_expected"),
     [
@@ -188,11 +208,13 @@ def test_an_invalid_table_raises(array_pmf: list, *, str_match: str) -> None:
         JointDiscreteDistribution(array_pmf, array_x_points=[0], array_y_points=[0, 1])
 
 
+@pytest.mark.parametrize("str_name", ["array_x_points", "array_y_points"])
 @pytest.mark.parametrize("list_point", [[], [1, 1], [math.inf, 0], [[0, 1]]])
-def test_invalid_points_raise(list_point: list) -> None:
-    """Empty, repeated, infinite or nested."""
-    with pytest.raises(ValueError, match="array_x_points"):
-        JointDiscreteDistribution([[0.5], [0.5]], array_x_points=list_point, array_y_points=[0])
+def test_invalid_points_raise(*, list_point: list, str_name: str) -> None:
+    """Empty, repeated, infinite or nested, for either variable."""
+    dict_points = {"array_x_points": [0, 1], "array_y_points": [0, 1], str_name: list_point}
+    with pytest.raises(ValueError, match=str_name):
+        JointDiscreteDistribution([[0.25, 0.25], [0.25, 0.25]], **dict_points)
 
 
 @pytest.mark.parametrize(
@@ -247,6 +269,14 @@ def test_covariance_of_points_too_far_apart_raises() -> None:
         cls_law.covariance()
 
 
+@pytest.mark.filterwarnings("error")
+def test_correlation_of_points_too_far_apart_raises_without_a_warning() -> None:
+    """The difference of the two points does not fit in ``float64``."""
+    cls_law = _joint([[0.5, 0.0], [0.0, 0.5]], array_x_points=[-1.7e308, 1.7e308])
+    with pytest.raises(OverflowError, match="too far apart"):
+        cls_law.correlation()
+
+
 def test_the_table_is_copied() -> None:
     """Changing the caller's array changes nothing."""
     arr_pmf = np.array(LIST_TABLE)
@@ -264,10 +294,11 @@ def test_a_bad_tolerance_raises(
         joint.is_independent(float_tolerance=float_tolerance)
 
 
-def test_an_unordered_input_raises_type_error() -> None:
-    """A ``set`` has no element order."""
+@pytest.mark.parametrize("points", [{1}, {1: 0}, [1j]])
+def test_an_unordered_or_complex_input_raises_type_error(points: object) -> None:
+    """A ``set`` or ``dict`` has no element order, and a law has real points."""
     with pytest.raises(TypeError, match="not accepted as an array input"):
-        JointDiscreteDistribution([[1.0]], array_x_points={1}, array_y_points=[0])
+        JointDiscreteDistribution([[1.0]], array_x_points=points, array_y_points=[0])
 
 
 def test_the_marginal_pmf_of_nan_is_nan(joint: JointDiscreteDistribution) -> None:

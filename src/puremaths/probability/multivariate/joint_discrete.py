@@ -83,7 +83,9 @@ def _deviations(
         arr_shift = arr_point - arr_point[np.argmax(arr_mass)]
         arr_weighted = arr_shift[arr_mass > 0.0] * arr_mass[arr_mass > 0.0]
     _check_finite_result(arr_weighted)
-    return arr_shift - math.fsum(arr_weighted.tolist()) / math.fsum(arr_mass.tolist())
+    float_centre = math.fsum(arr_weighted.tolist()) / math.fsum(arr_mass.tolist())
+    with np.errstate(over="ignore", invalid="ignore"):
+        return arr_shift - float_centre
 
 
 @type_checker
@@ -143,11 +145,31 @@ class JointDiscreteDistribution(metaclass=TypeChecker):
         self._list_mass_y = [math.fsum(list_column) for list_column in self._arr_pmf.T.tolist()]
 
     def marginal_x(self) -> FiniteDiscreteDistribution:
-        """Return the law of ``X``: the row totals of the table."""
+        """Return the law of ``X``: the row totals of the table.
+
+        ``mean`` and ``var`` of this law are sums that are not divided by the total of the table,
+        so a total slightly off 1 disturbs them when the points are large. :meth:`covariance` and
+        :meth:`correlation` do not have this error.
+
+        Returns
+        -------
+        FiniteDiscreteDistribution
+            The law with the points of ``X``.
+        """
         return _TabulatedLaw(self._arr_x.tolist(), list_mass=self._list_mass_x)
 
     def marginal_y(self) -> FiniteDiscreteDistribution:
-        """Return the law of ``Y``: the column totals of the table."""
+        """Return the law of ``Y``: the column totals of the table.
+
+        ``mean`` and ``var`` of this law are sums that are not divided by the total of the table,
+        so a total slightly off 1 disturbs them when the points are large. :meth:`covariance` and
+        :meth:`correlation` do not have this error.
+
+        Returns
+        -------
+        FiniteDiscreteDistribution
+            The law with the points of ``Y``.
+        """
         return _TabulatedLaw(self._arr_y.tolist(), list_mass=self._list_mass_y)
 
     def conditional_x(self, float_y: float) -> FiniteDiscreteDistribution:
@@ -157,6 +179,11 @@ class JointDiscreteDistribution(metaclass=TypeChecker):
         ----------
         float_y : float
             A point of ``Y``, matched exactly.
+
+        Returns
+        -------
+        FiniteDiscreteDistribution
+            The column of ``float_y`` divided by its total.
 
         Raises
         ------
@@ -173,6 +200,11 @@ class JointDiscreteDistribution(metaclass=TypeChecker):
         ----------
         float_x : float
             A point of ``X``, matched exactly.
+
+        Returns
+        -------
+        FiniteDiscreteDistribution
+            The row of ``float_x`` divided by its total.
 
         Raises
         ------
@@ -192,6 +224,11 @@ class JointDiscreteDistribution(metaclass=TypeChecker):
             so that a cell of probability ``1e-30`` is judged like one of ``0.3``. A table
             typed with rounded probabilities needs a larger value. The default is ``1e-9``.
 
+        Returns
+        -------
+        bool
+            ``True`` when every cell passes the comparison.
+
         Raises
         ------
         ValueError
@@ -209,6 +246,11 @@ class JointDiscreteDistribution(metaclass=TypeChecker):
     def covariance(self) -> float:
         """Return ``sum((x - mean_x) (y - mean_y) p(x, y))``, the centred sum.
 
+        Returns
+        -------
+        float
+            The covariance, in the units of ``X`` times those of ``Y``.
+
         Raises
         ------
         OverflowError
@@ -222,6 +264,11 @@ class JointDiscreteDistribution(metaclass=TypeChecker):
 
     def correlation(self) -> float:
         """Return the covariance over the product of the standard deviations, in ``[-1, 1]``.
+
+        Returns
+        -------
+        float
+            The Pearson correlation of the pair.
 
         Raises
         ------

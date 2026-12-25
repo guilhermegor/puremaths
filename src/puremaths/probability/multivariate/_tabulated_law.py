@@ -27,6 +27,11 @@ class _TabulatedLaw(FiniteDiscreteDistribution):
         ----------
         x : float
             The point at which to evaluate.
+
+        Returns
+        -------
+        float
+            The mass at ``x``.
         """
         return math.nan if math.isnan(x) else self._dict_mass.get(x, 0.0)
 
