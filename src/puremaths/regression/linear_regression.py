@@ -11,6 +11,7 @@ from puremaths.regression._least_squares import (
     RegressionResult,
     _build_result,
     _require_finite,
+    _Solution,
     _solve,
 )
 
@@ -42,9 +43,7 @@ class LinearRegression(metaclass=TypeChecker):
             Fit a constant term.
         """
         self._bool_intercept = bool_intercept
-        self._tuple_fitted: (
-            tuple[RegressionResult, NDArray[np.float64], NDArray[np.float64], float] | None
-        ) = None
+        self._tuple_fitted: tuple[RegressionResult, NDArray[np.float64], _Solution] | None = None
 
     @property
     def result(self) -> RegressionResult:
@@ -95,12 +94,8 @@ class LinearRegression(metaclass=TypeChecker):
             arr_root=cls_solution.arr_root,
             arr_exponents=cls_solution.int_y - cls_solution.arr_shift,
         )
-        self._tuple_fitted = (
-            cls_result,
-            cls_result.arr_coefficients[int(self._bool_intercept) :].copy(),
-            cls_solution.arr_center,
-            cls_solution.float_center,
-        )
+        arr_slopes = cls_result.arr_coefficients[int(self._bool_intercept) :].copy()
+        self._tuple_fitted = (cls_result, arr_slopes, cls_solution)
         return self
 
     def predict(self, array_x: ArrayLike) -> NDArray[np.float64]:
@@ -125,16 +120,17 @@ class LinearRegression(metaclass=TypeChecker):
         ArithmeticError
             If a prediction overflows ``float64``.
         """
-        _, arr_slopes, arr_center, float_center = self._fitted()
+        _, arr_slopes, cls_solution = self._fitted()
         arr_design = _as_design(array_x)
         _require_width(arr_design, int_width=arr_slopes.size)
         with np.errstate(over="ignore", invalid="ignore"):
-            arr_predicted = float_center + ((arr_design - arr_center) * arr_slopes).sum(axis=1)
+            arr_shifted = (arr_design - cls_solution.arr_origin) - cls_solution.arr_rest
+            arr_predicted = cls_solution.float_origin + (
+                cls_solution.float_rest + (arr_shifted * arr_slopes).sum(axis=1)
+            )
         return _require_finite(arr_predicted)
 
-    def _fitted(
-        self,
-    ) -> tuple[RegressionResult, NDArray[np.float64], NDArray[np.float64], float]:
+    def _fitted(self) -> tuple[RegressionResult, NDArray[np.float64], _Solution]:
         """Return the fitted state, refusing an unfitted model."""
         if self._tuple_fitted is None:
             raise RuntimeError("call fit before reading the model")

@@ -69,10 +69,14 @@ class _Solution(metaclass=TypeChecker):
         The observations in working units, centred when there is an intercept.
     arr_residuals : NDArray[np.float64]
         The residuals in working units.
-    arr_center : NDArray[np.float64]
-        The column means in data units, zero without an intercept.
-    float_center : float
-        The mean observation in data units, zero without an intercept.
+    arr_origin : NDArray[np.float64]
+        The first row in data units, zero without an intercept.
+    arr_rest : NDArray[np.float64]
+        The column means about ``arr_origin``, kept apart so that no digits are lost.
+    float_origin : float
+        The first observation in data units, zero without an intercept.
+    float_rest : float
+        The mean observation about ``float_origin``.
     """
 
     arr_params: NDArray[np.float64]
@@ -81,20 +85,30 @@ class _Solution(metaclass=TypeChecker):
     int_y: int
     arr_observed: NDArray[np.float64]
     arr_residuals: NDArray[np.float64]
-    arr_center: NDArray[np.float64]
-    float_center: float
+    arr_origin: NDArray[np.float64]
+    arr_rest: NDArray[np.float64]
+    float_origin: float
+    float_rest: float
 
 
 @type_checker
 def _rescale(
-    arr_values: NDArray[np.float64], *, arr_exponents: NDArray[np.int64] | int
+    arr_values: NDArray[np.float64],
+    *,
+    arr_exponents: NDArray[np.int64] | int,
+    float_floor: float,
 ) -> NDArray[np.float64]:
-    """Return ``arr_values * 2**arr_exponents``, refusing what ``float64`` cannot hold."""
+    """Return ``arr_values * 2**arr_exponents``, refusing what ``float64`` cannot hold.
+
+    A value no larger than ``float_floor`` in working units is rounding noise: it may be rounded
+    or become zero.
+    """
     with np.errstate(over="ignore"):
         arr_result = np.ldexp(arr_values, arr_exponents)
-    if not np.array_equal(np.ldexp(arr_result, np.negative(arr_exponents)), arr_values):
+    arr_exact = np.ldexp(arr_result, np.negative(arr_exponents)) == arr_values
+    if not (arr_exact | (np.abs(arr_values) <= float_floor)).all():
         raise ArithmeticError("a result is not representable in float64")
-    return arr_result
+    return _require_finite(arr_result)
 
 
 @type_checker
@@ -129,12 +143,19 @@ def _exponents(arr_values: NDArray[np.float64]) -> NDArray[np.int64]:
 @type_checker
 def _equilibrate(
     arr_design: NDArray[np.float64], *, bool_intercept: bool
-) -> tuple[NDArray[np.float64], NDArray[np.int64], NDArray[np.float64], float]:
-    """Scale and centre the columns; also return their shifts, means and rounding level.
+) -> tuple[
+    NDArray[np.float64],
+    NDArray[np.int64],
+    NDArray[np.float64],
+    NDArray[np.float64],
+    NDArray[np.float64],
+]:
+    """Scale and centre the columns.
 
-    The means are of the columns already divided by their first power of two, in the units of the
-    second. The last value bounds the relative rounding a column's offset leaves in it: the
-    largest ``max|x| / max|x - mean|``, or 1 without an intercept.
+    Returns the columns, their shifts, the first row and the means about it (both in units of the
+    first power of two), and the rounding level of each column: the factor
+    ``max|x| / max|x - mean|`` by which an offset magnifies the rounding already in the data, or 1
+    without an intercept.
     """
     arr_first = _exponents(arr_design)
     arr_scaled = np.ldexp(arr_design, -arr_first)
@@ -148,8 +169,9 @@ def _equilibrate(
     return (
         np.ldexp(arr_centred, -arr_second),
         arr_first + arr_second,
-        np.ldexp(arr_origin + arr_mean, -arr_second),
-        max(1.0, float(arr_ratio.max(axis=0))) if bool_intercept else 1.0,
+        np.ldexp(arr_origin, arr_first),
+        np.ldexp(arr_mean, arr_first),
+        np.where(bool_intercept, np.maximum(arr_ratio, 1.0), 1.0),
     )
 
 
@@ -187,21 +209,57 @@ def _require_rank(float_norm: float, *, float_tolerance: float) -> None:
 
 
 @type_checker
+def _weigh_rounding(
+    arr_design: NDArray[np.float64], *, arr_level: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    """Return, per column, the norm that rounding alone could give it.
+
+    The first term is the rounding in the data, magnified by the column's offset; the second is
+    the rounding of the factorisation.
+    """
+    int_n = arr_design.shape[0]
+    arr_norms = np.sqrt((arr_design**2).sum(axis=0))
+    return float(np.finfo(np.float64).eps) * (
+        math.sqrt(int_n) * arr_level + max(arr_design.shape) * arr_norms
+    )
+
+
+@type_checker
+def _bound_noise(
+    arr_work: NDArray[np.float64],
+    *,
+    arr_weight: NDArray[np.float64],
+    arr_order: NDArray[np.int64],
+    int_k: int,
+) -> float:
+    """Return the rounding left in column ``k`` after the earlier ones are taken out of it.
+
+    Only the columns it is made of count, each by its share in the combination.
+    """
+    arr_share = _back_substitute(
+        arr_work[:int_k, :int_k], arr_right=arr_work[:int_k, int_k : int_k + 1]
+    )[:, 0]
+    float_earlier = float((np.abs(arr_share) * arr_weight[arr_order[:int_k]]).sum(axis=0))
+    return float(arr_weight[arr_order[int_k]]) + float_earlier
+
+
+@type_checker
 def _factor(
-    arr_design: NDArray[np.float64], *, float_level: float
+    arr_design: NDArray[np.float64], *, arr_level: NDArray[np.float64]
 ) -> tuple[NDArray[np.float64], list[NDArray[np.float64]], NDArray[np.int64]]:
     """Return ``R``, the Householder vectors and the column order of ``X P = Q R``."""
     arr_work = arr_design.copy()
     int_p = arr_work.shape[1]
     arr_order = np.arange(int_p, dtype=np.int64)
-    float_unit = max(arr_work.shape) * float(np.finfo(np.float64).eps) * float_level
-    float_tolerance = 0.0
+    arr_weight = _weigh_rounding(arr_design, arr_level=arr_level)
     list_vectors = []
     for int_k in range(int_p):
         float_norm = _pivot(arr_work, arr_order=arr_order, int_k=int_k)
-        _require_rank(float_norm, float_tolerance=float_tolerance)
+        float_noise = _bound_noise(
+            arr_work, arr_weight=arr_weight, arr_order=arr_order, int_k=int_k
+        )
+        _require_rank(float_norm, float_tolerance=float_noise)
         list_vectors.append(_reflect(arr_work, float_norm=float_norm, int_k=int_k))
-        float_tolerance = max(float_tolerance, float_unit * float_norm)
     return arr_work[:int_p], list_vectors, arr_order
 
 
@@ -230,14 +288,17 @@ def _back_substitute(
 
 @type_checker
 def _solve_centred(
-    arr_design: NDArray[np.float64], *, arr_observed: NDArray[np.float64], float_level: float
+    arr_design: NDArray[np.float64],
+    *,
+    arr_observed: NDArray[np.float64],
+    arr_level: NDArray[np.float64],
 ) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
     """Return the coefficients, the root ``P R^-1`` of the covariance, and the residuals.
 
     One step of iterative refinement on the residuals removes most of the rounding of the first
     solve.
     """
-    arr_upper, list_vectors, arr_order = _factor(arr_design, float_level=float_level)
+    arr_upper, list_vectors, arr_order = _factor(arr_design, arr_level=arr_level)
     int_p = arr_design.shape[1]
     arr_inverse = np.argsort(arr_order)
     arr_root = _back_substitute(arr_upper, arr_right=np.eye(int_p))[arr_inverse]
@@ -282,14 +343,14 @@ def _require_shape(arr_design: NDArray[np.float64], *, int_n: int, int_parameter
 @type_checker
 def _centre_target(
     arr_y: NDArray[np.float64], *, bool_intercept: bool
-) -> tuple[NDArray[np.float64], float, int]:
-    """Return the scaled observations about their mean, that mean, and the exponent."""
+) -> tuple[NDArray[np.float64], float, float, int]:
+    """Return the scaled observations about their mean, its two parts, and the exponent."""
     int_y = int(_exponents(arr_y))
     arr_target = np.ldexp(arr_y, -int_y)
     float_origin = float(arr_target[0]) * bool_intercept
     arr_shifted = arr_target - float_origin
     float_offset = float(arr_shifted.sum(axis=0)) / arr_y.size * bool_intercept
-    return arr_shifted - float_offset, float_origin + float_offset, int_y
+    return arr_shifted - float_offset, float_origin, float_offset, int_y
 
 
 @type_checker
@@ -299,20 +360,21 @@ def _solve(
     """Fit ``y`` on the columns of ``arr_design``, a finite non-empty 2-D array."""
     int_n = arr_y.size
     _require_shape(arr_design, int_n=int_n, int_parameters=arr_design.shape[1] + bool_intercept)
-    arr_scaled, arr_shift, arr_means, float_level = _equilibrate(
+    arr_scaled, arr_shift, arr_origin, arr_rest, arr_level = _equilibrate(
         arr_design, bool_intercept=bool_intercept
     )
-    arr_observed, float_mean, int_y = _centre_target(arr_y, bool_intercept=bool_intercept)
-    arr_params, arr_root, arr_residuals = _solve_centred(
-        arr_scaled, arr_observed=arr_observed, float_level=float_level
+    arr_observed, float_origin, float_offset, int_y = _centre_target(
+        arr_y, bool_intercept=bool_intercept
     )
-    arr_center = np.ldexp(arr_means, arr_shift) * bool_intercept
+    arr_params, arr_root, arr_residuals = _solve_centred(
+        arr_scaled, arr_observed=arr_observed, arr_level=arr_level
+    )
     if bool_intercept:
         arr_params, arr_root = _add_intercept(
             arr_params,
             arr_root=arr_root,
-            arr_means=arr_means,
-            float_mean=float_mean,
+            arr_means=np.ldexp(arr_origin + arr_rest, -arr_shift),
+            float_mean=float_origin + float_offset,
             int_n=int_n,
         )
         arr_shift = np.concatenate((np.zeros(1, dtype=np.int64), arr_shift))
@@ -323,8 +385,10 @@ def _solve(
         int_y=int_y,
         arr_observed=arr_observed,
         arr_residuals=arr_residuals,
-        arr_center=arr_center,
-        float_center=float(np.ldexp(float_mean, int_y)),
+        arr_origin=arr_origin,
+        arr_rest=arr_rest,
+        float_origin=float(np.ldexp(float_origin, int_y)),
+        float_rest=float(np.ldexp(float_offset, int_y)),
     )
 
 
@@ -365,12 +429,19 @@ def _build_result(
 
     ``arr_params`` and ``arr_root`` are in working units, in the basis the caller reports.
     """
+    float_floor = max(cls_solution.arr_residuals.size, arr_params.size) * float(
+        np.finfo(np.float64).eps
+    )
+    with np.errstate(over="ignore"):
+        arr_residuals = np.ldexp(cls_solution.arr_residuals, cls_solution.int_y)
     return RegressionResult(
-        arr_coefficients=_rescale(arr_params, arr_exponents=arr_exponents),
+        arr_coefficients=_rescale(
+            arr_params, arr_exponents=arr_exponents, float_floor=float_floor
+        ),
         arr_standard_errors=_standard_errors(
             cls_solution, arr_root=arr_root, arr_exponents=arr_exponents
         ),
-        arr_residuals=_require_finite(np.ldexp(cls_solution.arr_residuals, cls_solution.int_y)),
+        arr_residuals=_require_finite(arr_residuals),
         int_degrees_of_freedom=cls_solution.arr_residuals.size - arr_params.size,
         float_r_squared=_score(cls_solution, arr_y=arr_y),
     )
