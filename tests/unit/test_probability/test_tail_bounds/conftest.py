@@ -47,7 +47,7 @@ class ScipyLaw(ContinuousDistribution):
 
 @pytest.fixture
 def fn_law() -> Callable[[str], ScipyLaw]:
-    """Return a factory of named laws, none with a unit location or scale."""
+    """Return a factory of named laws; the t laws keep SciPy's unit scale."""
     dict_frozen = {
         "normal": stats.norm(loc=3.0, scale=2.5),
         "uniform": stats.uniform(loc=-2.0, scale=7.0),

@@ -4,7 +4,7 @@ import math
 
 from puremaths._internal.utils.typing import type_checker
 from puremaths.probability.interface import DiscreteDistribution, Distribution
-from puremaths.probability.tail_bounds.chebyshev import _check_premises
+from puremaths.probability.tail_bounds._premises import _check_premises
 
 
 __all__ = ["camp_meidell_bound"]
@@ -47,8 +47,8 @@ def camp_meidell_bound(cls_distribution: Distribution, *, float_k: float) -> flo
 
     Notes
     -----
-    For a unimodal law the mode of a symmetric one is its mean, so Gauss's inequality [2]_
-    about the mode applies about the mean; the case :math:`k \ge 2/\sqrt{3}` is the bound
+    The mode of a unimodal symmetric law is its mean, so Gauss's inequality [2]_ about
+    the mode applies about the mean; the case :math:`k \ge 2/\sqrt{3}` is the bound
     usually named after Camp and Meidell [1]_:
 
     .. math::

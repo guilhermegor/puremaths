@@ -21,7 +21,8 @@ for a law without them the result may be below the true probability. Unimodal me
 rising to the mode and falling after it, so a `DiscreteDistribution` is refused: the uniform
 law on $\{-1, 0, 1\}$ puts $2/3$ at distance 1 or more, above $4/(9k^2) = 0.3$ there. A zero,
 infinite or undefined variance, or a `float_k` that is not positive and finite, raises
-`ValueError`. Results carry ordinary rounding error.
+`ValueError`. Results carry ordinary rounding error; beyond about $4.3 \times 10^{161}$ the
+bound rounds to 0.
 
 ## Usage
 

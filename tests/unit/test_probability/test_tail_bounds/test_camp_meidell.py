@@ -81,7 +81,7 @@ def test_discrete_law_raises() -> None:
         camp_meidell_bound(ThreePoints(), float_k=math.sqrt(1.5))
 
 
-@pytest.mark.parametrize("float_k", [0.0, math.nan])
+@pytest.mark.parametrize("float_k", [0.0, -1.0, math.inf, math.nan])
 def test_invalid_k_raises(
     *, fn_law: Callable[[str], ContinuousDistribution], float_k: float
 ) -> None:
@@ -96,3 +96,13 @@ def test_law_without_a_finite_variance_raises(
     """A Cauchy law is unimodal and symmetric but has no variance."""
     with pytest.raises(ValueError, match="variance"):
         camp_meidell_bound(fn_law("cauchy"), float_k=2.0)
+
+
+def test_zero_variance_raises(
+    *, fn_law: Callable[[str], ContinuousDistribution], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With no spread ``P(|X - mean| >= 0)`` is 1, above the bound."""
+    cls_law = fn_law("normal")
+    monkeypatch.setattr(cls_law, "var", lambda: 0.0)
+    with pytest.raises(ValueError, match="variance"):
+        camp_meidell_bound(cls_law, float_k=2.0)
