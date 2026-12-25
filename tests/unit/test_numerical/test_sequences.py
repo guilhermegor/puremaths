@@ -60,3 +60,10 @@ def test_fibonacci_non_int_index_raises(*, n: object) -> None:
     """
     with pytest.raises(TypeError):
         fibonacci(n)
+
+
+def test_fibonacci_numpy_integer_returns_python_int() -> None:
+    """A NumPy index gives the exact result as a Python ``int``, past the int64 range."""
+    int_result = fibonacci(np.int64(100))
+
+    assert (type(int_result), int_result) == (int, 354224848179261915075)

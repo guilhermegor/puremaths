@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from puremaths.numerical.differentiation import optimal_step
-from puremaths.numerical.series import taylor_coefficients
+from puremaths.numerical.series import _require_agreement, taylor_coefficients
 
 
 LIST_CUBICS = np.random.default_rng(31).uniform(-2, 2, size=(20, 5)).tolist()
@@ -155,25 +155,28 @@ def test_taylor_coefficients_unreliable_default_step_raises(
 
 
 @pytest.mark.parametrize(
-    ("func", "x", "order"),
+    ("func", "x", "exact", "atol"),
     [
-        (math.exp, 20.0, 4),
-        (math.exp, 100.0, 4),
-        (math.sin, 100.0, 4),
-        (math.sin, math.pi, 4),
-        (math.sin, 1000.0, 2),
-        (_geometric, 0.9, 4),
-        (_geometric, 0.99, 2),
-        (math.log, 1e6, 4),
-        (math.sqrt, 100.0, 4),
-        (lambda _: 7.0, 3.0, 4),
-        (lambda t: 2 * t + 3, 0.3, 4),
+        (math.exp, 20.0, [math.exp(20) / math.factorial(k) for k in range(5)], 0.0),
+        (math.exp, 100.0, [math.exp(100) / math.factorial(k) for k in range(5)], 0.0),
+        (math.sin, 100.0, _sin_series(100.0), 0.0),
+        (math.sin, math.pi, _sin_series(math.pi), 1e-10),
+        (math.sin, 1000.0, _sin_series(1000.0)[:3], 0.0),
+        (_geometric, 0.9, [10.0 ** (k + 1) for k in range(5)], 0.0),
+        (_geometric, 0.99, [100.0 ** (k + 1) for k in range(3)], 0.0),
+        (math.log, 1e6, [math.log(1e6), 1e-6, -5e-13, 1e-18 / 3, -2.5e-25], 0.0),
+        (math.sqrt, 100.0, [10.0, 0.05, -1.25e-4, 6.25e-7, -3.90625e-9], 0.0),
+        (lambda _: 7.0, 3.0, [7.0, 0.0, 0.0, 0.0, 0.0], 0.0),
+        (lambda t: 2 * t + 3, 0.3, [3.6, 2.0, 0.0, 0.0, 0.0], 1e-6),
     ],
 )
 def test_taylor_coefficients_reliable_default_step_returns(
-    *, func: Callable[[float], float], x: float, order: int
+    *, func: Callable[[float], float], x: float, exact: list[float], atol: float
 ) -> None:
     """The check lets accurate results and true zeros through.
+
+    Each coefficient is compared with the analytic one, within the relative error the study
+    page documents for its order.
 
     Parameters
     ----------
@@ -181,10 +184,78 @@ def test_taylor_coefficients_reliable_default_step_returns(
         Function.
     x : float
         Centre.
+    exact : list[float]
+        Analytic coefficients.
+    atol : float
+        Absolute allowance, for coefficients that are exactly or nearly zero.
+    """
+    arr_got = taylor_coefficients(func, x=x, order=len(exact) - 1)
+
+    arr_allowed = np.asarray([1e-12, 1e-5, 2e-3, 2e-3, 2e-2][: len(exact)]) * np.abs(exact)
+    np.testing.assert_array_less(np.abs(arr_got - exact), arr_allowed + atol + 1e-300)
+
+
+def test_taylor_coefficients_large_low_order_does_not_hide_error() -> None:
+    """A slope of 1e4 used to set a floor that let a 66% error of c_4 through."""
+    with pytest.raises(ArithmeticError, match="pass h"):
+        taylor_coefficients(lambda t: 1e4 * t + math.sin(t), x=1000.0, order=4)
+
+
+@pytest.mark.parametrize("h", [-1.0, 0.0, math.nan, math.inf])
+@pytest.mark.parametrize("order", [0, 2])
+def test_taylor_coefficients_invalid_step_raises(*, h: float, order: int) -> None:
+    """The step is checked at order 0 too, where no difference uses it.
+
+    Parameters
+    ----------
+    h : float
+        Rejected step.
     order : int
         Degree.
     """
-    assert taylor_coefficients(func, x=x, order=order).shape == (order + 1,)
+    with pytest.raises(ValueError, match="h must be positive and finite"):
+        taylor_coefficients(math.exp, x=0.0, order=order, h=h)
+
+
+@pytest.mark.parametrize("float_bad", [math.nan, math.inf])
+def test_require_agreement_non_finite_estimate_raises(*, float_bad: float) -> None:
+    """NaN and infinity never count as agreement.
+
+    Parameters
+    ----------
+    float_bad : float
+        Non-finite estimate at both steps.
+    """
+    arr_estimate = np.asarray([1.0, float_bad])
+
+    with pytest.raises(ArithmeticError, match="coefficient"):
+        _require_agreement(arr_estimate, arr_half=arr_estimate, list_steps=[1e-5, 1e-4])
+
+
+@pytest.mark.parametrize(
+    ("func", "error", "message"),
+    [
+        (lambda t: t**0.5, TypeError, "returned a complex value"),
+        (lambda t: math.nan if t else 1.0, ValueError, "is not finite"),
+    ],
+    ids=["complex", "nan"],
+)
+def test_taylor_coefficients_bad_value_off_centre_raises(
+    *, func: Callable[[float], float], error: type[Exception], message: str
+) -> None:
+    """A function fine at the centre but not beside it is still refused.
+
+    Parameters
+    ----------
+    func : Callable[[float], float]
+        Function.
+    error : type[Exception]
+        Expected exception.
+    message : str
+        Expected text.
+    """
+    with pytest.raises(error, match=message):
+        taylor_coefficients(func, x=0.0, order=2)
 
 
 def test_taylor_coefficients_explicit_step_is_not_checked() -> None:

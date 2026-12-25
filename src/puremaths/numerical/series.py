@@ -41,38 +41,51 @@ def _require_finite_pair(float_value: float, *, x: float) -> float:
 @type_checker
 def _value(func: Callable[[float], float], *, x: float) -> float:
     """Return ``func(x)``, raising when it is complex or either number is not finite."""
-    value = func(x)
-    if np.iscomplexobj(value):
-        raise TypeError(f"func({x}) returned a complex value: {value}")
-    return _require_finite_pair(float(value), x=x)
+    obj_value = func(x)
+    if np.iscomplexobj(obj_value):
+        raise TypeError(f"func({x}) returned a complex value: {obj_value}")
+    return _require_finite_pair(float(obj_value), x=x)
 
 
 @type_checker
 def _coefficients(
-    func: Callable[[float], float], *, x: float, steps: list[float]
+    func: Callable[[float], float], *, x: float, list_steps: list[float]
 ) -> NDArray[np.float64]:
-    """Return the Taylor coefficients of orders ``1`` to ``len(steps)``, one step per order."""
+    """Return the Taylor coefficients of orders ``1`` to ``len(list_steps)``."""
     return np.asarray(
         [
             _DERIVATIVES[k](func, x, float_h) / math.factorial(k + 1)
-            for k, float_h in enumerate(steps)
+            for k, float_h in enumerate(list_steps)
         ]
     )
 
 
 @type_checker
-def _require_agreement(full: NDArray[np.float64], *, half: NDArray[np.float64]) -> None:
-    """Raise when the estimates at the step and at half the step differ beyond tolerance."""
-    float_floor = FLOAT_ABSOLUTE_TOLERANCE * np.max(np.abs(full), initial=0.0)
-    arr_allowed = np.maximum(
-        FLOAT_RELATIVE_TOLERANCE * np.maximum(np.abs(full), np.abs(half)), float_floor
-    )
-    arr_bad = np.flatnonzero(np.abs(full - half) > arr_allowed)
+def _require_agreement(
+    arr_full: NDArray[np.float64], *, arr_half: NDArray[np.float64], list_steps: list[float]
+) -> None:
+    """Raise when an estimate is not finite or differs from the one at half the step.
+
+    The floor that lets true zeros through is the smaller of one taken from the largest
+    coefficient and one taken from the largest term ``|c_k| h_k^k``, so that a large low
+    order does not hide the error of a higher one.
+    """
+    arr_powers = np.asarray(list_steps) ** np.arange(1, arr_full.size + 1)
+    with np.errstate(over="ignore", invalid="ignore"):
+        float_largest = np.max(np.abs(arr_full), initial=0.0)
+        float_term = np.max(np.abs(arr_full) * arr_powers, initial=0.0)
+        arr_floor = FLOAT_ABSOLUTE_TOLERANCE * np.fmin(float_largest, float_term / arr_powers)
+        arr_allowed = np.maximum(
+            FLOAT_RELATIVE_TOLERANCE * np.maximum(np.abs(arr_full), np.abs(arr_half)), arr_floor
+        )
+        arr_agree = np.isfinite(arr_full) & np.isfinite(arr_half)
+        arr_agree &= np.abs(arr_full - arr_half) <= arr_allowed
+    arr_bad = np.flatnonzero(~arr_agree)
     if arr_bad.size:
         int_k = int(arr_bad[0])
         raise ArithmeticError(
-            f"coefficient {int_k + 1} is unreliable with the default step: {full[int_k]} and "
-            f"{half[int_k]} at half the step; pass h"
+            f"coefficient {int_k + 1} is unreliable with the default step: {arr_full[int_k]} and "
+            f"{arr_half[int_k]} at half the step; pass h"
         )
 
 
@@ -82,9 +95,17 @@ def _checked_coefficients(
 ) -> NDArray[np.float64]:
     """Return the coefficients at the default steps, verified against half of them."""
     list_steps = [optimal_step(x, derivative=k) for k in range(1, order + 1)]
-    arr_full = _coefficients(func, x=x, steps=list_steps)
-    _require_agreement(arr_full, half=_coefficients(func, x=x, steps=[s / 2 for s in list_steps]))
+    arr_full = _coefficients(func, x=x, list_steps=list_steps)
+    arr_half = _coefficients(func, x=x, list_steps=[s / 2 for s in list_steps])
+    _require_agreement(arr_full, arr_half=arr_half, list_steps=list_steps)
     return arr_full
+
+
+@type_checker
+def _require_step(h: float | None) -> None:
+    """Raise ``ValueError`` for a step that is not positive and finite, at every order."""
+    if h is not None and not (math.isfinite(h) and h > 0):
+        raise ValueError(f"h must be positive and finite, got {h}")
 
 
 @type_checker
@@ -123,8 +144,10 @@ def taylor_coefficients(
         If ``order`` is outside 0 to 4, ``x`` or ``h`` is invalid, or ``func`` is not finite.
     ArithmeticError
         If a difference quotient overflows or underflows, or, with ``h=None``, a coefficient
-        changes by more than 2% (and by more than ``1e-4`` of the largest coefficient past
-        the constant) when the step is halved.
+        changes by more than 2% and by more than a floor when the step is halved. The floor
+        is ``1e-4`` of the smaller of the largest coefficient past the constant and the
+        largest term ``|c_j| h_j^j`` divided by ``h_k^k``. A large low order can still hide
+        an error: ``1e4*t + sin(t)`` at 1000, order 3, returns a ``c_3`` that is 13% off.
 
     Notes
     -----
@@ -133,7 +156,10 @@ def taylor_coefficients(
     :math:`c_4` stays below ``2e-4``. The default step grows with ``|x|`` and ignores
     singularities, so it can be far too long; the check then raises. It is a heuristic: two
     steps can agree and both be wrong, for instance on a periodic function sampled near a
-    multiple of its period. At most 42 evaluations of ``func``, 21 when ``h`` is given.
+    multiple of its period. At most 41 evaluations of ``func``, 21 when ``h`` is given.
+    The default step never goes below the one for ``|x| = 1``, so near a domain boundary it
+    can leave the domain: ``math.log`` at ``x = 0.001`` raises its own ``ValueError``, with
+    no hint. Pass ``h`` there.
 
     References
     ----------
@@ -144,10 +170,11 @@ def taylor_coefficients(
     """
     if not 0 <= order <= INT_MAX_ORDER:
         raise ValueError(f"order must be between 0 and {INT_MAX_ORDER}, got {order}")
+    _require_step(h)
     float_value = _value(func, x=x)
     arr_higher = (
         _checked_coefficients(func, x=x, order=order)
         if h is None
-        else _coefficients(func, x=x, steps=[h] * order)
+        else _coefficients(func, x=x, list_steps=[h] * order)
     )
     return np.asarray([float_value, *arr_higher])

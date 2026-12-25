@@ -28,8 +28,11 @@ $c_k = f^{(k)}(x) / k!$.
   the pole.
 - **The last row is why there is a check.** The step grows with $|x|$ and ignores
   singularities. With `h=None` each coefficient is computed again at $h/2$, and
-  `ArithmeticError` is raised when the two differ by more than 2% and by more than $10^{-4}$
-  of the largest coefficient past $c_0$ (the floor lets true zeros through).
+  `ArithmeticError` is raised when the two differ by more than 2% and by more than a floor
+  that lets true zeros through: $10^{-4}$ times the smaller of the largest coefficient past
+  $c_0$ and $\max_j |c_j| h_j^j / h_k^k$. Without the second term, the slope of
+  $10^4 t + \sin t$ at 1000 hid a 66% error of $c_4$. A large low order can still hide a
+  smaller one: for the same function at order 3, $c_3$ passes while 13% off.
 - On the points above, the relative difference was at most 8e-3 where the error was at most
   1e-2, and at least 3e-2 where the error passed 10%.
 - **Limit of the check.** It is a heuristic: two steps can agree and both be wrong, for
@@ -38,8 +41,10 @@ $c_k = f^{(k)}(x) / k!$.
   pass `h`, **no check is made**, and a bad step returns a wrong value silently.
 - The step is not made independent of $|x|$: that would fix `sin` at 1000 (error of $c_4$
   1e-5) and break `log`, `sqrt` and `1/t` far from zero.
+- Near a domain boundary the default step can leave the domain: `math.log` at $x = 0.001$
+  raises its own `ValueError`, without the hint. Pass `h` there.
 - A complex value of the function raises `TypeError`, even with a zero imaginary part.
-- Cost: at most 42 evaluations (21 with `h`); memory $O(1)$.
+- Cost: at most 41 evaluations (21 with `h`); memory $O(1)$.
 
 ## Usage
 

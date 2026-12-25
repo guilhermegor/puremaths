@@ -6,12 +6,12 @@ from puremaths._internal.utils.typing import type_checker
 
 
 @type_checker
-def _double(pair: tuple[int, int], *, bit: str) -> tuple[int, int]:
+def _double(tuple_pair: tuple[int, int], *, str_bit: str) -> tuple[int, int]:
     """Turn ``(F(k), F(k+1))`` into the pair at ``2k``, or at ``2k+1`` when ``bit`` is 1."""
-    int_low, int_high = pair
+    int_low, int_high = tuple_pair
     int_even = int_low * (2 * int_high - int_low)
     int_odd = int_low * int_low + int_high * int_high
-    return (int_odd, int_even + int_odd) if bit == "1" else (int_even, int_odd)
+    return (int_odd, int_even + int_odd) if str_bit == "1" else (int_even, int_odd)
 
 
 @type_checker
@@ -57,4 +57,6 @@ def fibonacci(n: int) -> int:
     """
     if n < 0:
         raise ValueError(f"n must be at least 0, got {n}")
-    return reduce(lambda pair, bit: _double(pair, bit=bit), f"{n:b}", (0, 1))[0]
+    return reduce(
+        lambda tuple_pair, str_bit: _double(tuple_pair, str_bit=str_bit), f"{n:b}", (0, 1)
+    )[0]

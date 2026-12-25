@@ -3,7 +3,10 @@
 from puremaths.numerical.series import taylor_coefficients
 
 
-price = lambda rate: 100 / (1 + rate) ** 5  # noqa: E731
+def price(rate: float) -> float:
+    """Return the price of a five-year zero-coupon bond."""
+    return 100 / (1 + rate) ** 5
+
 
 coefficients = taylor_coefficients(price, x=0.05, order=4)
 estimate = sum(c * 0.02**k for k, c in enumerate(coefficients))
