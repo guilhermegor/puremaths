@@ -794,10 +794,49 @@ def test_newton_system_refuses_dependent_rows_hidden_by_elimination() -> None:
 def test_newton_system_returns_estimate_near_tangential_root(*, func: Callable) -> None:
     """The Jacobian goes singular on the way to a double root; the estimate is kept."""
     result = newton_system(func, x0=[3.0, -1.0])
-    np.testing.assert_allclose(result.root, [1.0, 1.0], atol=1e-6)
+    assert (result.root.tolist(), result.converged) == (pytest.approx([1.0, 1.0], abs=1e-6), False)
 
 
 def test_newton_system_does_not_refuse_a_start_next_to_zero() -> None:
     """The narrow difference of ``v - 1`` at 1e-12 is noise, so the wide step is used."""
     result = newton_system(lambda v: v - 1.0, x0=[1e-12, 1e-12])
     np.testing.assert_allclose(result.root, [1.0, 1.0], rtol=1e-12)
+
+
+def test_newton_system_stalls_on_a_later_singular_jacobian() -> None:
+    """``x**2 + 1`` from 1 steps to 0, where the Jacobian vanishes."""
+    result = newton_system(lambda v: v * v + 1, x0=[1.0], jac=lambda v: [[2 * v[0]]])
+    assert (result.root.tolist(), result.iterations, result.converged) == ([0.0], 1, False)
+
+
+FLOAT_SMALL_ROOT = 1e-9 * 1e4 ** (1 / 3)
+
+
+def _small_cubic(x: float) -> float:
+    """``(x / 1e-9)**3 - 1e4``, whose unknown lives far below 1."""
+    return (x / 1e-9) ** 3 - 1e4
+
+
+@pytest.mark.parametrize(
+    "solver",
+    [
+        lambda: newton_system(lambda v: [_small_cubic(v[0])], x0=[1e-9]).root[0],
+        lambda: newton_system(
+            lambda v: [_small_cubic(v[0])], x0=[1e-9], jac=lambda v: [[3e27 * v[0] ** 2]]
+        ).root[0],
+        lambda: newton_raphson(_small_cubic, x0=1e-9).root,
+        lambda: newton_raphson(_small_cubic, x0=1e-9, deriv=lambda x: 3e27 * x * x).root,
+        lambda: secant(_small_cubic, x0=1e-8, x1=5e-8).root,
+        lambda: newton_system(lambda v: [_small_cubic(v[0]), v[1] - 1.0], x0=[1e-9, 0.5]).root[0],
+    ],
+    ids=["system", "system_jac", "newton", "newton_deriv", "secant", "two_scales"],
+)
+def test_open_solvers_find_a_root_of_small_scale(*, solver: Callable) -> None:
+    """A step below ``tol`` is not convergence when the unknown is of that size."""
+    assert solver() == pytest.approx(FLOAT_SMALL_ROOT, rel=1e-9)
+
+
+def test_newton_system_converges_to_a_root_at_zero() -> None:
+    """Relative steps cannot pass at zero; the collapsed residual does."""
+    result = newton_system(lambda v: np.expm1(v) + v, x0=[1.0])
+    assert (result.converged, float(result.root[0])) == (True, pytest.approx(0.0, abs=1e-12))

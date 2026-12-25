@@ -23,3 +23,6 @@ Branch `fix/91-root-finding-limits`.
   refused because the difference in `v1` is lost to rounding.
 - Three #57 tests of `converged=False` outside the domain now stop after one step
   (`max_iter=1`): a further step raises on the NaN derivative.
+- Open solvers judge a step relative to the unknown below 1 (never looser than before), or
+  absolute with the residual down to `tol` times its starting value. A wider difference sample
+  replaces a non-zero narrow one only when they agree within its rounding noise.

@@ -32,8 +32,11 @@ whose root is $r \approx 8.5274\%$.
   O(1) memory.
 - Each solver compares against `tol + 4*sys.float_info.epsilon*abs(x)`, not `tol` alone, so a
   large root can still converge: near `x = 1.4e6` the default threshold is about `1.24e-9`.
-  Bisection compares the half-width, Newton and secant the step (`newton_system` each component
-  against its own `x_i`), Brent the bracket width. An exact zero stops any of them at once.
+  Bisection compares the half-width and Brent the bracket width. Newton, secant and
+  `newton_system` (each component against its own `x_i`) are stricter near zero: the step must
+  be at most `tol*min(1, abs(x)) + 4*eps*abs(x)`, so that an unknown of size `1e-9` is not
+  accepted on a step of `1e-12`; a step up to `tol` also counts once the residual is `tol` times
+  its starting value, which lets a root at zero converge. An exact zero stops any of them at once.
   An infinite iterate gets no relative term, so it cannot pass as converged.
 - Brent divides the three residuals by `|f(a)|` before interpolating, so their products
   neither underflow nor overflow. `newton_system` divides each equation by its largest
@@ -47,12 +50,11 @@ whose root is $r \approx 8.5274\%$.
   wider step. Scaling also has a limit: a column that holds only rounding noise is scaled up
   like a real one, so a singular system of that kind can get past the pivot test.
 - An exception raised by your function propagates unchanged, for example `OverflowError`
-  when an iterate runs far away. The one exception: without `deriv`/`jac`,
-  `newton_raphson` and `newton_system` suppress a `ValueError` or `ArithmeticError` raised by the
-  widened finite-difference sample and keep that derivative at zero;
-  a `ValueError` raised for a zero
-  derivative or a singular Jacobian in that step carries the suppressed error as `__cause__`, which
-  may not be the reason.
+  when an iterate runs far away. The one exception is a `ValueError` or `ArithmeticError` raised
+  by the widened finite-difference sample (no `deriv`/`jac`), which is suppressed:
+  `newton_raphson` keeps that derivative at zero, `newton_system` keeps the narrow slope. A
+  `ValueError` raised for a zero derivative or a singular Jacobian in that step carries the
+  suppressed error as `__cause__`, which may not be the reason.
 - Bracketing solvers raise `ValueError` when $f(a)$ and $f(b)$ share a strict sign. An end that is
   exactly a root is accepted; a NaN value or an infinite end raises. Newton raises on a zero, NaN or infinite
   derivative (`newton_system` on a non-finite Jacobian). `secant` raises when its two starting
