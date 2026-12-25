@@ -437,7 +437,8 @@ def condition_number(array_matrix: ArrayLike) -> float:
     ValueError
         If the input is not a non-empty finite matrix.
     ArithmeticError
-        If the entries span more than float64 can scale, or the ratio overflows.
+        If the entries span more than float64 can scale, a column is below the normal range
+        beside the others, or the ratio overflows.
     RuntimeError
         If Jacobi does not converge.
 

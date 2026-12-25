@@ -47,7 +47,8 @@ largest to the smallest singular value, $\kappa = \sigma_{max} / \sigma_{min}$.
   $\varepsilon \max|A|$; a much smaller one may have few correct digits.
 - **Range.** Entries near 1e300 or 1e-300 work. Mixed magnitudes that cannot be scaled without
   losing an entry raise `ArithmeticError` (Cholesky has no such limit), and an overflowing
-  result raises `OverflowError`.
+  result raises `OverflowError`. The condition number also raises `ArithmeticError` for a column
+  below about $2 \times 10^{-308}$ of the largest, which `float64` holds with too few digits.
 - **Cost.** Cholesky $O(n^3)$, $O(n^2)$ memory. Jacobi $O(n^3)$ per sweep, under ten sweeps in
   practice. The condition number $O(m n^2)$ per sweep, run twice. The loops are in Python:
   these are meant for matrices of tens or a few hundred rows.
