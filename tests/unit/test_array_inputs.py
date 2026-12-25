@@ -90,6 +90,26 @@ def _array_parameters(func: Callable[..., object]) -> tuple[str, ...]:
     return tuple(name for name, hint in dict_hints.items() if _is_array_like(hint))
 
 
+def _separate_predictions(dict_values: dict[str, object]) -> dict[str, object]:
+    """Reverse predictions that equal the observations: a perfect fit has no log-likelihood.
+
+    Parameters
+    ----------
+    dict_values : dict[str, object]
+        Value of each array parameter.
+
+    Returns
+    -------
+    dict[str, object]
+        The same values, with ``array_y_predicted`` reversed if it is the ``array_y`` object.
+    """
+    return dict_values | {
+        name: value[::-1]
+        for name, value in dict_values.items()
+        if name == "array_y_predicted" and value is dict_values.get("array_y")
+    }
+
+
 def _public_functions() -> list[Callable[..., object]]:
     """Return every public function of the package.
 
@@ -141,7 +161,7 @@ def _call(func: Callable[..., object], *, dict_values: dict[str, object]) -> obj
         name: value
         for name, value in (DICT_SCALAR_ARGUMENTS | DICT_CALLBACKS).items()
         if name in cls_signature.parameters
-    } | dict_values
+    } | _separate_predictions(dict_values)
     str_first = next(iter(cls_signature.parameters))
     cls_result = func(dict_all.pop(str_first), **dict_all)
     return getattr(cls_result, "root", cls_result)
@@ -274,6 +294,9 @@ DICT_ARGUMENTS = {
     "array_y": ARRAY_DATA**2,
     "array_data": np.column_stack([ARRAY_DATA, ARRAY_DATA**2]),
     "array_returns": ARRAY_DATA / 1000,
+    "float_log_likelihood": -12.5,
+    "int_parameters": 3,
+    "int_observations": 50,
     "x": 0.5,
     "h": 1e-3,
     "float_q": 0.5,
