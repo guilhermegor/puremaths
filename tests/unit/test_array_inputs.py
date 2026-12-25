@@ -5,7 +5,7 @@ import importlib
 import inspect
 import math
 import pkgutil
-from typing import get_args, get_type_hints
+from typing import get_args, get_origin, get_type_hints
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -14,10 +14,20 @@ import pytest
 import puremaths
 
 
-SET_MATRIX_PARAMETERS = {"array_data"}
-DICT_SCALAR_ARGUMENTS = {"float_q": 0.5}
+SET_MATRIX_PARAMETERS = {"array_data", "arr_matrix"}
+DICT_SCALAR_ARGUMENTS = {"float_q": 0.5, "float_scalar": 2.5, "int_exponent": 3}
 LIST_VECTOR = [1, 2, 3, 4, 5]
 LIST_ROWS = [range(1, 4), range(2, 8, 2), range(9, 6, -1), range(1, 10, 4)]
+LIST_SQUARE_ROWS = [range(1, 3), range(4, 2, -1)]
+DICT_SHAPE_OVERRIDES = {
+    ("determinant", "arr_matrix"): "square",
+    ("inverse", "arr_matrix"): "square",
+    ("matrix_power", "arr_matrix"): "square",
+    ("matrix_multiply", "arr_left"): "square",
+    ("matrix_multiply", "arr_right"): "square",
+    ("solve", "arr_coefficients"): "square",
+    ("solve", "arr_constants"): "pair",
+}
 DICT_VECTORS = {
     "tuple": tuple(LIST_VECTOR),
     "list": LIST_VECTOR,
@@ -27,6 +37,17 @@ DICT_MATRICES = {
     "tuple": tuple(tuple(row) for row in LIST_ROWS),
     "list": [list(row) for row in LIST_ROWS],
     "range": LIST_ROWS,
+}
+DICT_SAMPLES = {
+    "vector": DICT_VECTORS | {"array": np.array(LIST_VECTOR)},
+    "matrix": DICT_MATRICES | {"array": np.array([list(row) for row in LIST_ROWS])},
+    "square": {
+        "tuple": tuple(tuple(row) for row in LIST_SQUARE_ROWS),
+        "list": [list(row) for row in LIST_SQUARE_ROWS],
+        "range": LIST_SQUARE_ROWS,
+        "array": np.array([list(row) for row in LIST_SQUARE_ROWS]),
+    },
+    "pair": {"tuple": (1, 2), "list": [1, 2], "range": range(1, 3), "array": np.array([1, 2])},
 }
 
 
@@ -42,11 +63,13 @@ def _is_array_like(hint: object) -> bool:
     -------
     bool
         ``True`` for ``ArrayLike``, whether it is a type alias or a flattened union.
+        A callable that returns one is not an array.
     """
     tuple_args = get_args(hint)
     list_missing = [member for member in get_args(ArrayLike) if member not in tuple_args]
     bool_flattened = bool(get_args(ArrayLike)) and not list_missing
-    return hint == ArrayLike or ArrayLike in tuple_args or bool_flattened
+    bool_names_it = hint == ArrayLike or ArrayLike in tuple_args or bool_flattened
+    return get_origin(hint) is not Callable and bool_names_it
 
 
 def _array_parameters(func: Callable[..., object]) -> tuple[str, ...]:
@@ -95,6 +118,9 @@ LIST_FUNCTIONS = [func for func in LIST_PUBLIC if _array_parameters(func)]
 LIST_PARAMETERS = [(func, name) for func in LIST_FUNCTIONS for name in _array_parameters(func)]
 
 
+DICT_CALLBACKS = {"func": lambda v: (v - 1.0) * (v - 4.0)}
+
+
 def _call(func: Callable[..., object], *, dict_values: dict[str, object]) -> object:
     """Call ``func`` with ``dict_values`` and the scalar arguments it requires.
 
@@ -113,11 +139,36 @@ def _call(func: Callable[..., object], *, dict_values: dict[str, object]) -> obj
     cls_signature = inspect.signature(func)
     dict_all = {
         name: value
-        for name, value in DICT_SCALAR_ARGUMENTS.items()
+        for name, value in (DICT_SCALAR_ARGUMENTS | DICT_CALLBACKS).items()
         if name in cls_signature.parameters
     } | dict_values
     str_first = next(iter(cls_signature.parameters))
-    return func(dict_all.pop(str_first), **dict_all)
+    cls_result = func(dict_all.pop(str_first), **dict_all)
+    return getattr(cls_result, "root", cls_result)
+
+
+def _samples(func: Callable[..., object], *, str_container: str) -> dict[str, object]:
+    """Return a valid value of one container kind for each array parameter of ``func``.
+
+    Parameters
+    ----------
+    func : Callable[..., object]
+        Function under test.
+    str_container : str
+        ``tuple``, ``list``, ``range`` or ``array``.
+
+    Returns
+    -------
+    dict[str, object]
+        Value of each array parameter.
+    """
+    dict_default = dict.fromkeys(SET_MATRIX_PARAMETERS, "matrix")
+    return {
+        name: DICT_SAMPLES[
+            DICT_SHAPE_OVERRIDES.get((func.__name__, name), dict_default.get(name, "vector"))
+        ][str_container]
+        for name in _array_parameters(func)
+    }
 
 
 def _result(func: Callable[..., object], *, str_container: str) -> list[object]:
@@ -135,14 +186,7 @@ def _result(func: Callable[..., object], *, str_container: str) -> list[object]:
     list[object]
         The result, comparable with ``==``.
     """
-    dict_kinds = {
-        False: DICT_VECTORS | {"array": np.array(LIST_VECTOR)},
-        True: DICT_MATRICES | {"array": np.array([list(row) for row in LIST_ROWS])},
-    }
-    dict_values = {
-        name: dict_kinds[name in SET_MATRIX_PARAMETERS][str_container]
-        for name in _array_parameters(func)
-    }
+    dict_values = _samples(func, str_container=str_container)
     return np.asarray(_call(func, dict_values=dict_values)).tolist()
 
 
@@ -184,7 +228,7 @@ def test_public_function_unordered_input_raises_type_error(
     cls_container : Callable[..., object]
         Builder of the ``dict`` or ``set``.
     """
-    dict_values = dict.fromkeys(_array_parameters(func), LIST_VECTOR)
+    dict_values = _samples(func, str_container="array")
     dict_values[str_parameter] = cls_container(LIST_VECTOR)
     with pytest.raises(TypeError, match="not accepted as an array input"):
         _call(func, dict_values=dict_values)
@@ -208,7 +252,7 @@ def test_public_function_complex_input_raises_type_error(
     value : object
         Complex array or list.
     """
-    dict_values = dict.fromkeys(_array_parameters(func), LIST_VECTOR)
+    dict_values = _samples(func, str_container="array")
     dict_values[str_parameter] = value
     with pytest.raises(TypeError, match="complex values are not accepted"):
         _call(func, dict_values=dict_values)
@@ -216,6 +260,12 @@ def test_public_function_complex_input_raises_type_error(
 
 ARRAY_DATA = np.arange(1.0, 201.0)
 DICT_ARGUMENTS = {
+    "arr_x": ARRAY_DATA,
+    "arr_y": ARRAY_DATA**2,
+    "arr_x_new": ARRAY_DATA,
+    "int_derivative": 1,
+    "float_slope_start": 1.0,
+    "float_slope_end": 1.0,
     "func": math.exp,
     "array_input": ARRAY_DATA,
     "array_x": ARRAY_DATA,
@@ -232,9 +282,25 @@ DICT_ARGUMENTS = {
     "derivative": 1,
     "error_order": 2,
     "bool_fisher": True,
+    "arr_input": ARRAY_DATA,
+    "arr_left": ARRAY_DATA,
+    "arr_right": ARRAY_DATA**2,
+    "arr_matrix": np.array([[1.0, 2.0], [4.0, 3.0]]),
+    "float_scalar": 2.5,
+    "float_order": 2.0,
+    "float_tolerance": 0.5,
+    "int_exponent": 3,
+    "int_size": 3,
 }
 DICT_CASTS = {float: (np.float64, np.float32), int: (np.int64, np.int8), bool: (np.bool_,)}
-DICT_INTEGRAL = {"x": 2, "h": 1, "float_q": 1}
+DICT_INTEGRAL = {
+    "x": 2,
+    "h": 1,
+    "float_q": 1,
+    "float_scalar": 2,
+    "float_order": 2,
+    "float_tolerance": 1,
+}
 LIST_SCALARS = [
     (name, cls_cast(value))
     for name, value in DICT_ARGUMENTS.items()
