@@ -6,7 +6,8 @@ data, and ``fixed_quad`` / ``quad`` for a scalar function on a finite interval.
 Sampled-data rules take the values ``y`` and either the points ``x`` (strictly increasing or
 strictly decreasing, evenly spaced or not) or a constant spacing ``dx``. Function rules take
 finite limits; reversed limits change the sign and equal limits give 0.0. A NaN or infinite
-input or function value raises ``ValueError``; an overflow raises ``ArithmeticError``; a
+input or function value raises ``ValueError``; a result too large or too small for a float
+raises ``ArithmeticError``; a
 complex sample or function value raises ``TypeError``.
 """
 
@@ -48,9 +49,44 @@ def _require_finite(array_values: NDArray[np.float64]) -> NDArray[np.float64]:
 
 
 @type_checker
-def _total(array_terms: NDArray[np.float64]) -> float:
-    """Return the exactly rounded sum of the terms; ``fsum`` raises on overflow."""
-    return math.fsum(_require_finite(array_terms).tolist())
+def _exponent(array_values: NDArray[np.float64]) -> int:
+    """Return the power of two of the largest magnitude, 0 when every value is zero."""
+    return math.frexp(float(np.abs(array_values).max()))[1]
+
+
+@type_checker
+def _span(low: float, *, high: float) -> tuple[float, int]:
+    """Return ``(s, e)`` with ``high - low == s * 2**e``, free of overflow and underflow."""
+    int_exponent = math.frexp(max(abs(low), abs(high)))[1]
+    return math.ldexp(high, -int_exponent) - math.ldexp(low, -int_exponent), int_exponent
+
+
+@type_checker
+def _restore(float_scaled: float, *, exponent: int) -> float:
+    """Return ``float_scaled * 2**exponent``, raising when that overflows or vanishes."""
+    float_result = math.ldexp(float_scaled, exponent)
+    if float_result == 0 and float_scaled != 0:
+        raise ArithmeticError("the quadrature underflows")
+    return float_result
+
+
+@type_checker
+def _total(array_terms: NDArray[np.float64], *, array_exponents: NDArray[np.int32]) -> float:
+    """Return the exactly rounded sum of ``terms * 2**exponents``."""
+    array_mantissas, array_shifts = np.frexp(_require_finite(array_terms))
+    array_shifts += array_exponents
+    int_top = int(np.max(array_shifts, initial=-(2**20), where=array_mantissas != 0))
+    float_sum = math.fsum(np.ldexp(array_mantissas, array_shifts - int_top).tolist())
+    return _restore(float_sum, exponent=int_top)
+
+
+@type_checker
+def _normalise(
+    array_columns: NDArray[np.float64],
+) -> tuple[NDArray[np.float64], NDArray[np.int32]]:
+    """Scale each column by the power of two of its largest magnitude."""
+    array_exponents = np.frexp(np.abs(array_columns).max(axis=0))[1]
+    return np.ldexp(array_columns, -array_exponents), array_exponents
 
 
 @type_checker
@@ -84,10 +120,12 @@ def _sampled(
 @type_checker
 def _trapezoids(
     array_y: NDArray[np.float64], *, array_h: NDArray[np.float64]
-) -> NDArray[np.float64]:
-    """Return the area of the trapezoid on each interval."""
-    with np.errstate(over="ignore"):
-        return array_h * (0.5 * array_y[:-1] + 0.5 * array_y[1:])
+) -> tuple[NDArray[np.float64], NDArray[np.int32]]:
+    """Return each trapezoid's area as ``terms * 2**exponents``."""
+    (array_left, array_right), array_exponents = _normalise(np.stack((array_y[:-1], array_y[1:])))
+    array_mantissas, array_shifts = np.frexp(array_h)
+    array_terms = array_mantissas * (0.5 * array_left + 0.5 * array_right)
+    return array_terms, array_exponents + array_shifts
 
 
 @type_checker
@@ -122,7 +160,7 @@ def trapezoid(y: ArrayLike, *, x: ArrayLike | None = None, dx: float | None = No
         If the samples or the spacing are outside the domain above, or both ``x`` and ``dx``
         are given.
     ArithmeticError
-        If the computation overflows.
+        If the computation overflows, or a non-zero result is too small for a float.
 
     References
     ----------
@@ -133,7 +171,8 @@ def trapezoid(y: ArrayLike, *, x: ArrayLike | None = None, dx: float | None = No
        https://www.uio.no/studier/emner/matnat/math/MAT-INF1100/h21/kompendiet/matinf1100.pdf
     """
     array_y, array_h = _sampled(y, x=x, dx=dx, min_points=2)
-    return _total(_trapezoids(array_y, array_h=array_h))
+    array_terms, array_exponents = _trapezoids(array_y, array_h=array_h)
+    return _total(array_terms, array_exponents=array_exponents)
 
 
 @type_checker
@@ -168,7 +207,7 @@ def cumulative_trapezoid(
         If the samples or the spacing are outside the domain above, or both ``x`` and ``dx``
         are given.
     ArithmeticError
-        If the computation overflows.
+        If the computation overflows, or a non-zero result is too small for a float.
 
     References
     ----------
@@ -179,14 +218,18 @@ def cumulative_trapezoid(
        https://www.uio.no/studier/emner/matnat/math/MAT-INF1100/h21/kompendiet/matinf1100.pdf
     """
     array_y, array_h = _sampled(y, x=x, dx=dx, min_points=2)
-    list_terms = _trapezoids(array_y, array_h=array_h).tolist()
-    return _require_finite(np.array(list(accumulate(list_terms))))
+    array_terms, array_exponents = _trapezoids(array_y, array_h=array_h)
+    with np.errstate(over="ignore"):
+        array_areas = np.ldexp(array_terms, array_exponents)
+    if ((array_areas == 0) & (array_terms != 0)).any():
+        raise ArithmeticError("the quadrature underflows")
+    return _require_finite(np.array(list(accumulate(array_areas.tolist()))))
 
 
 @type_checker
 def _parabolas(
     array_y: NDArray[np.float64], *, array_h: NDArray[np.float64]
-) -> NDArray[np.float64]:
+) -> tuple[NDArray[np.float64], NDArray[np.int32]]:
     """Return the integral of the parabola through each consecutive pair of intervals.
 
     It is the chord's trapezoid minus the bend, written with width ratios only, so constant
@@ -194,25 +237,46 @@ def _parabolas(
     """
     int_end = array_h.size - array_h.size % 2
     array_left, array_right = array_h[0:int_end:2], array_h[1:int_end:2]
-    array_first, array_mid = array_y[0:int_end:2], array_y[1:int_end:2]
-    array_last = array_y[2 : int_end + 1 : 2]
+    (array_first, array_mid, array_last), array_exponents = _normalise(
+        np.stack((array_y[0:int_end:2], array_y[1:int_end:2], array_y[2 : int_end + 1 : 2]))
+    )
     array_bend = (array_last - array_mid) * (1 + array_left / array_right) - (
         array_mid - array_first
     ) * (1 + array_right / array_left)
-    return (array_left + array_right) * (0.5 * array_first + 0.5 * array_last - array_bend / 6)
+    array_mantissas, array_shifts = np.frexp(array_left + array_right)
+    array_terms = array_mantissas * (0.5 * array_first + 0.5 * array_last - array_bend / 6)
+    return array_terms, array_exponents + array_shifts
 
 
 @type_checker
 def _last_interval(
     array_y: NDArray[np.float64], *, array_h: NDArray[np.float64]
-) -> NDArray[np.float64]:
+) -> tuple[NDArray[np.float64], NDArray[np.int32]]:
     """Return the last interval's area under the parabola through the last three samples."""
     array_left, array_right = array_h[-2:-1], array_h[-1:]
-    array_bend = (array_y[-1:] - array_y[-2:-1]) - (array_y[-2:-1] - array_y[-3:-2]) * (
-        array_right / array_left
+    (array_first, array_mid, array_last), array_exponents = _normalise(
+        np.stack((array_y[-3:-2], array_y[-2:-1], array_y[-1:]))
     )
+    array_bend = (array_last - array_mid) - (array_mid - array_first) * (array_right / array_left)
     array_share = array_right / (array_left + array_right)
-    return array_right * (0.5 * array_y[-2:-1] + 0.5 * array_y[-1:] - array_bend * array_share / 6)
+    array_mantissas, array_shifts = np.frexp(array_right)
+    array_terms = array_mantissas * (
+        0.5 * array_mid + 0.5 * array_last - array_bend * array_share / 6
+    )
+    return array_terms, array_exponents + array_shifts
+
+
+@type_checker
+def _simpson_terms(
+    array_y: NDArray[np.float64], *, array_h: NDArray[np.float64]
+) -> tuple[NDArray[np.float64], NDArray[np.int32]]:
+    """Return the terms of the pairs, plus the leftover interval when there is one."""
+    array_terms, array_exponents = _parabolas(array_y, array_h=array_h)
+    if array_h.size % 2:
+        array_end, array_shift = _last_interval(array_y, array_h=array_h)
+        array_terms = np.append(array_terms, array_end)
+        array_exponents = np.append(array_exponents, array_shift)
+    return array_terms, array_exponents
 
 
 @type_checker
@@ -256,7 +320,7 @@ def simpson(y: ArrayLike, *, x: ArrayLike | None = None, dx: float | None = None
         If the samples or the spacing are outside the domain above, or both ``x`` and ``dx``
         are given.
     ArithmeticError
-        If the computation overflows.
+        If the computation overflows, or a non-zero result is too small for a float.
 
     References
     ----------
@@ -268,10 +332,8 @@ def simpson(y: ArrayLike, *, x: ArrayLike | None = None, dx: float | None = None
     """
     array_y, array_h = _sampled(y, x=x, dx=dx, min_points=3)
     with np.errstate(over="ignore", invalid="ignore"):
-        array_terms = _parabolas(array_y, array_h=array_h)
-        if array_h.size % 2:
-            array_terms = np.append(array_terms, _last_interval(array_y, array_h=array_h))
-    return _total(array_terms)
+        array_terms, array_exponents = _simpson_terms(array_y, array_h=array_h)
+    return _total(array_terms, array_exponents=array_exponents)
 
 
 @type_checker
@@ -284,11 +346,19 @@ def _check_limits(*, low: float, high: float) -> None:
 
 
 @type_checker
-def _evaluate(func: Callable[[float], float], *, x: float) -> float:
-    """Return ``func(x)``, raising when the value is complex, NaN or infinite."""
-    value = func(x)
+def _reject_value(value: ArrayLike, *, x: float) -> None:
+    """Raise for a complex ``func(x)``, else for one that is not a scalar."""
     if np.iscomplexobj(value):
-        raise TypeError(f"func({x}) returned a complex value: {value}")
+        raise TypeError(f"func({x}) returned a complex value: {value!r}")
+    raise ValueError(f"func({x}) must return a scalar, got {value!r}")
+
+
+@type_checker
+def _evaluate(func: Callable[[float], float], *, x: float) -> float:
+    """Return ``func(x)``, raising when it is complex, not a scalar, NaN or infinite."""
+    value = func(x)
+    if np.iscomplexobj(value) or np.ndim(value) != 0:
+        _reject_value(value, x=x)
     float_value = float(value)
     _require(math.isfinite(float_value), message=f"func({x}) = {float_value} is not finite")
     return float_value
@@ -342,7 +412,8 @@ def gauss_legendre(
 
     The rule is exact for polynomials of degree up to ``2 * points - 1``. It gives **no error
     estimate**: for a kink, a jump, a singularity or a sharp peak the result can be far off.
-    The ends are never evaluated.
+    The ends are never evaluated: on an interval of very few floats, a node that would
+    round to a limit is moved to the nearest float inside.
 
     Parameters
     ----------
@@ -368,7 +439,8 @@ def gauss_legendre(
     TypeError
         If ``func`` returns a complex value, even with a zero imaginary part.
     ArithmeticError
-        If the sum overflows.
+        If no float lies strictly between the limits, or the result overflows or is non-zero
+        and too small for a float.
 
     References
     ----------
@@ -392,16 +464,26 @@ def gauss_legendre(
     if low == high:
         return 0.0
     float_low, float_high = min(low, high), max(low, high)
-    float_half = 0.5 * float_high - 0.5 * float_low
-    float_mid = 0.5 * float_low + 0.5 * float_high
-    float_outer = max(float_half, 1.0)
-    array_nodes, array_weights = _nodes_and_weights(points)
-    list_values = [_evaluate(func, x=float_mid + float_half * t) for t in array_nodes.tolist()]
-    array_scaled = array_weights * (float_half / float_outer)
-    with np.errstate(over="ignore"):
-        float_result = float_outer * _total(array_scaled * np.array(list_values))
-    float_area = float(_require_finite(np.array(float_result)))
+    float_area = _apply_rule(func, low=float_low, high=float_high, points=points)
     return float_area if low < high else -float_area
+
+
+@type_checker
+def _apply_rule(func: Callable[[float], float], *, low: float, high: float, points: int) -> float:
+    """Apply the rule on ``low < high``, every node strictly inside the limits."""
+    float_first, float_last = math.nextafter(low, high), math.nextafter(high, low)
+    if not float_first < high:
+        raise ArithmeticError(f"no float lies strictly between {low} and {high}")
+    float_span, int_span = _span(low, high=high)
+    float_half = math.ldexp(float_span, int_span - 1)
+    float_mid = 0.5 * low + 0.5 * high
+    array_nodes, array_weights = _nodes_and_weights(points)
+    array_points = np.clip(float_mid + float_half * array_nodes, float_first, float_last)
+    array_values = np.array([_evaluate(func, x=x) for x in array_points.tolist()])
+    int_values = _exponent(array_values)
+    array_terms = array_weights * (0.5 * float_span) * np.ldexp(array_values, -int_values)
+    array_exponents = np.full(points, int_span + int_values, dtype=np.int32)
+    return _total(array_terms, array_exponents=array_exponents)
 
 
 class _Panel(NamedTuple):
@@ -415,13 +497,40 @@ class _Panel(NamedTuple):
 
 
 @type_checker
+def _simpson_area(
+    low: float, *, high: float, f_low: float, f_mid: float, f_high: float
+) -> tuple[float, int]:
+    """Return the interval's Simpson area as ``(s, e)``, meaning ``s * 2**e``."""
+    int_span = math.frexp(max(abs(low), abs(high)))[1]
+    int_values = math.frexp(max(abs(f_low), abs(f_mid), abs(f_high)))[1]
+    float_sixth = 0.5 * (math.ldexp(high, -int_span) - math.ldexp(low, -int_span)) / 3
+    float_sum = math.fsum(
+        (
+            float_sixth * math.ldexp(f_low, -int_values),
+            float_sixth * math.ldexp(f_mid, -int_values) * 4,
+            float_sixth * math.ldexp(f_high, -int_values),
+        )
+    )
+    return float_sum, int_span + int_values
+
+
+@type_checker
 def _panel(low: float, *, high: float, f_low: float, f_mid: float, f_high: float) -> _Panel:
     """Return the interval with its midpoint and its Simpson area."""
-    float_sixth = (0.5 * high - 0.5 * low) / 3
-    float_area = _total(
-        np.array([float_sixth * f_low, float_sixth * f_mid * 4, float_sixth * f_high])
+    float_scaled, int_exponent = _simpson_area(
+        low, high=high, f_low=f_low, f_mid=f_mid, f_high=f_high
     )
+    float_area = math.ldexp(float_scaled, int_exponent)
     return _Panel(low, 0.5 * low + 0.5 * high, high, f_low, f_mid, f_high, float_area)
+
+
+@type_checker
+def _require_representable(panel: _Panel) -> None:
+    """Raise when the first estimate is not zero and yet too small for a float."""
+    float_scaled, int_exponent = _simpson_area(
+        panel.low, high=panel.high, f_low=panel.f_low, f_mid=panel.f_mid, f_high=panel.f_high
+    )
+    _restore(float_scaled, exponent=int_exponent)
 
 
 @type_checker
@@ -534,14 +643,21 @@ def _refine(
 
 
 @type_checker
+def _sum_areas(array_areas: NDArray[np.float64]) -> float:
+    """Return the exactly rounded sum of areas that already carry their scale."""
+    array_exponents = np.zeros(array_areas.size, dtype=np.int32)
+    return _total(array_areas, array_exponents=array_exponents)
+
+
+@type_checker
 def _checked_total(array_areas: NDArray[np.float64], *, tol: float) -> float:
     """Return the sum of the areas, raising when ``tol`` is below its rounding error."""
-    float_floor = sys.float_info.epsilon * _total(np.abs(array_areas))
+    float_floor = sys.float_info.epsilon * _sum_areas(np.abs(array_areas))
     if tol < float_floor:
         raise ArithmeticError(
             f"tolerance not reached: tol={tol} is below the rounding error {float_floor}"
         )
-    return _total(array_areas)
+    return _sum_areas(array_areas)
 
 
 @type_checker
@@ -606,7 +722,8 @@ def adaptive_simpson(
         If ``func`` returns a complex value, even with a zero imaginary part.
     ArithmeticError
         If the tolerance is not reached within ``max_evaluations``, is below the rounding
-        floor, an interval too narrow to bisect can miss it, or a sum overflows.
+        floor, an interval too narrow to bisect can miss it, or the result overflows or is
+        too small for a float.
 
     References
     ----------
@@ -632,5 +749,6 @@ def adaptive_simpson(
         f_mid=_evaluate(func, x=0.5 * float_low + 0.5 * float_high),
         f_high=_evaluate(func, x=float_high),
     )
+    _require_representable(cls_root)
     float_area = _refine(func, root=cls_root, tol=tol, max_evaluations=max_evaluations)
     return float_area if low < high else -float_area

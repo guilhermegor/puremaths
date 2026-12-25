@@ -810,3 +810,120 @@ def test_gauss_legendre_returns_a_representable_integral_of_huge_values() -> Non
 def test_adaptive_simpson_integrates_zero_over_a_span_that_overflows() -> None:
     """``high - low`` is infinite here, and the integral is still 0."""
     assert adaptive_simpson(lambda _x: 0.0, low=-1e308, high=1e308) == 0.0
+
+
+FLOAT_ULP = math.ulp(0.0)
+
+
+@pytest.mark.parametrize(
+    ("fn_estimate", "float_want"),
+    [
+        (functools.partial(trapezoid, [FLOAT_ULP] * 3, dx=5e307), 2 * 5e307 * FLOAT_ULP),
+        (functools.partial(trapezoid, [FLOAT_ULP] * 4, dx=5e307), 3 * 5e307 * FLOAT_ULP),
+        (functools.partial(simpson, [FLOAT_ULP] * 3, dx=5e307), 2 * 5e307 * FLOAT_ULP),
+        (functools.partial(simpson, [FLOAT_ULP] * 4, dx=5e307), 3 * 5e307 * FLOAT_ULP),
+        (
+            functools.partial(gauss_legendre, lambda _x: 1e308, low=0, high=2 * FLOAT_ULP),
+            1e308 * (2 * FLOAT_ULP),
+        ),
+        (
+            functools.partial(gauss_legendre, lambda _x: FLOAT_ULP, low=0, high=1e308, points=3),
+            1e308 * FLOAT_ULP,
+        ),
+        (
+            functools.partial(
+                adaptive_simpson, lambda _x: 1e308, low=0, high=FLOAT_ULP, tol=1e-30
+            ),
+            1e308 * FLOAT_ULP,
+        ),
+        (
+            functools.partial(adaptive_simpson, lambda _x: FLOAT_ULP, low=0, high=1e308),
+            1e308 * FLOAT_ULP,
+        ),
+    ],
+    ids=[
+        "trapezoid-3",
+        "trapezoid-4",
+        "simpson-3",
+        "simpson-4",
+        "gauss-tiny-interval",
+        "gauss-tiny-values",
+        "adaptive-tiny-interval",
+        "adaptive-tiny-values",
+    ],
+)
+def test_rules_keep_subnormal_values_and_widths(
+    *, fn_estimate: functools.partial, float_want: float
+) -> None:
+    """A representable integral of subnormal samples or widths is not lost.
+
+    Parameters
+    ----------
+    fn_estimate : functools.partial
+        The rule bound to a constant integrand.
+    float_want : float
+        Constant times width.
+    """
+    assert fn_estimate() == pytest.approx(float_want, rel=1e-12, abs=0)
+
+
+def test_cumulative_trapezoid_keeps_subnormal_samples() -> None:
+    """Every running entry keeps the scale of the samples."""
+    array_got = cumulative_trapezoid([FLOAT_ULP] * 3, dx=5e307)
+    assert array_got.tolist() == pytest.approx(
+        [5e307 * FLOAT_ULP, 2 * 5e307 * FLOAT_ULP], rel=1e-12, abs=0
+    )
+
+
+@pytest.mark.parametrize(
+    "fn_estimate",
+    [
+        functools.partial(trapezoid, [1e-200] * 3, dx=1e-200),
+        functools.partial(cumulative_trapezoid, [1e-200] * 3, dx=1e-200),
+        functools.partial(simpson, [1e-200] * 3, dx=1e-200),
+        functools.partial(gauss_legendre, lambda _x: 1e-200, low=0, high=1e-200),
+        functools.partial(adaptive_simpson, lambda _x: 1e-200, low=0, high=1e-200),
+    ],
+    ids=["trapezoid", "cumulative_trapezoid", "simpson", "gauss_legendre", "adaptive_simpson"],
+)
+def test_rules_raise_instead_of_returning_an_underflowed_zero(
+    fn_estimate: functools.partial,
+) -> None:
+    """An integral of 1e-400 has no float, so it is not reported as 0.
+
+    Parameters
+    ----------
+    fn_estimate : functools.partial
+        The rule bound to the integrand.
+    """
+    with pytest.raises(ArithmeticError, match="underflows"):
+        fn_estimate()
+
+
+def test_gauss_legendre_never_evaluates_a_limit() -> None:
+    """With one float between the limits, every node is moved onto it."""
+    float_high = 1 + 2**-51
+    float_got = gauss_legendre(lambda x: 1 / ((x - 1) * (float_high - x)), low=1, high=float_high)
+    assert float_got == pytest.approx(2.0**-51 * 2.0**104, rel=1e-12, abs=0)
+
+
+def test_gauss_legendre_raises_when_no_float_lies_inside() -> None:
+    """Adjacent limits leave nowhere to evaluate."""
+    with pytest.raises(ArithmeticError, match="strictly between"):
+        gauss_legendre(lambda x: 1 / (x - 1), low=1, high=1 + 2**-52, points=1)
+
+
+@pytest.mark.parametrize("fn_rule", TUPLE_FUNCTION)
+@pytest.mark.parametrize("value", [np.array([[1.0]]), np.array([1.0])], ids=["1x1", "length-1"])
+def test_function_rules_reject_non_scalar_values(*, fn_rule: object, value: np.ndarray) -> None:
+    """An array is not read as a number, whatever the NumPy version allows.
+
+    Parameters
+    ----------
+    fn_rule : object
+        The integration rule under test.
+    value : np.ndarray
+        What the integrand returns.
+    """
+    with pytest.raises(ValueError, match="must return a scalar"):
+        fn_rule(lambda _x: value, low=0, high=1)

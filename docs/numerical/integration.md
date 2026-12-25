@@ -44,7 +44,9 @@ otherwise bisect, with $\varepsilon/2$ for each half.
 
 Anything else raises `ValueError`, except a complex sample or function value, which raises
 `TypeError` even when its imaginary part is zero, because converting a NumPy complex to
-`float` only warns and drops that part. A result that overflows raises `ArithmeticError`.
+`float` only warns and drops that part. A result that overflows, or a non-zero one too small for a float, raises
+`ArithmeticError`. Widths and values are scaled by powers of two and restored once at the end,
+so subnormal samples or a subnormal interval do not turn into 0.
 `cumulative_trapezoid` returns one value fewer than `y`.
 
 ### Simpson with an even number of points
@@ -80,6 +82,7 @@ magnitude. Noise in `y` is still amplified by about the ratio of the widths.
 
 ### What the function rules cannot see
 
+- `gauss_legendre` needs a float strictly between the limits, and never evaluates them.
 - `gauss_legendre` gives no error estimate. A jump, a kink, a singularity or a sharp peak can
   make it far off without any warning.
 - `adaptive_simpson` estimates the error from samples, so `tol` is a target, not a bound.
