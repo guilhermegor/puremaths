@@ -62,6 +62,50 @@ def test_regression_metrics_generated_input_matches_oracle(func: object) -> None
     assert list_result == pytest.approx(list_expected, rel=1e-11, abs=0.0)
 
 
+@pytest.mark.parametrize(
+    ("func", "float_residual"),
+    [(mean_squared_error, 2.0**-520), (mean_absolute_error, 2.0**-1040)],
+)
+def test_regression_metrics_exact_subnormal_result_is_returned(
+    *, func: object, float_residual: float
+) -> None:
+    """A result below the normal range that ``float64`` holds exactly is not an underflow.
+
+    Parameters
+    ----------
+    func : object
+        Metric under test.
+    float_residual : float
+        A residual whose score is ``2**-1040``.
+    """
+    assert func([float_residual], array_y_predicted=[0.0]) == 2.0**-1040
+
+
+@pytest.mark.parametrize(
+    ("func", "list_residuals"),
+    [
+        (mean_squared_error, [(1.0 + 2.0**-40) * 2.0**-520]),
+        (mean_absolute_error, [2.0**-1074, 2.0**-1073]),
+        (mean_absolute_error, [2.0**-1074, 0.0]),
+    ],
+    ids=["inexact-square", "inexact-mean", "rounds-to-zero"],
+)
+def test_regression_metrics_inexact_subnormal_result_raises(
+    *, func: object, list_residuals: list[float]
+) -> None:
+    """A subnormal result that loses bits, or vanishes, has no accurate ``float64`` value.
+
+    Parameters
+    ----------
+    func : object
+        Metric under test.
+    list_residuals : list[float]
+        Residuals whose score cannot be held exactly.
+    """
+    with pytest.raises(ArithmeticError, match="not representable"):
+        func(list_residuals, array_y_predicted=[0.0] * len(list_residuals))
+
+
 def test_regression_metrics_perfect_prediction_gives_zero_error_and_unit_r_squared() -> None:
     """The acceptance case of the issue."""
     list_y = [1.0, 2.0, 4.0]

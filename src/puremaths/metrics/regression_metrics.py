@@ -9,9 +9,6 @@ from puremaths._internal.utils.arrays import as_sample
 from puremaths._internal.utils.typing import type_checker
 
 
-FLOAT_SMALLEST_NORMAL = float(np.finfo(np.float64).tiny)
-
-
 @type_checker
 def _as_pair(
     array_y: ArrayLike, *, array_y_predicted: ArrayLike
@@ -51,11 +48,14 @@ def _sum_squares(arr_values: NDArray[np.float64]) -> tuple[float, int]:
 
 @type_checker
 def _restore_scale(float_value: float, *, int_exponent: int) -> float:
-    """Return ``float_value * 2**int_exponent``, refusing an overflow or an underflow."""
+    """Return ``float_value * 2**int_exponent``, refusing a product ``float64`` cannot hold.
+
+    Scaling back gives ``float_value`` again unless the product overflowed, vanished or lost
+    bits as a subnormal. An exact subnormal passes.
+    """
     with np.errstate(over="ignore"):
         float_result = float(np.ldexp(float_value, int_exponent))
-    bool_underflow = float_value != 0.0 and abs(float_result) < FLOAT_SMALLEST_NORMAL
-    if bool_underflow or math.isinf(float_result):
+    if float(np.ldexp(float_result, -int_exponent)) != float_value:
         raise ArithmeticError("the result is not representable in float64")
     return float_result
 
@@ -104,7 +104,8 @@ def mean_squared_error(array_y: ArrayLike, *, array_y_predicted: ArrayLike) -> f
     ValueError
         If an input is empty, not one-dimensional or not finite, or the lengths differ.
     ArithmeticError
-        If the result, or a residual, overflows ``float64``, or a nonzero result underflows it.
+        If the result, or a residual, overflows ``float64``, or the result is below the normal
+        range and cannot be held exactly.
 
     References
     ----------
@@ -137,7 +138,8 @@ def mean_absolute_error(array_y: ArrayLike, *, array_y_predicted: ArrayLike) -> 
     ValueError
         If an input is empty, not one-dimensional or not finite, or the lengths differ.
     ArithmeticError
-        If a residual overflows ``float64``, or a nonzero result underflows it.
+        If a residual overflows ``float64``, or the result is below the normal range and cannot
+        be held exactly.
 
     References
     ----------
