@@ -11,3 +11,7 @@ Probability distributions behind one SciPy-style interface (`pdf`, `pmf`, `cdf`,
 | [Student t](continuous/student_t.md) | Heavy tails: a mean with unknown variance |
 | [Chi-squared](continuous/chi_squared.md) | Sum of squared standard normals |
 | [F](continuous/f_distribution.md) | Ratio of two chi-squared variables |
+| [Bernoulli](discrete/bernoulli.md) | One trial that succeeds or fails |
+| [Binomial](discrete/binomial.md) | Successes in `n` independent trials |
+| [Geometric](discrete/geometric.md) | Trials up to the first success |
+| [Poisson](discrete/poisson.md) | Events in an interval at a constant rate |

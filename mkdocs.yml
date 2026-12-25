@@ -29,6 +29,11 @@ nav:
               - Student t: probability/continuous/student_t.md
               - Chi-squared: probability/continuous/chi_squared.md
               - F: probability/continuous/f_distribution.md
+          - Discrete distributions:
+              - Bernoulli: probability/discrete/bernoulli.md
+              - Binomial: probability/discrete/binomial.md
+              - Geometric: probability/discrete/geometric.md
+              - Poisson: probability/discrete/poisson.md
       - Linear algebra:
           - linear_algebra/index.md
           - Core operations: linear_algebra/core.md
@@ -40,6 +45,9 @@ nav:
               - Quantiles: statistics/descriptive/quantiles.md
               - Moments: statistics/descriptive/moments.md
               - Covariance and correlation: statistics/descriptive/covariance.md
+      - Metrics:
+          - metrics/index.md
+          - Regression metrics: metrics/regression_metrics.md
   - API Reference:
       - Overview: api/index.md
       - Reference: api/reference.md

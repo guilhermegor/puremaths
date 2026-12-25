@@ -3,9 +3,8 @@
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from puremaths._internal.utils.arrays import as_float_array
+from puremaths._internal.utils.arrays import as_float_array, as_sample
 from puremaths._internal.utils.typing import type_checker
-from puremaths.statistics.descriptive._vector import as_sample
 
 
 INT_MATRIX_NDIM = 2
@@ -140,8 +139,9 @@ def covariance(array_x: ArrayLike, *, array_y: ArrayLike, int_ddof: int = 1) -> 
     ValueError
         If the series differ in length or fail the checks of :func:`covariance_matrix`.
     """
-    array_pair = _stack_pair(array_x, array_y=array_y)
-    return float(covariance_matrix(array_pair, int_ddof=int_ddof)[0, 1])
+    array_pair = _as_observations(_stack_pair(array_x, array_y=array_y))
+    array_scaled, array_exponents = _scaled_covariance(array_pair, int_ddof=int_ddof)
+    return float(np.ldexp(array_scaled[0, 1], array_exponents.sum(axis=0)))
 
 
 @type_checker

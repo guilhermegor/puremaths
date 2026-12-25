@@ -60,3 +60,28 @@ def as_float_array(array_input: ArrayLike) -> NDArray[np.float64]:
     bool_text = array_read.dtype.kind in "US"
     array_raw = np.asarray(array_input, dtype=object) if bool_text else array_read
     return array_raw if array_raw.dtype == np.float64 else _cast_real(array_raw)
+
+
+@type_checker
+def as_sample(array_input: ArrayLike) -> NDArray[np.float64]:
+    """Return ``array_input`` as a non-empty, one-dimensional, finite ``float64`` sample.
+
+    Parameters
+    ----------
+    array_input : ArrayLike
+        The observations.
+
+    Returns
+    -------
+    NDArray[np.float64]
+        The sample as a float array.
+
+    Raises
+    ------
+    ValueError
+        If the input is empty, not one-dimensional, or holds a NaN or an infinity.
+    """
+    array_sample = as_float_array(array_input)
+    if array_sample.ndim != 1 or array_sample.size == 0 or not np.isfinite(array_sample).all():
+        raise ValueError("expected a non-empty one-dimensional array of finite values")
+    return array_sample
