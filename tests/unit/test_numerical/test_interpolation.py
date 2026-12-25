@@ -718,9 +718,11 @@ def test_unrepresentable_coefficients_raise(*, fn_method: Callable[..., object])
 
 
 def test_cubic_spline_huge_ordinate_differences_raise() -> None:
-    """Slopes between ordinates of opposite huge sign overflow the moment system."""
+    """The curvature between ordinates of opposite huge sign, -6e308, is not representable."""
     with pytest.raises(ValueError, match="overflow"):
-        cubic_spline([0.0, 2.0, 4.0], arr_y=[-1e308, 1e308, -1e308], arr_x_new=2.0)
+        cubic_spline(
+            [0.0, 1.0, 2.0], arr_y=[-1e308, 1e308, -1e308], arr_x_new=1.0, int_derivative=2
+        )
 
 
 @pytest.mark.parametrize(
@@ -1032,7 +1034,7 @@ def test_cubic_spline_slope_between_huge_ordinates_is_representable() -> None:
             1e300,
             {"str_extrapolation": "extrapolate"},
         ),
-        (cubic_spline, [0.0, 2.0, 4.0], [-1e308, 1e308, -1e308], 2.0, {}),
+        (cubic_spline, [0.0, 1.0, 2.0], [-1e308, 1e308, -1e308], 1.0, {"int_derivative": 2}),
         (
             cubic_spline,
             [0.0, 1e300],
@@ -1084,3 +1086,45 @@ def test_overflow_raises_without_a_warning(
     """
     with pytest.raises(ValueError, match="overflow"):
         fn_method(list_x, arr_y=list_y, arr_x_new=float_query, **dict_extra)
+
+
+def test_cubic_spline_huge_ordinates_return_the_knot_value() -> None:
+    """The moment system is solved in scaled units, so a representable value is returned."""
+    arr_out = cubic_spline([0.0, 2.0, 4.0], arr_y=[-1e308, 1e308, -1e308], arr_x_new=2.0)
+    assert arr_out == 1e308
+
+
+def test_cubic_spline_small_ordinates_on_wide_knots_keep_their_moments() -> None:
+    """A moment of -3e-340 would underflow to 0 and turn 1e-200 into -2e-200."""
+    arr_out = cubic_spline(
+        [0.0, 1e70, 2e70],
+        arr_y=[0.0, 1e-200, 0.0],
+        arr_x_new=4e70,
+        str_extrapolation="extrapolate",
+    )
+    assert arr_out == pytest.approx(1e-200, abs=0.0)
+
+
+def test_newton_interpolation_subnormal_ordinate_far_query_is_not_zero() -> None:
+    """The slope of the line through 0 and 5e-324 over 3 would round to 0 unscaled."""
+    arr_out = newton_interpolation([0.0, 3.0], arr_y=[0.0, 5e-324], arr_x_new=3e100)
+    assert arr_out == pytest.approx(5e-224, rel=2e-2, abs=0.0)
+
+
+@pytest.mark.parametrize(("int_derivative", "float_expected"), [(1, 1.125), (2, -1.5)])
+def test_cubic_spline_scalar_derivative_returns_a_zero_dimensional_array(
+    *, int_derivative: int, float_expected: float
+) -> None:
+    """A scalar query works for both derivatives.
+
+    Parameters
+    ----------
+    int_derivative : int
+        Derivative order.
+    float_expected : float
+        Hand value on the tent at 0.5.
+    """
+    arr_out = cubic_spline(
+        LIST_X_TENT, arr_y=LIST_Y_TENT, arr_x_new=0.5, int_derivative=int_derivative
+    )
+    assert (arr_out.shape, float(arr_out)) == ((), pytest.approx(float_expected))

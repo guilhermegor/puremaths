@@ -12,4 +12,5 @@ Branch `fix/92-interpolation-limits`.
 
 ## Open
 
+- [x] Review 6504727960: arithmetic runs in unit-scaled coordinates, so tiny data no longer underflows.
 - [ ] Decide whether the spline error bound is worth its lines: evaluating exactly outside the knots would remove it, at a much slower near extrapolation.

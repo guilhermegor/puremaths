@@ -3,7 +3,9 @@
 from collections.abc import Callable
 from contextlib import suppress
 from fractions import Fraction
+import functools
 import math
+import sys
 
 import numpy as np
 from numpy.typing import NDArray
@@ -364,7 +366,7 @@ def test_cubic_spline_matches_scipy(
     ],
     ids=["linear", "lagrange", "newton", "spline"],
 )
-def test_extreme_spacing_raises_or_agrees_with_the_unit_grid(
+def test_extreme_spacing_is_accepted_and_agrees_with_the_unit_grid(
     *, fn_method: Callable[..., NDArray[np.float64]], fn_oracle: Callable
 ) -> None:
     """Every one of the seeded grids is accepted, and agrees with the oracle.
@@ -577,3 +579,281 @@ def test_nearest_interpolation_midpoints_match_rational_arithmetic() -> None:
         for float_low, float_high, float_q in list_cases
     ]
     assert list_got == list_want
+
+
+def _exact_moments(
+    *,
+    list_h: list[Fraction],
+    list_s: list[Fraction],
+    tuple_slopes: tuple[Fraction, Fraction] | None,
+) -> list[Fraction]:
+    """Solve the 3 by 3 moment system of a three-knot spline in closed form.
+
+    Parameters
+    ----------
+    list_h : list[Fraction]
+        The two knot spacings.
+    list_s : list[Fraction]
+        The two chord slopes.
+    tuple_slopes : tuple[Fraction, Fraction] | None
+        End slopes of the clamped spline, ``None`` for the natural one.
+
+    Returns
+    -------
+    list[Fraction]
+        The three second derivatives.
+    """
+    bool_clamped = tuple_slopes is not None
+    cls_start, cls_end = tuple_slopes or (list_s[0], list_s[1])
+    list_diag = [[Fraction(1), 2 * cls_h][bool_clamped] for cls_h in list_h]
+    list_side = [cls_h * bool_clamped for cls_h in list_h]
+    list_rhs = [6 * (list_s[0] - cls_start), 6 * (cls_end - list_s[1])]
+    cls_middle = (
+        6 * (list_s[1] - list_s[0])
+        - sum(
+            cls_h * cls_r / cls_d
+            for cls_h, cls_r, cls_d in zip(list_h, list_rhs, list_diag, strict=True)
+        )
+    ) / (
+        2 * sum(list_h)
+        - sum(
+            cls_h * cls_o / cls_d
+            for cls_h, cls_o, cls_d in zip(list_h, list_side, list_diag, strict=True)
+        )
+    )
+    cls_first, cls_last = (
+        (cls_r - cls_o * cls_middle) / cls_d
+        for cls_r, cls_o, cls_d in zip(list_rhs, list_side, list_diag, strict=True)
+    )
+    return [cls_first, cls_middle, cls_last]
+
+
+def _exact_spline(
+    *,
+    list_x: list[Fraction],
+    list_y: list[Fraction],
+    cls_q: Fraction,
+    tuple_slopes: tuple[Fraction, Fraction] | None,
+    int_derivative: int,
+) -> Fraction:
+    """Evaluate a three-knot spline in rational arithmetic.
+
+    Parameters
+    ----------
+    list_x : list[Fraction]
+        Three increasing knots.
+    list_y : list[Fraction]
+        Ordinates.
+    cls_q : Fraction
+        Query.
+    tuple_slopes : tuple[Fraction, Fraction] | None
+        End slopes of the clamped spline, ``None`` for the natural one.
+    int_derivative : int
+        Derivative order.
+
+    Returns
+    -------
+    Fraction
+        The exact value.
+    """
+    list_h = [list_x[1] - list_x[0], list_x[2] - list_x[1]]
+    list_s = [(list_y[1] - list_y[0]) / list_h[0], (list_y[2] - list_y[1]) / list_h[1]]
+    list_m = _exact_moments(list_h=list_h, list_s=list_s, tuple_slopes=tuple_slopes)
+    i = int(cls_q >= list_x[1])
+    cls_h, cls_slope = list_h[i], list_s[i]
+    cls_b = (cls_q - list_x[i]) / cls_h
+    cls_a = 1 - cls_b
+    cls_m, cls_next = list_m[i], list_m[i + 1]
+    dict_orders = {
+        0: lambda: (
+            cls_a * list_y[i]
+            + cls_b * list_y[i + 1]
+            + ((cls_a**3 - cls_a) * cls_m + (cls_b**3 - cls_b) * cls_next) * cls_h**2 / 6
+        ),
+        1: lambda: (
+            cls_slope + ((3 * cls_b**2 - 1) * cls_next - (3 * cls_a**2 - 1) * cls_m) * cls_h / 6
+        ),
+        2: lambda: cls_a * cls_m + cls_b * cls_next,
+    }
+    return dict_orders[int_derivative]()
+
+
+def _small_data_case(
+    *, int_seed: int
+) -> tuple[NDArray[np.float64], NDArray[np.float64], float, tuple[float, float]]:
+    """Draw knots of any width, ordinates from subnormal to 1e300, and a query anywhere.
+
+    Parameters
+    ----------
+    int_seed : int
+        Seed of the trial.
+
+    Returns
+    -------
+    tuple[NDArray[np.float64], NDArray[np.float64], float, tuple[float, float]]
+        Three knots, ordinates, a query inside, right of or left of them, and end slopes.
+    """
+    cls_rng = np.random.default_rng(int_seed)
+    arr_x = np.cumsum(cls_rng.uniform(0.5, 1.5, 3)) * 10.0 ** int(cls_rng.integers(-100, 101))
+    float_size = 10.0 ** int(cls_rng.choice([-323, -320, -200, 0, 200, 300]))
+    arr_y = cls_rng.uniform(-1.0, 1.0, 3) * float_size
+    float_span = arr_x[-1] - arr_x[0]
+    float_away = float(10.0 ** cls_rng.uniform(-1.0, 60.0)) * float_span
+    float_q = [
+        float(cls_rng.uniform(arr_x[0], arr_x[-1])),
+        float(arr_x[-1] + float_away),
+        float(arr_x[0] - float_away),
+    ][int_seed % 3]
+    float_slope = min(float(np.max(np.abs(arr_y))) / float(float_span), 1e307)
+    return arr_x, arr_y, float_q, (float_slope, -2.0 * float_slope)
+
+
+def _is_right(
+    *, fn_call: Callable[[], NDArray[np.float64]], cls_want: Fraction, cls_floor: Fraction
+) -> bool:
+    """Return whether the result is within tolerance, or refused for being unrepresentable.
+
+    Parameters
+    ----------
+    fn_call : Callable[[], NDArray[np.float64]]
+        The puremaths call.
+    cls_want : Fraction
+        Exact value.
+    cls_floor : Fraction
+        Magnitude of the data.
+
+    Returns
+    -------
+    bool
+        ``True`` when right; a value below the subnormal range may come back as 0.
+    """
+    arr_got = None
+    with suppress(ValueError):
+        arr_got = fn_call()
+    cls_allowed = Fraction(1, 10**8) * max(abs(cls_want), cls_floor) + 2 * Fraction(5e-324)
+    return (
+        abs(cls_want) >= Fraction(sys.float_info.max)
+        if arr_got is None
+        else abs(Fraction(float(arr_got)) - cls_want) <= cls_allowed
+    )
+
+
+def _is_spline_trial_right(*, bool_clamped: bool, int_derivative: int, int_seed: int) -> bool:
+    """Run one spline trial against the rational oracle.
+
+    Parameters
+    ----------
+    bool_clamped : bool
+        Whether the end slopes are prescribed.
+    int_derivative : int
+        Derivative order.
+    int_seed : int
+        Seed of the trial.
+
+    Returns
+    -------
+    bool
+        ``True`` when the result is right.
+    """
+    arr_x, arr_y, float_q, tuple_slopes = _small_data_case(int_seed=int_seed)
+    list_x = [Fraction(float(float_x)) for float_x in arr_x]
+    list_y = [Fraction(float(float_y)) for float_y in arr_y]
+    dict_clamped = {
+        "str_boundary": "clamped",
+        "float_slope_start": tuple_slopes[0],
+        "float_slope_end": tuple_slopes[1],
+    }
+    return _is_right(
+        fn_call=functools.partial(
+            cubic_spline,
+            arr_x,
+            arr_y=arr_y,
+            arr_x_new=float_q,
+            str_extrapolation="extrapolate",
+            int_derivative=int_derivative,
+            **[{}, dict_clamped][bool_clamped],
+        ),
+        cls_want=_exact_spline(
+            list_x=list_x,
+            list_y=list_y,
+            cls_q=Fraction(float_q),
+            tuple_slopes=[None, tuple(map(Fraction, tuple_slopes))][bool_clamped],
+            int_derivative=int_derivative,
+        ),
+        cls_floor=max(map(abs, list_y)) / (list_x[-1] - list_x[0]) ** int_derivative,
+    )
+
+
+def _is_polynomial_trial_right(
+    *, fn_method: Callable[..., NDArray[np.float64]], int_seed: int
+) -> bool:
+    """Run one Lagrange or Newton trial against the rational oracle.
+
+    Parameters
+    ----------
+    fn_method : Callable[..., NDArray[np.float64]]
+        puremaths function.
+    int_seed : int
+        Seed of the trial.
+
+    Returns
+    -------
+    bool
+        ``True`` when the result is right.
+    """
+    arr_x, arr_y, float_q, _ = _small_data_case(int_seed=int_seed)
+    list_x = [Fraction(float(float_x)) for float_x in arr_x]
+    list_y = [Fraction(float(float_y)) for float_y in arr_y]
+    cls_q = Fraction(float_q)
+    cls_want = sum(
+        cls_y * math.prod((cls_q - cls_m) / (cls_x - cls_m) for cls_m in list_x if cls_m != cls_x)
+        for cls_x, cls_y in zip(list_x, list_y, strict=True)
+    )
+    return _is_right(
+        fn_call=functools.partial(fn_method, arr_x, arr_y=arr_y, arr_x_new=float_q),
+        cls_want=cls_want,
+        cls_floor=max(map(abs, list_y)),
+    )
+
+
+@pytest.mark.parametrize("bool_clamped", [False, True], ids=["natural", "clamped"])
+@pytest.mark.parametrize("int_derivative", [0, 1, 2])
+def test_cubic_spline_is_right_for_any_magnitude(
+    *, bool_clamped: bool, int_derivative: int
+) -> None:
+    """Both boundaries and all derivatives, inside and on both sides, against rationals.
+
+    Parameters
+    ----------
+    bool_clamped : bool
+        Whether the end slopes are prescribed.
+    int_derivative : int
+        Derivative order.
+    """
+    list_wrong = [
+        int_seed
+        for int_seed in range(INT_TRIALS)
+        if not _is_spline_trial_right(
+            bool_clamped=bool_clamped, int_derivative=int_derivative, int_seed=int_seed
+        )
+    ]
+    assert not list_wrong
+
+
+@pytest.mark.parametrize("fn_method", [lagrange_interpolation, newton_interpolation])
+def test_polynomial_forms_are_right_for_any_magnitude(
+    *, fn_method: Callable[..., NDArray[np.float64]]
+) -> None:
+    """Tiny and huge ordinates, inside and on both sides of the knots, against rationals.
+
+    Parameters
+    ----------
+    fn_method : Callable[..., NDArray[np.float64]]
+        puremaths function.
+    """
+    list_wrong = [
+        int_seed
+        for int_seed in range(INT_TRIALS)
+        if not _is_polynomial_trial_right(fn_method=fn_method, int_seed=int_seed)
+    ]
+    assert not list_wrong
