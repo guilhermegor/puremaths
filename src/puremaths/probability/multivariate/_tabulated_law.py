@@ -9,6 +9,9 @@ from puremaths._internal.utils.typing import type_checker
 from puremaths.probability.interface import FiniteDiscreteDistribution
 
 
+_FLOAT_HALVE_ABOVE = 2.0**1000
+
+
 @type_checker
 def _check_finite_result(arr_value: NDArray[np.float64]) -> None:
     """Raise ``OverflowError`` when the points are too far apart for ``float64``."""
@@ -37,6 +40,24 @@ def _deviations(
         arr_weighted = arr_scaled[bool_massed] * arr_mass[bool_massed]
         float_centre = math.fsum(arr_weighted.tolist()) / math.fsum(arr_mass.tolist())
         return arr_scaled - float_centre, int_exponent
+
+
+@type_checker
+def _sum_of_powers(
+    arr_value: NDArray[np.float64], *, arr_mass: NDArray[np.float64], int_order: int
+) -> tuple[float, int]:
+    """Return ``(value, exponent)`` with ``sum(v**k * p) = value * 2**exponent``.
+
+    Only points with mass count. Mantissas and exponents are kept apart, so a term is not lost
+    to under- or overflow before the sum is brought back into range.
+    """
+    bool_massed = arr_mass > 0.0
+    arr_mantissa, arr_exponent = np.frexp(arr_value[bool_massed])
+    arr_mass_mantissa, arr_mass_exponent = np.frexp(arr_mass[bool_massed])
+    arr_product = arr_mantissa**int_order * arr_mass_mantissa
+    arr_power = int_order * arr_exponent + arr_mass_exponent
+    int_largest = int(np.max(arr_power[arr_product != 0.0])) if np.any(arr_product) else 0
+    return math.fsum(np.ldexp(arr_product, arr_power - int_largest).tolist()), int_largest
 
 
 class _TabulatedLaw(FiniteDiscreteDistribution):
@@ -91,25 +112,34 @@ class _TabulatedLaw(FiniteDiscreteDistribution):
         -------
         float
             The raw moment.
+
+        Raises
+        ------
+        OverflowError
+            If the moment does not fit in ``float64``.
         """
-        return super().moment(k) / self._float_total
+        float_moment = super().moment(k) / self._float_total
+        _check_finite_result(np.array(float_moment))
+        return float_moment
 
     def mean(self) -> float:
         """Return the expected value, exact for a law on one point.
 
-        The first moment is corrected by the sum of the deviations from it, halved so that no
-        difference overflows.
+        The first average is corrected by the average of the deviations from it. Points above
+        ``2**1000`` are halved first, so that no product or difference overflows.
 
         Returns
         -------
         float
             The mean.
         """
-        float_first = self.moment(1)
-        float_rest = math.fsum(
-            (0.5 * x - 0.5 * float_first) * p for x, p in self._dict_mass.items()
-        )
-        return float_first + 2.0 * (float_rest / self._float_total)
+        arr_point, arr_mass = self._point_arrays()
+        arr_point, arr_mass = arr_point[arr_mass > 0.0], arr_mass[arr_mass > 0.0]
+        int_halving = int(np.max(np.abs(arr_point)) > _FLOAT_HALVE_ABOVE)
+        arr_value = np.ldexp(arr_point, -int_halving)
+        float_first = self._average(arr_value, arr_mass=arr_mass)
+        float_rest = self._average(arr_value - float_first, arr_mass=arr_mass)
+        return math.ldexp(float_first + float_rest, int_halving)
 
     def std(self) -> float:
         """Return the standard deviation, without forming the variance.
@@ -120,6 +150,12 @@ class _TabulatedLaw(FiniteDiscreteDistribution):
         -------
         float
             The standard deviation.
+
+        Raises
+        ------
+        OverflowError
+            If the difference between two points with mass does not fit in ``float64``, even
+            where the standard deviation would.
         """
         return math.ldexp(*self._spread())
 
@@ -144,22 +180,25 @@ class _TabulatedLaw(FiniteDiscreteDistribution):
     def _power_sum(self, k: int) -> tuple[float, int]:
         """Return ``(value, exponent)`` with ``E[(X - mean)**k] = value * 2**exponent``.
 
-        Mantissas and exponents are kept apart, so a mass of ``5e-324`` times a squared
-        deviation is not lost before the unit of the deviations is restored. The mean is not
-        subtracted as one rounded ``float``: at points ``1e16`` and ``1e16 + 2`` it would
-        double the variance.
+        The mean is not subtracted as one rounded ``float``: at points ``1e16`` and
+        ``1e16 + 2`` it would double the variance.
         """
-        arr_point = np.array(list(self._dict_mass), dtype=np.float64)
-        arr_mass = np.array(list(self._dict_mass.values()), dtype=np.float64)
+        arr_point, arr_mass = self._point_arrays()
         arr_deviation, int_unit = _deviations(arr_point, arr_mass=arr_mass)
-        bool_term = (arr_mass > 0.0) & (arr_deviation != 0.0)
-        arr_mantissa, arr_exponent = np.frexp(arr_deviation[bool_term])
-        arr_mass_mantissa, arr_mass_exponent = np.frexp(arr_mass[bool_term])
-        arr_power = k * arr_exponent + arr_mass_exponent
-        int_largest = int(np.max(arr_power)) if arr_power.size else 0
-        arr_term = np.ldexp(arr_mantissa**k * arr_mass_mantissa, arr_power - int_largest)
-        float_value = math.fsum(arr_term.tolist()) / self._float_total
-        return float_value, int_largest + k * int_unit
+        float_sum, int_exponent = _sum_of_powers(arr_deviation, arr_mass=arr_mass, int_order=k)
+        return float_sum / self._float_total, int_exponent + k * int_unit
+
+    def _average(self, arr_value: NDArray[np.float64], *, arr_mass: NDArray[np.float64]) -> float:
+        """Return ``sum(v * p)`` over the total mass."""
+        float_sum, int_exponent = _sum_of_powers(arr_value, arr_mass=arr_mass, int_order=1)
+        return math.ldexp(float_sum / self._float_total, int_exponent)
+
+    def _point_arrays(self) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        """Return the points and their masses as arrays."""
+        return (
+            np.array(list(self._dict_mass), dtype=np.float64),
+            np.array(list(self._dict_mass.values()), dtype=np.float64),
+        )
 
     def _sorted_points(self, *, str_method: str) -> list[float]:  # noqa: ARG002
         """Return the sorted points; the joint law validated them and their masses."""

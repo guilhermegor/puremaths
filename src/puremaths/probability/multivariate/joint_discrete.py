@@ -275,7 +275,9 @@ class JointDiscreteDistribution(metaclass=TypeChecker):
         arr_mass, arr_x, arr_y, int_exponent = self._massed_deviations()
         arr_term = _cell_products(arr_mass, arr_x=arr_x, arr_y=arr_y, int_exponent=int_exponent)
         _check_finite_result(arr_term)
-        return math.fsum(arr_term.tolist()) / math.fsum(arr_mass.tolist())
+        float_covariance = math.fsum(arr_term.tolist()) / math.fsum(arr_mass.tolist())
+        _check_finite_result(np.array(float_covariance))
+        return float_covariance
 
     def correlation(self) -> float:
         """Return the covariance over the product of the standard deviations, in ``[-1, 1]``.
@@ -293,7 +295,6 @@ class JointDiscreteDistribution(metaclass=TypeChecker):
             If the points are too far apart for their differences to fit in ``float64``.
         """
         arr_mass, arr_x, arr_y, _ = self._massed_deviations()
-        _check_finite_result(np.concatenate([arr_x, arr_y]))
         arr_root = np.sqrt(arr_mass)
         arr_x = _unit_norm(arr_root * _unit_scale(arr_x))
         arr_y = _unit_norm(arr_root * _unit_scale(arr_y))

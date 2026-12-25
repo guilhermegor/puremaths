@@ -345,8 +345,8 @@ def test_a_marginal_summary_divides_by_the_total(
     *, str_method: str, float_expected: float
 ) -> None:
     """Two equal masses at a large offset, totalling ``1 - 2e-7``."""
-    arr_table = [[0.5 - 1e-7], [0.5 - 1e-7]]
-    cls_law = _joint(arr_table, array_x_points=[1e9, 1e9 + 1]).marginal_x()
+    list_table = [[0.5 - 1e-7], [0.5 - 1e-7]]
+    cls_law = _joint(list_table, array_x_points=[1e9, 1e9 + 1]).marginal_x()
     assert getattr(cls_law, str_method)() == pytest.approx(float_expected, abs=1e-9)
 
 
@@ -426,8 +426,8 @@ def test_the_variance_of_a_marginal_too_wide_for_float64_raises(list_point: list
 
 def _two_points(list_point: list[float], *, list_mass: list[float]) -> object:
     """Return the marginal of ``X`` with these masses on these points."""
-    arr_table = [[float_mass] for float_mass in list_mass]
-    return _joint(arr_table, array_x_points=list_point).marginal_x()
+    list_table = [[float_mass] for float_mass in list_mass]
+    return _joint(list_table, array_x_points=list_point).marginal_x()
 
 
 @pytest.mark.parametrize(
@@ -487,6 +487,55 @@ def test_the_error_names_the_total_of_the_table(*, list_table: list, str_total: 
     """Not the largest cell."""
     with pytest.raises(ValueError, match=re.escape(f"total 1 within 1e-06: {str_total}")):
         _joint(list_table)
+
+
+FLOAT_MAX = 1.7976931348623157e308
+
+
+@pytest.mark.parametrize(
+    ("list_point", "list_mass", "float_expected"),
+    [
+        ([FLOAT_MAX], [1.0000009], FLOAT_MAX),
+        ([-FLOAT_MAX], [1.0000009], -FLOAT_MAX),
+        ([-FLOAT_MAX, FLOAT_MAX], [0.5, 0.5], 0.0),
+        ([5e-324], [0.9999999], 5e-324),
+    ],
+)
+def test_a_marginal_mean_at_the_ends_of_float64(
+    *, list_point: list, list_mass: list, float_expected: float
+) -> None:
+    """A product with a mass above 1 overflows; the mean does not."""
+    assert _two_points(list_point, list_mass=list_mass).mean() == float_expected
+
+
+def test_a_raw_moment_beyond_float64_raises() -> None:
+    """``x * p`` is ``inf`` before it is divided by the total."""
+    with pytest.raises(OverflowError, match="too far apart"):
+        _two_points([FLOAT_MAX], list_mass=[1.0000009]).moment(1)
+
+
+def test_the_std_of_points_whose_difference_overflows_raises() -> None:
+    """A documented limit: the result, ``1.7e308``, would fit."""
+    with pytest.raises(OverflowError, match="too far apart"):
+        _two_points([-1.7e308, 1.7e308], list_mass=[0.5, 0.5]).std()
+
+
+@pytest.mark.filterwarnings("error")
+def test_a_covariance_that_overflows_only_when_divided_by_the_total_raises() -> None:
+    """The terms and their sum fit; over a total below 1 the sum does not."""
+    float_width = 2.0 * math.sqrt(FLOAT_MAX) * (1.0 + 2e-7)
+    cls_law = _joint(
+        [[0.5 - 4.5e-7, 0.0], [0.0, 0.5 - 4.5e-7]],
+        array_x_points=[0.0, float_width],
+        array_y_points=[0.0, float_width],
+    )
+    with pytest.raises(OverflowError, match="too far apart"):
+        cls_law.covariance()
+
+
+def test_the_median_of_a_total_below_1_reads_the_masses_as_they_are() -> None:
+    """``cdf(0) = 0.4999996`` is under one half: nothing is renormalised."""
+    assert _two_points([0, 1], list_mass=[0.4999996, 0.4999996]).median() == 1.0
 
 
 def test_the_marginal_pmf_of_nan_is_nan(joint: JointDiscreteDistribution) -> None:
