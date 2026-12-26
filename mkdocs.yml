@@ -35,6 +35,7 @@ nav:
       - Linear algebra:
           - linear_algebra/index.md
           - Core operations: linear_algebra/core.md
+          - Decompositions: linear_algebra/decompositions.md
       - Statistics:
           - statistics/index.md
           - Descriptive statistics:
