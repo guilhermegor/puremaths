@@ -32,7 +32,7 @@ Estimating a sensitivity (a beta), calibrating an instrument, or removing the ef
 |---|---|---|
 | Linear in several features | `LinearRegression` | One coefficient per column |
 | A curve in one variable | [`PolynomialRegression`](polynomial_regression.md) | Scales the powers for you |
-| A model nonlinear in its parameters | `numerical` least squares | This module solves linear problems only |
+| A model nonlinear in its parameters | Not available yet | This module solves linear problems only |
 
 ## API reference
 
