@@ -16,5 +16,5 @@ Branch `fix/92-interpolation-limits`.
 
 ## Open
 
-- [ ] Inside the knots, data that cannot be scaled without losing bits is used as given and its moments can still underflow.
+- [x] Review 6517100659: inside the knots, data that cannot be scaled without losing bits goes to the exact path where a slope or curvature could underflow.
 - [ ] Decide whether the spline error bound is worth its lines: evaluating exactly outside the knots would remove it, at a much slower near extrapolation.

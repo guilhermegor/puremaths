@@ -9,6 +9,7 @@ from bisect import bisect_right
 from collections.abc import Callable
 from fractions import Fraction
 import functools
+import math
 from typing import Literal
 
 import numpy as np
@@ -27,6 +28,7 @@ _ACCURACY = 1e-8
 _OVERFLOW_RISK_EXPONENT = 900
 _SMALLEST_NORMAL = float(np.finfo(np.float64).tiny)
 _SMALLEST_SUBNORMAL = float(np.finfo(np.float64).smallest_subnormal)
+_UNDERFLOW_RISK_EXPONENT = -1000
 _SAFE_SPAN_EXPONENT = 256
 
 _EXTRAPOLATION_POLICY: dict[
@@ -1431,36 +1433,6 @@ def _rescale_spline(
 
 
 @type_checker
-def _evaluate_spline_inside(
-    arr_q: NDArray[np.float64],
-    *,
-    arr_x: NDArray[np.float64],
-    arr_y: NDArray[np.float64],
-    str_boundary: str,
-    tuple_slopes: tuple[float, float],
-    int_derivative: int,
-) -> NDArray[np.float64]:
-    """Evaluate inside the knots in floating point only.
-
-    Unit-sized units come first, so curvatures do not underflow. Where that scaling would drop
-    bits or the result is not finite, the units of the data are used.
-    """
-    fn_rescaled, fn_plain = (
-        functools.partial(
-            fn_evaluate,
-            arr_q,
-            arr_x=arr_x,
-            arr_y=arr_y,
-            str_boundary=str_boundary,
-            tuple_slopes=tuple_slopes,
-            int_derivative=int_derivative,
-        )
-        for fn_evaluate in (_rescale_spline, _evaluate_spline_plain)
-    )
-    return _retry_on_value_error(fn_rescaled, fn_second=fn_plain)
-
-
-@type_checker
 def _screen_spline(
     arr_q: NDArray[np.float64],
     *,
@@ -1561,6 +1533,83 @@ def _evaluate_spline_outside(
 
 
 @type_checker
+def _may_underflow(
+    arr_x: NDArray[np.float64],
+    *,
+    arr_y: NDArray[np.float64],
+    tuple_slopes: tuple[float, float],
+) -> bool:
+    """Return whether slopes or curvatures in the units of the data can underflow.
+
+    True when the largest ordinate (or end rise), divided by the knot span up to twice, is
+    below about ``1e-301``.
+    """
+    int_span = _span_exponent(arr_x)
+    float_largest = max(
+        float(np.max(np.abs(arr_y))), *(float(np.ldexp(abs(s), int_span)) for s in tuple_slopes)
+    )
+    return math.frexp(float_largest)[1] - 2 * max(int_span, 0) < _UNDERFLOW_RISK_EXPONENT
+
+
+@type_checker
+def _evaluate_spline_unscaled(
+    arr_q: NDArray[np.float64],
+    *,
+    arr_x: NDArray[np.float64],
+    arr_y: NDArray[np.float64],
+    str_boundary: str,
+    tuple_slopes: tuple[float, float],
+    int_derivative: int,
+) -> NDArray[np.float64]:
+    """Evaluate queries that unit-sized units could not hold.
+
+    The units of the data are used, unless a slope or curvature there can underflow: then the
+    queries are evaluated as outside the knots, which goes exact.
+    """
+    fn_evaluate = (_evaluate_spline_plain, _evaluate_spline_outside)[
+        _may_underflow(arr_x, arr_y=arr_y, tuple_slopes=tuple_slopes)
+    ]
+    return fn_evaluate(
+        arr_q,
+        arr_x=arr_x,
+        arr_y=arr_y,
+        str_boundary=str_boundary,
+        tuple_slopes=tuple_slopes,
+        int_derivative=int_derivative,
+    )
+
+
+@type_checker
+def _evaluate_spline_inside(
+    arr_q: NDArray[np.float64],
+    *,
+    arr_x: NDArray[np.float64],
+    arr_y: NDArray[np.float64],
+    str_boundary: str,
+    tuple_slopes: tuple[float, float],
+    int_derivative: int,
+) -> NDArray[np.float64]:
+    """Evaluate inside the knots, in floating point wherever that is safe.
+
+    Unit-sized units come first, so curvatures do not underflow. See
+    ``_evaluate_spline_unscaled`` for data that scaling cannot hold.
+    """
+    fn_rescaled, fn_unscaled = (
+        functools.partial(
+            fn_evaluate,
+            arr_q,
+            arr_x=arr_x,
+            arr_y=arr_y,
+            str_boundary=str_boundary,
+            tuple_slopes=tuple_slopes,
+            int_derivative=int_derivative,
+        )
+        for fn_evaluate in (_rescale_spline, _evaluate_spline_unscaled)
+    )
+    return _retry_on_value_error(fn_rescaled, fn_second=fn_unscaled)
+
+
+@type_checker
 def _evaluate_spline(
     arr_q: NDArray[np.float64],
     *,
@@ -1643,8 +1692,9 @@ def cubic_spline(
     ValueError
         On malformed or non-finite knots or queries, an unknown boundary, policy or derivative
         order, ``"clamp"`` with ``int_derivative`` above 0, an out-of-range point under
-        ``"raise"``, a knot spacing that vanishes against the knot span, moments that
-        overflow binary64, or when the value at a query is beyond the binary64 range.
+        ``"raise"``, or when the value at a query is beyond the binary64 range. Queries
+        inside the knots also raise for a knot spacing that vanishes against the knot span
+        and for moments that overflow binary64; outside them the exact path answers.
 
     References
     ----------

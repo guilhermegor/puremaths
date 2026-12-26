@@ -1278,3 +1278,13 @@ def test_cubic_spline_inside_the_knots_keeps_moments_that_would_underflow() -> N
     """Curvature ``y / h**2 = 1e-370`` is below ``float64``; the value is ``0.6875 y``."""
     arr_out = cubic_spline([0.0, 1e40, 2e40], arr_y=[0.0, 1e-290, 0.0], arr_x_new=5e39)
     assert arr_out == pytest.approx(6.875e-291, rel=1e-12, abs=0.0)
+
+
+def test_cubic_spline_inside_the_knots_is_exact_where_a_moment_would_underflow() -> None:
+    """The knot ``1e-300`` is lost by unit scaling and the moment ``3e-400`` by ``float64``.
+
+    The natural spline is ``0.3125 y`` in the middle of the wide interval; dropping the moment
+    gives ``0.5 y``.
+    """
+    arr_out = cubic_spline([0.0, 1e-300, 1e50], arr_y=[0.0, 0.0, 1e-300], arr_x_new=5e49)
+    assert arr_out == pytest.approx(3.125e-301, rel=1e-8, abs=0.0)
