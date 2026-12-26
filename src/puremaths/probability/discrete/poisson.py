@@ -5,7 +5,7 @@ from typing import Self
 
 from puremaths._internal.utils.probability_checks import check_non_negative
 from puremaths._internal.utils.typing import type_checker
-from puremaths.probability.discrete._quantile import _check_not_nan, _inverse_survival, _quantile
+from puremaths.probability.discrete._quantile import _inverse_survival, _quantile
 from puremaths.probability.discrete._saddle_point import _deviance, _stirling_error
 from puremaths.probability.interface import DiscreteDistribution
 from puremaths.special.gamma_beta import (
@@ -148,7 +148,6 @@ class Poisson(DiscreteDistribution):
         ValueError
             If ``x`` is NaN.
         """
-        _check_not_nan(x)
         if not (x >= 0.0 and float(x).is_integer()):
             return -math.inf
         return _log_mass(int(x), float_mean=self._float_mean)
@@ -166,7 +165,6 @@ class Poisson(DiscreteDistribution):
         ValueError
             If ``x`` is NaN.
         """
-        _check_not_nan(x)
         if not 0.0 <= x < math.inf:
             return float(x >= 0.0)
         int_k = math.floor(x)
@@ -189,7 +187,6 @@ class Poisson(DiscreteDistribution):
         ValueError
             If ``x`` is NaN.
         """
-        _check_not_nan(x)
         if not 0.0 <= x < math.inf:
             return float(x < 0.0)
         int_k = math.floor(x)
@@ -199,7 +196,7 @@ class Poisson(DiscreteDistribution):
             else regularized_lower_incomplete_gamma(int_k + 1.0, float_x=self._float_mean)
         )
 
-    def isf(self, q: float) -> float:
+    def _isf(self, q: float) -> float:
         """Return the smallest point whose ``sf`` is at most ``q``.
 
         ``isf(0)`` is ``inf``, or 0 when the mean is 0.

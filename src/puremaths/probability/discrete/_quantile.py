@@ -4,29 +4,10 @@ from collections.abc import Callable
 import math
 import sys
 
-from puremaths._internal.utils.probability_checks import check_probability
 from puremaths._internal.utils.typing import type_checker
 
 
 _INT_LARGEST = int(sys.float_info.max)
-
-
-@type_checker
-def _check_not_nan(float_x: float) -> None:
-    """Raise ``ValueError`` when the point of evaluation is NaN.
-
-    Parameters
-    ----------
-    float_x : float
-        The point given to ``pmf``, ``cdf`` or ``sf``.
-
-    Raises
-    ------
-    ValueError
-        If ``float_x`` is NaN.
-    """
-    if math.isnan(float_x):
-        raise ValueError("x must not be NaN")
 
 
 @type_checker
@@ -138,7 +119,7 @@ def _inverse_survival(
     fn_sf : Callable[[float], float]
         The law's own ``sf``.
     float_q : float
-        A probability in ``[0, 1]``.
+        A probability in ``[0, 1]``, already validated.
     int_lower : int
         The first point of the support.
     float_upper : float
@@ -151,13 +132,7 @@ def _inverse_survival(
     -------
     float
         The point, ``inf`` when it is beyond ``float64``.
-
-    Raises
-    ------
-    ValueError
-        If ``float_q`` is outside ``[0, 1]``.
     """
-    check_probability(float_q, str_name="q")
     if float_q == 0.0:
         return float(float_upper)
     return _first_integer(
