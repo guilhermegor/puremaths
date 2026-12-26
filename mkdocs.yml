@@ -12,6 +12,7 @@ nav:
       - Special functions:
           - special/index.md
           - Gamma and beta: special/gamma_beta.md
+          - Error function: special/erf.md
       - Numerical methods:
           - numerical/index.md
           - Interpolation: numerical/interpolation.md
