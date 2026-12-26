@@ -95,7 +95,7 @@ The variances add even when $b$ is negative and the means subtract, because $b$ 
 
 ### Why it appears everywhere
 
-The sum of 2 independent uniform variables has a triangular density, the sum of 3 is made of three parabolic arcs, and from about 6 terms on the sum is practically normal. This is the central limit theorem at work (Costa Neto & Cymbalista, fig. 5.5).
+The sum of 2 independent, identically distributed uniform variables has a triangular density, the sum of 3 is made of three parabolic arcs, and from about 6 terms on the sum is practically normal. This is the central limit theorem at work (Costa Neto & Cymbalista, fig. 5.5).
 
 Source: Costa Neto & Cymbalista, *Probabilidades*, 2nd ed., chap. 5, secs. 3 and 4, pp. 118–121, eqs. (5.7) and (5.8); NIST DLMF, [eq. 7.6.2](https://dlmf.nist.gov/7.6) (series) and [eq. 7.9.1](https://dlmf.nist.gov/7.9) (continued fraction); P. J. Acklam, [*An algorithm for computing the inverse normal cumulative distribution function*](https://web.archive.org/web/20151030215612/http://home.online.no/~pjacklam/notes/invnorm/), sections on the rational approximation and on refinement.
 
@@ -119,8 +119,8 @@ The exact value is $0.047790$. A table with two decimals in $z$ reads $z = -1.67
 
 ## From formula to code
 
-- `float_mean` is $\mu$ (SciPy's `loc`) and `float_std` is $\sigma$ (SciPy's `scale`). Both must be finite and $\sigma > 0$.
-- `cdf` is $Q(-z)$ and `sf` is $Q(z)$, each computed on its own side. `1 - cdf(8)` gives $6.6613\times10^{-16}$, right in one digit only; `sf(8)` gives $6.2210\times10^{-16}$.
+- `float_mean` is $\mu$ (SciPy's `loc`) and `float_std` is $\sigma$ (SciPy's `scale`). Both must be finite and $\sigma > 0$. A variance outside the `float64` range raises `ArithmeticError` (`OverflowError` above it); `std` still returns $\sigma$.
+- `cdf` is $Q(-z)$ and `sf` is $Q(z)$, each computed on its own side. `1 - cdf(8)` gives $6.6613\times10^{-16}$, a relative error of about 7%; `sf(8)` gives $6.2210\times10^{-16}$.
 - `logpdf` is $-z^2/2 - \ln\sigma - \tfrac12\ln 2\pi$. `logcdf` and `logsf` take the logarithm of the fraction's parts, so they stay finite where `cdf` and `sf` underflow to 0, and use `log1p` where the probability is near 1. `hazard` is the fraction's denominator over $\sigma$ for $z > 3$.
 - `ppf` computes the lower half only and mirrors it. `isf(q)` is $\mu - \sigma\,\Phi^{-1}(q)$, so it never forms $1 - q$.
 - **Cost:** every method is $O(1)$ time and memory: at most a few dozen series terms or 60 levels of the fraction.

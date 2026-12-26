@@ -59,6 +59,13 @@ The six terms add to $0.592296$. Multiplying by $\frac{2}{\sqrt\pi}e^{-0.25}$ gi
 
 Probabilities of the normal law, signal-to-noise error rates, and solutions of the heat equation.
 
+### When to use which
+
+| Situation | Use | Why |
+|---|---|---|
+| Area within $\pm x$ of the centre | `erf` | Relative precision next to 0 |
+| A small tail, large $x$ | `erfc` | `1 - erf(x)` rounds to 0 |
+
 ## API reference
 
 ::: puremaths.special.erf

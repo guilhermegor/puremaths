@@ -67,13 +67,13 @@ def test_maclaurin_series_fails_at_five_by_cancellation() -> None:
 
 def test_erf_matches_math_erf() -> None:
     """``erf`` is within 1e-12 relative of ``math.erf`` on [-6, 6]."""
-    assert max(_relative_error(erf(x), float_expected=math.erf(x)) for x in LIST_POINTS) < 1e-12
+    assert all(_relative_error(erf(x), float_expected=math.erf(x)) < 1e-12 for x in LIST_POINTS)
 
 
 def test_erfc_matches_math_erfc() -> None:
     """``erfc`` is within 1e-12 relative of ``math.erfc`` up to ``x = 26``, about 1e-295."""
     list_points = [int_k / 100 for int_k in range(-600, 2601)]
-    assert max(_relative_error(erfc(x), float_expected=math.erfc(x)) for x in list_points) < 1e-12
+    assert all(_relative_error(erfc(x), float_expected=math.erfc(x)) < 1e-12 for x in list_points)
 
 
 def test_erf_is_odd() -> None:

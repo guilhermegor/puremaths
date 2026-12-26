@@ -43,6 +43,7 @@ assert f"{cls_standard.pdf(4.0) / float_denominator:.4e}" == "3.1672e-05"
 assert f"{cls_standard.sf(4.0):.4e}" == "3.1671e-05"
 assert f"{cls_standard.sf(8.0):.4e}" == "6.2210e-16"
 assert f"{1.0 - cls_standard.cdf(8.0):.4e}" == "6.6613e-16"
+assert round(100 * ((1.0 - cls_standard.cdf(8.0)) / cls_standard.sf(8.0) - 1.0)) == 7
 assert 1.0 - cls_standard.cdf(9.0) == 0.0
 assert f"{cls_standard.sf(9.0):.4e}" == "1.1286e-19"
 

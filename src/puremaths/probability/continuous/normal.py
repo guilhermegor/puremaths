@@ -250,8 +250,13 @@ class NormalDistribution(ContinuousDistribution):
         ------
         OverflowError
             If it exceeds the ``float64`` range.
+        ArithmeticError
+            If it underflows to zero; ``std`` still holds the spread.
         """
-        return self._float_std**2
+        float_var = self._float_std**2
+        if float_var == 0.0:
+            raise ArithmeticError("the variance underflows float64")
+        return float_var
 
     def std(self) -> float:
         """Return the standard deviation, as given."""

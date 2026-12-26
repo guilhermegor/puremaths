@@ -35,22 +35,22 @@ def _oracle_cdf(float_z: float) -> float:
 
 def test_cdf_matches_math_erfc() -> None:
     """``cdf`` is within 1e-12 relative on [-37, 37]."""
-    assert max(abs(CLS_STANDARD.cdf(z) / _oracle_cdf(z) - 1.0) for z in LIST_Z) < 1e-12
+    assert all(abs(CLS_STANDARD.cdf(z) / _oracle_cdf(z) - 1.0) < 1e-12 for z in LIST_Z)
 
 
 def test_sf_matches_math_erfc() -> None:
     """``sf`` is within 1e-12 relative on [-37, 37]."""
-    assert max(abs(CLS_STANDARD.sf(z) / _oracle_cdf(-z) - 1.0) for z in LIST_Z) < 1e-12
+    assert all(abs(CLS_STANDARD.sf(z) / _oracle_cdf(-z) - 1.0) < 1e-12 for z in LIST_Z)
 
 
 def test_ppf_undoes_cdf() -> None:
     """``ppf(cdf(z)) == z`` within 1e-9 on [-8, 5]."""
-    assert max(abs(CLS_STANDARD.ppf(CLS_STANDARD.cdf(z)) - z) for z in LIST_ROUND_TRIP) < 1e-9
+    assert all(abs(CLS_STANDARD.ppf(CLS_STANDARD.cdf(z)) - z) < 1e-9 for z in LIST_ROUND_TRIP)
 
 
 def test_isf_undoes_sf() -> None:
     """``isf(sf(z)) == z`` within 1e-9 on [-5, 8], where ``1 - q`` would lose the tail."""
-    assert max(abs(CLS_STANDARD.isf(CLS_STANDARD.sf(-z)) + z) for z in LIST_ROUND_TRIP) < 1e-9
+    assert all(abs(CLS_STANDARD.isf(CLS_STANDARD.sf(-z)) + z) < 1e-9 for z in LIST_ROUND_TRIP)
 
 
 @pytest.mark.parametrize(
@@ -423,3 +423,10 @@ def test_linear_combination_without_a_finite_mean_raises(
         linear_combination(
             cls_law, float_a=float_a, cls_y=cls_law, float_b=float_a, float_c=float_c
         )
+
+
+def test_variance_that_underflows_raises() -> None:
+    """``1e-200 ** 2`` is below ``float64``; a silent 0 would be wrong."""
+    cls_law = NormalDistribution(float_mean=0.0, float_std=1e-200)
+    with pytest.raises(ArithmeticError, match="underflows"):
+        cls_law.var()
