@@ -24,6 +24,11 @@ nav:
               - Discrete distribution: probability/interface/discrete_distribution.md
               - Finite discrete distribution: probability/interface/finite_discrete_distribution.md
               - Continuous distribution: probability/interface/continuous_distribution.md
+          - Continuous distributions:
+              - Uniform: probability/continuous/uniform.md
+              - Student t: probability/continuous/student_t.md
+              - Chi-squared: probability/continuous/chi_squared.md
+              - F: probability/continuous/f_distribution.md
           - Discrete distributions:
               - Bernoulli: probability/discrete/bernoulli.md
               - Binomial: probability/discrete/binomial.md
