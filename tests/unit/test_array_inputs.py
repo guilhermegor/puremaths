@@ -314,6 +314,8 @@ DICT_ARGUMENTS = {
     "float_tolerance": 0.5,
     "int_exponent": 3,
     "int_size": 3,
+    "y": ARRAY_DATA**2,
+    "dx": 0.5,
 }
 DICT_CASTS = {float: (np.float64, np.float32), int: (np.int64, np.int8), bool: (np.bool_,)}
 DICT_INTEGRAL = {
@@ -323,6 +325,7 @@ DICT_INTEGRAL = {
     "float_scalar": 2,
     "float_order": 2,
     "float_tolerance": 1,
+    "dx": 1,
 }
 LIST_SCALARS = [
     (name, cls_cast(value))
@@ -337,7 +340,7 @@ LIST_SCALAR_CASES = [
     (func, name, value)
     for func in LIST_PUBLIC
     for name, value in LIST_SCALARS
-    if name in inspect.signature(func).parameters
+    if name in inspect.signature(func).parameters and name not in _array_parameters(func)
 ]
 
 
@@ -362,6 +365,7 @@ def _scalar_result(func: Callable[..., object], *, str_name: str, value: object)
         name: argument
         for name, argument in DICT_ARGUMENTS.items()
         if name in inspect.signature(func).parameters
+        and (np.ndim(argument) > 0 or name not in _array_parameters(func))
     } | {str_name: value}
     return np.asarray(_call(func, dict_values=dict_values)).tolist()
 

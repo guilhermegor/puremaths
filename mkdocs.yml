@@ -17,6 +17,7 @@ nav:
           - Interpolation: numerical/interpolation.md
           - Root finding: numerical/root_finding.md
           - Differentiation: numerical/differentiation.md
+          - Numerical integration: numerical/integration.md
       - Probability:
           - probability/index.md
           - Distribution interface:
