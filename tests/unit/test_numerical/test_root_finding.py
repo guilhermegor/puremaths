@@ -475,7 +475,8 @@ def test_newton_system_accepts_function_reusing_its_output_buffer() -> None:
 def test_newton_system_root_does_not_alias_the_start() -> None:
     """A start that is already the root is returned as a copy."""
     arr_x0 = np.array([1.0, 2.0])
-    assert newton_system(lambda v: v - np.array([1.0, 2.0]), x0=arr_x0).root is not arr_x0
+    cls_result = newton_system(lambda v: v - np.array([1.0, 2.0]), x0=arr_x0)
+    assert not np.shares_memory(cls_result.root, arr_x0)
 
 
 def _doubled_in_place(v: np.ndarray) -> np.ndarray:
@@ -562,7 +563,9 @@ def _bell(x: float) -> float:
 
 def test_newton_infinite_iterate_with_zero_value_is_not_converged() -> None:
     """A near-flat start steps to infinity, where the function underflows to zero."""
-    result = newton_raphson(_bell, x0=1e-320, deriv=lambda x: -2 * x / (1 + x * x) ** 2)
+    result = newton_raphson(
+        _bell, x0=1e-320, deriv=lambda x: -2 * x / (1 + x * x) ** 2, max_iter=1
+    )
     assert result.converged is False
 
 
@@ -595,7 +598,7 @@ def test_newton_is_not_converged_outside_the_domain(
 ) -> None:
     """A step below ``tol`` that leaves the domain lands where ``func`` is NaN."""
     with np.errstate(invalid="ignore"):
-        result = newton_raphson(func, x0=x0, deriv=deriv)
+        result = newton_raphson(func, x0=x0, deriv=deriv, max_iter=1)
     assert result.converged is False
 
 
@@ -631,13 +634,22 @@ def test_vector_result_compares_and_hashes_by_identity() -> None:
 
 
 def test_newton_system_rejects_unknowns_of_very_different_scale() -> None:
-    """Regular, with root (1, 1e16), but columns are not scaled: a known limit."""
+    """Without ``jac``, a difference step in ``v1`` is lost beside ``v0 = 1`` in both rows."""
     with pytest.raises(ValueError, match="singular"):
         newton_system(
             lambda v: [v[0] + 1e-16 * v[1] - 2, v[0] - 1e-16 * v[1]],
-            x0=[0.0, 0.0],
-            jac=lambda v: [[1.0, 1e-16], [1.0, -1e-16]],
+            x0=[1.0, 0.0],
         )
+
+
+def test_newton_system_solves_unknowns_of_very_different_scale() -> None:
+    """Regular, with root (1, 1e16); columns are scaled, so it is not called singular."""
+    result = newton_system(
+        lambda v: [v[0] + 1e-16 * v[1] - 2, v[0] - 1e-16 * v[1]],
+        x0=[0.0, 0.0],
+        jac=lambda v: [[1.0, 1e-16], [1.0, -1e-16]],
+    )
+    np.testing.assert_allclose(result.root, [1.0, 1e16], rtol=1e-12)
 
 
 def test_newton_system_empty_start_raises() -> None:
@@ -669,3 +681,195 @@ def test_scalar_solvers_refuse_complex_values(*, solver: Callable, cls_complex: 
     """A complex value has no sign and no root to report."""
     with pytest.raises(TypeError):
         solver(lambda x: cls_complex(x * x - 2), low=1.0, high=2.0)
+
+
+def _dependent_rows(v: np.ndarray) -> np.ndarray:
+    return np.array([0.7 * v[0] + 0.1 * v[1] - 1.0, 2.1 * v[0] + 0.3 * v[1] - 2.0])
+
+
+def _is_refused(start: np.ndarray) -> bool:
+    """Require the finite-difference solve from ``start`` to be called singular."""
+    with pytest.raises(ValueError, match="singular"):
+        newton_system(_dependent_rows, x0=start, max_iter=1)
+    return True
+
+
+def test_newton_system_refuses_dependent_rows_without_jacobian() -> None:
+    """Rows in the ratio 3 leave difference noise in the pivot, from any start."""
+    arr_starts = np.random.default_rng(91).uniform(-100.0, 100.0, size=(300, 2))
+    assert all(_is_refused(start) for start in arr_starts)
+
+
+@pytest.mark.parametrize("list_start", [[100.0, 0.01], [100.0, 1e-6], [1e-4, 80.0], [50.0, 0.0]])
+def test_newton_system_refuses_dependent_rows_near_zero(list_start: list[float]) -> None:
+    """One small coordinate beside a large residual makes the narrow difference mostly noise."""
+    assert _is_refused(np.array(list_start))
+
+
+@pytest.mark.parametrize("float_slope", [float("nan"), float("inf")])
+def test_newton_raises_on_non_finite_derivative(float_slope: float) -> None:
+    """No step comes out of it, so the budget is not spent."""
+    with pytest.raises(ValueError, match="slope"):
+        newton_raphson(_square_gap, x0=1.0, deriv=lambda x: float_slope)
+
+
+@pytest.mark.parametrize("float_entry", [float("nan"), float("inf")])
+def test_newton_system_raises_on_non_finite_jacobian(float_entry: float) -> None:
+    """The vector solver stops at once too."""
+    with pytest.raises(ValueError, match="not finite"):
+        newton_system(lambda v: v - 1.0, x0=[0.0], jac=lambda v: [[float_entry]])
+
+
+def test_secant_raises_on_nan_chord() -> None:
+    """A NaN value gives a NaN slope."""
+    with pytest.raises(ValueError, match="slope"):
+        secant(lambda x: float("nan"), x0=1.0, x1=2.0)
+
+
+def _sqrt_gap(x: float) -> float:
+    """``sqrt(x) - 0.5``, which cannot be sampled left of zero."""
+    return math.sqrt(x) - 0.5
+
+
+def _cause_of(solver: Callable) -> BaseException | None:
+    """Run a solver that must refuse, and return what its error is chained to."""
+    with pytest.raises(ValueError, match="slope|singular") as cls_info:
+        solver()
+    return cls_info.value.__cause__
+
+
+@pytest.mark.parametrize(
+    "solver",
+    [
+        lambda: newton_raphson(_sqrt_gap, x0=0.0),
+        lambda: newton_system(lambda v: [_sqrt_gap(v[0])], x0=[0.0]),
+    ],
+    ids=["scalar", "system"],
+)
+def test_failed_difference_sample_is_chained(*, solver: Callable) -> None:
+    """The zero slope comes from a domain error, which stays visible."""
+    assert isinstance(_cause_of(solver), ValueError)
+
+
+def _noisy_gap(x: float) -> float:
+    """``x - 0.3``, rounded to the spacing of floats near 1e8."""
+    return ((x + 1e8) - 1e8) - 0.3
+
+
+def test_secant_flat_chord_after_a_step_is_not_converged() -> None:
+    """Rounding makes two values equal near the root; the estimate is returned."""
+    result = secant(_noisy_gap, x0=0.0, x1=1.0)
+    assert (result.converged, result.root) == (False, pytest.approx(0.3, abs=1e-7))
+
+
+def test_secant_does_not_overflow_forming_the_step() -> None:
+    """``fx * (x - x_prev)`` is past the float range, the step is not."""
+    result = secant(lambda x: 1e295 * (x - 2e10), x0=0.0, x1=1e10)
+    assert (result.converged, result.root) == (True, pytest.approx(2e10))
+
+
+def test_newton_system_refuses_dependent_rows_hidden_by_elimination() -> None:
+    """Without a root; the residue of the third pivot is many times the machine epsilon."""
+    cls_rng = np.random.default_rng(10617)
+    int_n = int(cls_rng.integers(2, 4))
+    arr_matrix = cls_rng.uniform(-3, 3, (int_n, int_n))
+    arr_root = cls_rng.uniform(-5, 5, int_n)
+    arr_start = cls_rng.uniform(-10, 10, int_n)
+    arr_matrix[1] = arr_matrix[0] * float(cls_rng.choice([3.0, 7.0, 1 / 3, -1.1]))
+    arr_constants = arr_matrix @ arr_root + np.eye(int_n)[1]
+    with pytest.raises(ValueError, match="singular"):
+        newton_system(
+            lambda v: arr_matrix @ v - arr_constants, x0=arr_start, jac=lambda v: arr_matrix
+        )
+
+
+@pytest.mark.parametrize(
+    "func",
+    [
+        lambda v: [v[1] - v[0] ** 2, v[1] - 2 * v[0] + 1],
+        lambda v: [v[0] ** 2 + v[1] ** 2 - 2, v[0] + v[1] - 2],
+    ],
+    ids=["parabola", "circle"],
+)
+def test_newton_system_returns_estimate_near_tangential_root(*, func: Callable) -> None:
+    """The Jacobian goes singular on the way to a double root; the estimate is kept."""
+    result = newton_system(func, x0=[3.0, -1.0])
+    assert (result.root.tolist(), result.converged) == (pytest.approx([1.0, 1.0], abs=1e-6), False)
+
+
+def test_newton_system_does_not_refuse_a_start_next_to_zero() -> None:
+    """The narrow difference of ``v - 1`` at 1e-12 is noise, so the wide step is used."""
+    result = newton_system(lambda v: v - 1.0, x0=[1e-12, 1e-12])
+    np.testing.assert_allclose(result.root, [1.0, 1.0], rtol=1e-12)
+
+
+def test_newton_system_stalls_on_a_later_singular_jacobian() -> None:
+    """``x**2 + 1`` from 1 steps to 0, where the Jacobian vanishes."""
+    result = newton_system(lambda v: v * v + 1, x0=[1.0], jac=lambda v: [[2 * v[0]]])
+    assert (result.root.tolist(), result.iterations, result.converged) == ([0.0], 1, False)
+
+
+FLOAT_SMALL_ROOT = 1e-9 * 1e4 ** (1 / 3)
+
+
+def _small_cubic(x: float) -> float:
+    """``(x / 1e-9)**3 - 1e4``, whose unknown lives far below 1."""
+    return (x / 1e-9) ** 3 - 1e4
+
+
+@pytest.mark.parametrize(
+    "solver",
+    [
+        lambda: newton_system(lambda v: [_small_cubic(v[0])], x0=[1e-9]).root[0],
+        lambda: newton_system(
+            lambda v: [_small_cubic(v[0])], x0=[1e-9], jac=lambda v: [[3e27 * v[0] ** 2]]
+        ).root[0],
+        lambda: newton_raphson(_small_cubic, x0=1e-9).root,
+        lambda: newton_raphson(_small_cubic, x0=1e-9, deriv=lambda x: 3e27 * x * x).root,
+        lambda: secant(_small_cubic, x0=1e-8, x1=5e-8).root,
+        lambda: newton_system(lambda v: [_small_cubic(v[0]), v[1] - 1.0], x0=[1e-9, 0.5]).root[0],
+    ],
+    ids=["system", "system_jac", "newton", "newton_deriv", "secant", "two_scales"],
+)
+def test_open_solvers_find_a_root_of_small_scale(*, solver: Callable) -> None:
+    """A step below ``tol`` is not convergence when the unknown is of that size."""
+    assert solver() == pytest.approx(FLOAT_SMALL_ROOT, rel=1e-9)
+
+
+def test_newton_system_converges_to_a_root_at_zero() -> None:
+    """Relative steps cannot pass at zero; the collapsed residual does."""
+    result = newton_system(lambda v: np.expm1(v) + v, x0=[1.0])
+    assert (result.converged, float(result.root[0])) == (True, pytest.approx(0.0, abs=1e-12))
+
+
+@pytest.mark.parametrize(
+    "solver",
+    [
+        lambda: newton_raphson(_tiny_cubic, x0=1.0),
+        lambda: newton_system(lambda v: [_tiny_cubic(v[0])], x0=[1.0]),
+        lambda: secant(_tiny_cubic, x0=1.0, x1=1.3),
+    ],
+    ids=["newton", "system", "secant"],
+)
+def test_open_solvers_from_far_do_not_stop_short_of_a_tiny_root(*, solver: Callable) -> None:
+    """The residual has fallen by 27 orders long before the root near 1e-12 is reached."""
+    result = solver()
+    assert not result.converged or result.root == pytest.approx(1e-12, rel=1e-6)
+
+
+def _tiny_cubic(x: float) -> float:
+    """``(x / 1e-13)**3 - 1000``, whose root is 1e-12."""
+    return (x / 1e-13) ** 3 - 1000.0
+
+
+def test_newton_system_converges_with_a_zero_among_the_unknowns() -> None:
+    """The zero unknown only jitters at rounding level, which no relative step accepts."""
+    arr_matrix = np.array([[2.0, 1.0, 0.3], [0.7, 3.0, 1.1], [0.2, 0.9, 1.7]])
+    arr_root = np.array([1.3, 0.0, -2.1])
+    result = newton_system(
+        lambda v: arr_matrix @ (v - arr_root), x0=[0.4, 0.9, 0.2], jac=lambda v: arr_matrix
+    )
+    assert (result.converged, result.root.tolist()) == (
+        True,
+        pytest.approx(arr_root.tolist(), abs=1e-12),
+    )
