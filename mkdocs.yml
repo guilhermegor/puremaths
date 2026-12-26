@@ -46,6 +46,10 @@ nav:
       - Metrics:
           - metrics/index.md
           - Regression metrics: metrics/regression_metrics.md
+      - Regression:
+          - regression/index.md
+          - Linear regression: regression/linear_regression.md
+          - Polynomial regression: regression/polynomial_regression.md
   - API Reference:
       - Overview: api/index.md
       - Reference: api/reference.md
