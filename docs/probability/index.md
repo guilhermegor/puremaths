@@ -7,6 +7,7 @@ Probability distributions behind one SciPy-style interface (`pdf`, `pmf`, `cdf`,
 | [Distribution](interface/distribution.md) | The base class and the generic defaults every distribution inherits |
 | [Discrete distribution](interface/discrete_distribution.md) | The base class for distributions with a pmf |
 | [Continuous distribution](interface/continuous_distribution.md) | The base class for distributions with a pdf |
+| [Normal](continuous/normal.md) | The bell curve: sums of many small effects |
 | [Bernoulli](discrete/bernoulli.md) | One trial that succeeds or fails |
 | [Binomial](discrete/binomial.md) | Successes in `n` independent trials |
 | [Geometric](discrete/geometric.md) | Trials up to the first success |

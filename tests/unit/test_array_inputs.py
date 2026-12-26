@@ -15,7 +15,7 @@ import puremaths
 
 
 SET_MATRIX_PARAMETERS = {"array_data", "arr_matrix"}
-DICT_SCALAR_ARGUMENTS = {"float_q": 0.5, "float_scalar": 2.5, "int_exponent": 3}
+DICT_SCALAR_ARGUMENTS = {"float_q": 0.5, "float_scalar": 2.5, "float_x": 2.5, "int_exponent": 3}
 LIST_VECTOR = [1, 2, 3, 4, 5]
 LIST_ROWS = [range(1, 4), range(2, 8, 2), range(9, 6, -1), range(1, 10, 4)]
 LIST_SQUARE_ROWS = [range(1, 3), range(4, 2, -1)]
