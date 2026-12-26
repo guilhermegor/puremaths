@@ -124,25 +124,25 @@ def test_linear_regression_mean_offset_beyond_float64_still_fits(
         Features; ``None`` uses the observations themselves.
     """
     float_a = 3.0 * 2.0**1022
-    array_y = np.array([-float_a, float_a, float_a, float_a, float_a])
-    array_x = array_y if list_x is None else np.array(list_x)
-    cls_model = LinearRegression().fit(array_x, array_y=array_y)
-    assert cls_model.predict(array_x) == pytest.approx(array_y, rel=1e-15)
+    arr_y = np.array([-float_a, float_a, float_a, float_a, float_a])
+    arr_x = arr_y if list_x is None else np.array(list_x)
+    cls_model = LinearRegression().fit(arr_x, array_y=arr_y)
+    assert cls_model.predict(arr_x) == pytest.approx(arr_y, rel=1e-15)
 
 
 def test_linear_regression_intercept_far_from_the_data_has_float_spacing() -> None:
     """An intercept of ``-3e12`` is known to the spacing of ``float64`` there, 4.9e-4."""
-    array_x = 1e12 + np.arange(4.0)
-    cls_model = LinearRegression().fit(array_x, array_y=[0, 3, 6, 9])
+    arr_x = 1e12 + np.arange(4.0)
+    cls_model = LinearRegression().fit(arr_x, array_y=[0, 3, 6, 9])
     assert cls_model.result.arr_coefficients[0] == pytest.approx(-3e12, abs=4.9e-4, rel=0)
 
 
 def test_linear_regression_predict_survives_an_overflowing_difference() -> None:
     """``a - (-a)`` exceeds ``float64`` and the prediction is 1."""
     float_a = 2.0**1023
-    array_x = [-float_a, 0.0, float_a]
-    cls_model = LinearRegression().fit(array_x, array_y=[-1, 0, 1])
-    assert cls_model.predict(array_x) == pytest.approx([-1.0, 0.0, 1.0], abs=1e-15)
+    list_x = [-float_a, 0.0, float_a]
+    cls_model = LinearRegression().fit(list_x, array_y=[-1, 0, 1])
+    assert cls_model.predict(list_x) == pytest.approx([-1.0, 0.0, 1.0], abs=1e-15)
 
 
 def test_polynomial_regression_predict_survives_an_overflowing_power() -> None:

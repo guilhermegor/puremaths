@@ -436,7 +436,7 @@ def _standard_errors(
     int_dof = cls_solution.arr_residuals.size - arr_root.shape[0]
     if int_dof == 0:
         return None
-    int_residual = _exponents(cls_solution.arr_residuals)
+    int_residual = int(_exponents(cls_solution.arr_residuals))
     arr_unit = np.ldexp(cls_solution.arr_residuals, -int_residual)
     float_variance = float((arr_unit**2).sum(axis=0)) / int_dof
     return _scale_estimate(
