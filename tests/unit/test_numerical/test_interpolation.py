@@ -3,6 +3,7 @@
 from collections.abc import Callable
 
 import numpy as np
+from numpy.typing import ArrayLike
 import pytest
 
 from puremaths.numerical import interpolation
@@ -718,9 +719,11 @@ def test_unrepresentable_coefficients_raise(*, fn_method: Callable[..., object])
 
 
 def test_cubic_spline_huge_ordinate_differences_raise() -> None:
-    """Slopes between ordinates of opposite huge sign overflow the moment system."""
+    """The curvature between ordinates of opposite huge sign, -6e308, is not representable."""
     with pytest.raises(ValueError, match="overflow"):
-        cubic_spline([0.0, 2.0, 4.0], arr_y=[-1e308, 1e308, -1e308], arr_x_new=2.0)
+        cubic_spline(
+            [0.0, 1.0, 2.0], arr_y=[-1e308, 1e308, -1e308], arr_x_new=1.0, int_derivative=2
+        )
 
 
 @pytest.mark.parametrize(
@@ -879,21 +882,87 @@ def test_representable_far_value_emits_no_warning(*, fn_method: Callable[..., ob
     assert arr_out == 1.0
 
 
+@pytest.mark.parametrize("fn_method", [lagrange_interpolation, newton_interpolation, cubic_spline])
+def test_ordinary_queries_skip_exact_arithmetic(
+    *, fn_method: Callable[..., object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Queries inside and just outside the knots are proven accurate in floating point.
+
+    Parameters
+    ----------
+    fn_method : Callable[..., object]
+        An interpolation function.
+    monkeypatch : pytest.MonkeyPatch
+        Replaces the exact evaluators with recorders.
+    """
+    list_calls: list[str] = []
+    monkeypatch.setattr(
+        interpolation,
+        "_evaluate_polynomial_exactly",
+        lambda arr_q, **_: list_calls.append("polynomial"),
+    )
+    monkeypatch.setattr(
+        interpolation, "_evaluate_spline_exactly", lambda arr_q, **_: list_calls.append("spline")
+    )
+    dict_policy = {cubic_spline: {"str_extrapolation": "extrapolate"}}
+    fn_method(
+        LIST_X_TENT,
+        arr_y=[1.0, 3.0, 2.0],
+        arr_x_new=[-0.5, 0.5, 1.5, 2.5],
+        **dict_policy.get(fn_method, {}),
+    )
+    assert not list_calls
+
+
+@pytest.mark.parametrize("fn_method", [lagrange_interpolation, newton_interpolation, cubic_spline])
+def test_far_extrapolation_of_a_constant_stays_constant(
+    *, fn_method: Callable[..., object]
+) -> None:
+    """Cancelling terms never turn a constant into another number.
+
+    Parameters
+    ----------
+    fn_method : Callable[..., object]
+        An interpolation function.
+    """
+    dict_policy = {cubic_spline: {"str_extrapolation": "extrapolate"}}
+    arr_out = fn_method(
+        [0.0, 0.3, 2.0], arr_y=[1.0, 1.0, 1.0], arr_x_new=1e70, **dict_policy.get(fn_method, {})
+    )
+    assert arr_out == 1.0
+
+
+@pytest.mark.parametrize("fn_method", [lagrange_interpolation, newton_interpolation, cubic_spline])
+def test_far_value_with_overflowing_intermediates_is_returned(
+    *, fn_method: Callable[..., object]
+) -> None:
+    """A representable value is returned although the floating-point steps overflow.
+
+    Parameters
+    ----------
+    fn_method : Callable[..., object]
+        An interpolation function.
+    """
+    dict_policy = {cubic_spline: {"str_extrapolation": "extrapolate"}}
+    arr_out = fn_method(
+        [0.0, 1e-300], arr_y=[0.0, 1e-300], arr_x_new=1e10, **dict_policy.get(fn_method, {})
+    )
+    assert arr_out == 1e10
+
+
 def test_nearest_interpolation_ordinary_queries_skip_exact_arithmetic(
     *, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Exact fractions are only needed when the two rounded distances are equal.
+    """Nearest decides its midpoints in floating point, building no fraction.
 
     Parameters
     ----------
     monkeypatch : pytest.MonkeyPatch
-        Replaces the exact comparison with a counter.
+        Replaces ``Fraction`` with a recorder.
     """
     list_calls: list[float] = []
-    monkeypatch.setattr(
-        interpolation, "_is_past_midpoint", lambda float_q, **_: list_calls.append(float_q)
-    )
-    nearest_interpolation(LIST_X_KINK, arr_y=LIST_Y_KINK, arr_x_new=[0.3, 0.7, 1.2, 3.0])
+    monkeypatch.setattr(interpolation, "Fraction", list_calls.append)
+    nearest_interpolation(LIST_X_KINK, arr_y=LIST_Y_KINK, arr_x_new=[0.3, 0.5, 1.2, 2.0, 3.0])
     assert not list_calls
 
 
@@ -950,7 +1019,7 @@ def test_cubic_spline_slope_between_huge_ordinates_is_representable() -> None:
     ("fn_method", "list_x", "list_y", "float_query", "dict_extra"),
     [
         (lagrange_interpolation, [0.0, 1.0, 2.0], [0.0, 1.0, 0.0], 1e200, {}),
-        (lagrange_interpolation, [0.0, 1.0], [1e308, 1e308], 3.0, {}),
+        (lagrange_interpolation, [0.0, 1.0], [-1e308, 1e308], 3.0, {}),
         (newton_interpolation, [0.0, 1.0, 2.0], [0.0, 1.0, 0.0], 1e200, {}),
         (
             newton_interpolation,
@@ -966,7 +1035,7 @@ def test_cubic_spline_slope_between_huge_ordinates_is_representable() -> None:
             1e300,
             {"str_extrapolation": "extrapolate"},
         ),
-        (cubic_spline, [0.0, 2.0, 4.0], [-1e308, 1e308, -1e308], 2.0, {}),
+        (cubic_spline, [0.0, 1.0, 2.0], [-1e308, 1e308, -1e308], 1.0, {"int_derivative": 2}),
         (
             cubic_spline,
             [0.0, 1e300],
@@ -1018,3 +1087,133 @@ def test_overflow_raises_without_a_warning(
     """
     with pytest.raises(ValueError, match="overflow"):
         fn_method(list_x, arr_y=list_y, arr_x_new=float_query, **dict_extra)
+
+
+def test_cubic_spline_huge_ordinates_return_the_knot_value() -> None:
+    """The moment system is solved in scaled units, so a representable value is returned."""
+    arr_out = cubic_spline([0.0, 2.0, 4.0], arr_y=[-1e308, 1e308, -1e308], arr_x_new=2.0)
+    assert arr_out == 1e308
+
+
+def test_cubic_spline_small_ordinates_on_wide_knots_keep_their_moments() -> None:
+    """A moment of -3e-340 would underflow to 0 and turn 1e-200 into -2e-200."""
+    arr_out = cubic_spline(
+        [0.0, 1e70, 2e70],
+        arr_y=[0.0, 1e-200, 0.0],
+        arr_x_new=4e70,
+        str_extrapolation="extrapolate",
+    )
+    assert arr_out == pytest.approx(1e-200, abs=0.0)
+
+
+def test_newton_interpolation_subnormal_ordinate_far_query_is_not_zero() -> None:
+    """The slope of the line through 0 and 5e-324 over 3 would round to 0 unscaled."""
+    arr_out = newton_interpolation([0.0, 3.0], arr_y=[0.0, 5e-324], arr_x_new=3e100)
+    assert arr_out == pytest.approx(5e-224, rel=2e-2, abs=0.0)
+
+
+@pytest.mark.parametrize(("int_derivative", "float_expected"), [(1, 1.125), (2, -1.5)])
+def test_cubic_spline_scalar_derivative_returns_a_zero_dimensional_array(
+    *, int_derivative: int, float_expected: float
+) -> None:
+    """A scalar query works for both derivatives.
+
+    Parameters
+    ----------
+    int_derivative : int
+        Derivative order.
+    float_expected : float
+        Hand value on the tent at 0.5.
+    """
+    arr_out = cubic_spline(
+        LIST_X_TENT, arr_y=LIST_Y_TENT, arr_x_new=0.5, int_derivative=int_derivative
+    )
+    assert (arr_out.shape, float(arr_out)) == ((), pytest.approx(float_expected))
+
+
+ARR_GAUSS_X = np.linspace(0.0, 40.0, 40)
+
+
+@pytest.mark.parametrize(
+    ("fn_method", "arr_x", "arr_y"),
+    [
+        (cubic_spline, ARR_GAUSS_X, np.exp(-(ARR_GAUSS_X**2))),
+        (cubic_spline, ARR_GAUSS_X, 0.0 * ARR_GAUSS_X),
+        (lagrange_interpolation, ARR_GAUSS_X[:8], 0.0 * ARR_GAUSS_X[:8]),
+        (newton_interpolation, ARR_GAUSS_X[:8], 0.0 * ARR_GAUSS_X[:8]),
+        (lagrange_interpolation, [0.0, 1.0, 2.0], [1.0, 0.5, 5e-324]),
+        (newton_interpolation, [0.0, 1.0, 2.0], [1.0, 0.5, 5e-324]),
+    ],
+    ids=[
+        "spline-underflowing-tail",
+        "spline-zeros",
+        "lagrange-zeros",
+        "newton-zeros",
+        "lagrange-lost-ordinate",
+        "newton-lost-ordinate",
+    ],
+)
+def test_ordinary_data_does_not_take_the_exact_path(
+    *,
+    fn_method: Callable[..., object],
+    arr_x: ArrayLike,
+    arr_y: ArrayLike,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Negligible ordinates and all-zero data are answered in floating point.
+
+    Parameters
+    ----------
+    fn_method : Callable[..., object]
+        An interpolation function.
+    arr_x : ArrayLike
+        Knots.
+    arr_y : ArrayLike
+        Ordinates.
+    monkeypatch : pytest.MonkeyPatch
+        Replaces ``Fraction`` with a recorder.
+    """
+    list_calls: list[float] = []
+    monkeypatch.setattr(interpolation, "Fraction", list_calls.append)
+    fn_method(arr_x, arr_y=arr_y, arr_x_new=np.linspace(float(arr_x[0]), float(arr_x[-1]), 50))
+    assert not list_calls
+
+
+def test_cubic_spline_vanishing_spacing_in_a_wide_span_is_right() -> None:
+    """A spacing of 1e-300 in a span of 1e50 is answered in the data's units, and correctly."""
+    arr_out = cubic_spline([0.0, 1e-300, 1e50], arr_y=[0.0, 1.0, 0.0], arr_x_new=5e-301)
+    assert arr_out == pytest.approx(0.5)
+
+
+@pytest.mark.parametrize(
+    ("float_query", "float_expected"),
+    [(-1e-200, 1.4821969375237395e77), (0.5e-200, -7.410984687618698e76)],
+    ids=["outside", "inside"],
+)
+def test_cubic_spline_keeps_a_subnormal_ordinate_beside_tiny_spacing(
+    *, float_query: float, float_expected: float
+) -> None:
+    """A 5e-324 ordinate divided by a spacing of 1e-200 squared decides the curvature.
+
+    Parameters
+    ----------
+    float_query : float
+        Query outside or inside the knots.
+    float_expected : float
+        Curvature from rational arithmetic.
+    """
+    arr_out = cubic_spline(
+        [0.0, 1e-200, 2e-200, 1.0],
+        arr_y=[0.0, 5e-324, 0.0, 1e10],
+        arr_x_new=float_query,
+        int_derivative=2,
+        str_extrapolation="extrapolate",
+    )
+    assert arr_out == pytest.approx(float_expected)
+
+
+@pytest.mark.filterwarnings("error")
+def test_newton_divided_differences_huge_knots_emit_no_warning() -> None:
+    """Knots whose difference overflows are handled without a warning."""
+    arr_coef = newton_divided_differences([-1e308, 1e308], arr_y=[0.0, 1.0])
+    assert arr_coef.tolist() == [0.0, 5e-309]

@@ -5,8 +5,10 @@ interpolant evaluated at the requested points. Binary64 floats are used on purpo
 are approximations, so ``Decimal`` would only add digits to an approximate value.
 """
 
+from bisect import bisect_right
 from collections.abc import Callable
 from fractions import Fraction
+import functools
 from typing import Literal
 
 import numpy as np
@@ -20,6 +22,11 @@ Extrapolation = Literal["raise", "clamp", "extrapolate"]
 Boundary = Literal["natural", "clamped"]
 
 _MIN_KNOTS = 2
+_UNIT_ROUNDOFF = float(np.finfo(np.float64).eps) / 2.0
+_ACCURACY = 1e-8
+_OVERFLOW_RISK_EXPONENT = 900
+_SMALLEST_NORMAL = float(np.finfo(np.float64).tiny)
+_SMALLEST_SUBNORMAL = float(np.finfo(np.float64).smallest_subnormal)
 _SAFE_SPAN_EXPONENT = 256
 
 _EXTRAPOLATION_POLICY: dict[
@@ -170,6 +177,19 @@ def _quotient_of_differences(
 
 
 @type_checker
+def _retry_on_value_error(
+    fn_first: Callable[[], NDArray[np.float64]],
+    *,
+    fn_second: Callable[[], NDArray[np.float64]],
+) -> NDArray[np.float64]:
+    """Return the first evaluation, or the second when the first one raises ``ValueError``."""
+    try:
+        return fn_first()
+    except ValueError:
+        return fn_second()
+
+
+@type_checker
 def _require_finite_result(arr_value: ArrayLike) -> NDArray[np.float64]:
     """Return ``arr_value``, raising ``ValueError`` when the evaluation overflowed."""
     _require(
@@ -291,32 +311,101 @@ def _bend_slope(
 
 
 @type_checker
-def _is_past_midpoint(float_q: float, *, float_low: float, float_high: float) -> bool:
-    """Return whether ``float_q`` is strictly closer to ``float_high``, in exact arithmetic."""
-    return 2 * Fraction(float_q) > Fraction(float_low) + Fraction(float_high)
-
-
-@type_checker
 def _is_nearer_upper(
     arr_q: NDArray[np.float64], *, arr_low: ArrayLike, arr_high: ArrayLike
 ) -> NDArray[np.bool_]:
     """Return where each query is strictly closer to ``arr_high`` than to ``arr_low``.
 
-    Rounding is monotonic, so two different rounded distances are already in the right order.
-    Only equal ones can hide a difference, and those are compared in exact arithmetic.
+    That is ``2 q > low + high`` in exact arithmetic. The sum is split into its rounded value and
+    the exact rounding error (Fast2Sum), so ``2 q`` is compared with both. Where the sum
+    overflows, all three are halved first, which is exact for numbers that large.
     """
     arr_low_f, arr_high_f = as_float_array(arr_low), as_float_array(arr_high)
-    with np.errstate(over="ignore"):
-        arr_below, arr_above = arr_q - arr_low_f, arr_high_f - arr_q
-    arr_upper = np.array(arr_below > arr_above)
-    arr_tied = np.asarray(arr_below == arr_above)
-    arr_upper[arr_tied] = [
-        _is_past_midpoint(float_q, float_low=float_low, float_high=float_high)
-        for float_q, float_low, float_high in zip(
-            arr_q[arr_tied], arr_low_f[arr_tied], arr_high_f[arr_tied], strict=True
+    with np.errstate(over="ignore", invalid="ignore"):
+        arr_scale = np.where(np.isinf(arr_low_f + arr_high_f), 0.5, 1.0)
+        arr_a, arr_b = arr_low_f * arr_scale, arr_high_f * arr_scale
+        arr_sum = arr_a + arr_b
+        arr_big = np.where(np.abs(arr_a) >= np.abs(arr_b), arr_a, arr_b)
+        arr_small = np.where(np.abs(arr_a) >= np.abs(arr_b), arr_b, arr_a)
+        arr_rest = arr_small - (arr_sum - arr_big)
+        arr_twice = 2.0 * arr_scale * arr_q
+    return np.asarray((arr_twice > arr_sum) | ((arr_twice == arr_sum) & (arr_rest < 0.0)))
+
+
+@type_checker
+def _round_fraction(cls_value: Fraction) -> float:
+    """Return the nearest float, or a signed infinity when it is not representable."""
+    try:
+        return float(cls_value)
+    except OverflowError:
+        return np.inf if cls_value > 0 else -np.inf
+
+
+@type_checker
+def _divide_differences_exactly(
+    list_x: list[Fraction], *, list_y: list[Fraction]
+) -> list[Fraction]:
+    """Return the Newton coefficients in rational arithmetic."""
+    list_coef = list(list_y)
+    for int_j in range(1, len(list_x)):
+        list_coef[int_j:] = [
+            (list_coef[int_i] - list_coef[int_i - 1]) / (list_x[int_i] - list_x[int_i - int_j])
+            for int_i in range(int_j, len(list_x))
+        ]
+    return list_coef
+
+
+@type_checker
+def _nest_newton_form_exactly(
+    cls_q: Fraction, *, list_x: list[Fraction], list_coef: list[Fraction]
+) -> Fraction:
+    """Evaluate the Newton form at ``cls_q`` by nested multiplication."""
+    cls_value = list_coef[-1]
+    for int_k in range(len(list_x) - 2, -1, -1):
+        cls_value = cls_value * (cls_q - list_x[int_k]) + list_coef[int_k]
+    return cls_value
+
+
+@type_checker
+def _evaluate_polynomial_exactly(
+    arr_q: NDArray[np.float64], *, arr_x: NDArray[np.float64], arr_y: NDArray[np.float64]
+) -> list[float]:
+    """Evaluate the interpolating polynomial in rational arithmetic, then round once."""
+    list_x = [Fraction(float(float_x)) for float_x in arr_x]
+    list_coef = _divide_differences_exactly(
+        list_x, list_y=[Fraction(float(float_y)) for float_y in arr_y]
+    )
+    return [
+        _round_fraction(
+            _nest_newton_form_exactly(Fraction(float(float_q)), list_x=list_x, list_coef=list_coef)
         )
+        for float_q in arr_q
     ]
-    return arr_upper
+
+
+@type_checker
+def _replace_inaccurate(
+    arr_value: ArrayLike,
+    *,
+    arr_bad: ArrayLike,
+    arr_q: NDArray[np.float64],
+    fn_exact: Callable[[NDArray[np.float64]], list[float]],
+) -> NDArray[np.float64]:
+    """Recompute exactly the values whose error bound does not prove them accurate."""
+    arr_out = np.array(arr_value, dtype=np.float64)
+    arr_redo = np.asarray(arr_bad)
+    if np.any(arr_redo):
+        arr_out[arr_redo] = fn_exact(arr_q[arr_redo])
+    return arr_out
+
+
+@type_checker
+def _is_unproven(
+    arr_value: ArrayLike, *, arr_error: ArrayLike, float_scale: float
+) -> NDArray[np.bool_]:
+    """Return where ``arr_error`` exceeds the accuracy relative to the value or the data."""
+    arr_allowed = _ACCURACY * np.maximum(np.abs(arr_value), float_scale)
+    return np.asarray(~(np.less_equal(arr_error, arr_allowed) & np.isfinite(arr_value)))
 
 
 @type_checker
@@ -325,6 +414,59 @@ def _span_exponent(arr_x: NDArray[np.float64]) -> int:
     with np.errstate(over="ignore"):
         float_span = float(np.max(arr_x) - np.min(arr_x))
     return int(np.frexp(float_span)[1]) if np.isfinite(float_span) else 1025
+
+
+@type_checker
+def _scale_exactly(
+    arr_value: NDArray[np.float64], *, int_exponent: int
+) -> tuple[NDArray[np.float64], NDArray[np.bool_]]:
+    """Divide by ``2**int_exponent`` and report where that lost bits or overflowed."""
+    arr_scaled = np.asarray(np.ldexp(arr_value, -int_exponent))
+    return arr_scaled, np.asarray(np.ldexp(arr_scaled, int_exponent) != arr_value)
+
+
+@type_checker
+def _keep_ordinates_exact(arr_y: NDArray[np.float64], *, int_exponent: int) -> int:
+    """Return ``int_exponent``, or 0 when dividing by it would drop bits of an ordinate.
+
+    A lost bit is magnified by a small knot spacing, so the ordinates are only scaled inexactly
+    when they are so large that unscaled arithmetic would overflow.
+    """
+    bool_lossy = bool(np.any(_scale_exactly(arr_y, int_exponent=int_exponent)[1]))
+    return 0 if bool_lossy and int_exponent <= _OVERFLOW_RISK_EXPONENT else int_exponent
+
+
+@type_checker
+def _ordinate_exponent(arr_y: NDArray[np.float64]) -> int:
+    """Return the base-2 exponent that brings the largest ordinate to about 1, when exact."""
+    int_top = int(np.frexp(np.max(np.abs(arr_y)))[1])
+    return _keep_ordinates_exact(arr_y, int_exponent=int_top)
+
+
+@type_checker
+def _sum_lagrange_terms(
+    arr_x: NDArray[np.float64], *, arr_y: NDArray[np.float64], arr_q: NDArray[np.float64]
+) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.bool_], NDArray[np.float64]]:
+    """Return the sum, the term magnitudes, where a product underflowed and the total weight."""
+    arr_column = arr_q.reshape(-1, 1)
+    arr_total = np.zeros(arr_q.size)
+    arr_magnitude = np.zeros(arr_q.size)
+    arr_underflowed = np.zeros(arr_q.size, dtype=bool)
+    arr_weights = np.zeros(arr_q.size)
+    for int_j in range(arr_x.size):
+        arr_others = np.delete(arr_x, int_j)
+        arr_ratio = _quotient_of_differences(
+            arr_column, arr_b=arr_others, arr_c=arr_x[int_j], arr_d=arr_others
+        )
+        arr_product = np.prod(arr_ratio, axis=1)
+        arr_underflowed |= (np.abs(arr_product) < _SMALLEST_NORMAL) & np.all(
+            arr_ratio != 0.0, axis=1
+        )
+        arr_term = arr_y[int_j] * arr_product
+        arr_total += arr_term
+        arr_magnitude += np.abs(arr_term)
+        arr_weights += np.abs(arr_product)
+    return arr_total, arr_magnitude, arr_underflowed, arr_weights
 
 
 @type_checker
@@ -461,7 +603,10 @@ def lagrange_interpolation(
     a high-degree interpolant can grow without bound near the ends of the interval (the
     classic case is ``1 / (1 + 25 x^2)`` on [-1, 1]). Keep the degree low, use Chebyshev
     knots, or prefer ``cubic_spline``. The query points are not restricted to the knot range,
-    but extrapolating a polynomial is unreliable.
+    but extrapolating a polynomial is unreliable as a model. The value is within ``1e-8`` of the
+    exact polynomial through the given floats, relative to the larger of it and ``max|y|``:
+    where the floating-point error bound does not prove that, the query is evaluated in exact
+    rational arithmetic, which is much slower.
 
     Parameters
     ----------
@@ -480,8 +625,8 @@ def lagrange_interpolation(
     Raises
     ------
     ValueError
-        On malformed knots, or when evaluating the interpolant overflows binary64 at a
-        query.
+        On malformed knots, or when the value at a query is beyond the
+        binary64 range.
 
     References
     ----------
@@ -490,15 +635,58 @@ def lagrange_interpolation(
     """
     arr_x_f, arr_y_f = _validate_distinct_knots(arr_x, arr_y=arr_y)
     arr_q = _as_finite_array(arr_x_new, str_name="arr_x_new")
-    arr_column = arr_q.reshape(-1, 1)
-    arr_total = np.zeros(arr_q.size)
-    for int_j in range(arr_x_f.size):
-        arr_others = np.delete(arr_x_f, int_j)
-        arr_ratio = _quotient_of_differences(
-            arr_column, arr_b=arr_others, arr_c=arr_x_f[int_j], arr_d=arr_others
+    int_x, int_y = _span_exponent(arr_x_f) - 2, _ordinate_exponent(arr_y_f)
+    arr_u, arr_lost_x = _scale_exactly(arr_x_f, int_exponent=int_x)
+    arr_s, arr_lost_y = _scale_exactly(arr_y_f, int_exponent=int_y)
+    if not np.any(arr_y_f):
+        return np.zeros(arr_q.shape)
+    arr_v = _scale_exactly(arr_q.reshape(-1), int_exponent=int_x)[0]
+    arr_total, arr_magnitude, arr_underflowed, arr_weights = _sum_lagrange_terms(
+        arr_u, arr_y=arr_s, arr_q=arr_v
+    )
+    arr_bad = arr_underflowed | _scale_exactly(arr_q.reshape(-1), int_exponent=int_x)[1]
+    arr_bad |= np.any(arr_lost_x)
+    arr_bad |= _is_unproven(
+        arr_total,
+        arr_error=5 * arr_u.size * (_UNIT_ROUNDOFF * arr_magnitude + _SMALLEST_SUBNORMAL)
+        + _SMALLEST_SUBNORMAL * np.any(arr_lost_y) * arr_weights,
+        float_scale=float(np.max(np.abs(arr_s))),
+    )
+    return _require_finite_result(
+        _replace_inaccurate(
+            np.ldexp(arr_total, int_y).reshape(arr_q.shape),
+            arr_bad=arr_bad.reshape(arr_q.shape),
+            arr_q=arr_q,
+            fn_exact=lambda arr_far: _evaluate_polynomial_exactly(
+                arr_far, arr_x=arr_x_f, arr_y=arr_y_f
+            ),
         )
-        arr_total += arr_y_f[int_j] * np.prod(arr_ratio, axis=1)
-    return _require_finite_result(arr_total.reshape(arr_q.shape))
+    )
+
+
+@type_checker
+def _difference_table(
+    arr_x: NDArray[np.float64], *, arr_y: NDArray[np.float64], float_y_error: float = 0.0
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Return the Newton coefficients and a bound on the rounding error of each."""
+    arr_coef = arr_y.copy()
+    arr_error = np.full(arr_y.size, float_y_error)
+    for int_j in range(1, arr_x.size):
+        arr_error[int_j:] = (arr_error[int_j:] + arr_error[int_j - 1 : -1]) / np.abs(
+            arr_x[int_j:] - arr_x[:-int_j]
+        )
+        arr_coef[int_j:] = _quotient_of_differences(
+            arr_coef[int_j:],
+            arr_b=arr_coef[int_j - 1 : -1],
+            arr_c=arr_x[int_j:],
+            arr_d=arr_x[:-int_j],
+        )
+        arr_error[int_j:] += 4 * _UNIT_ROUNDOFF * np.abs(arr_coef[int_j:]) + _SMALLEST_SUBNORMAL
+    _require(
+        bool_ok=bool(np.all(np.isfinite(arr_coef))),
+        str_message="divided differences overflow binary64 for these knots and ordinates",
+    )
+    return arr_coef, arr_error
 
 
 @type_checker
@@ -535,19 +723,60 @@ def newton_divided_differences(arr_x: ArrayLike, *, arr_y: ArrayLike) -> NDArray
        2011. ISBN 978-0-538-73351-9. Chap. 3, Sec. 3.3 (divided differences).
     """
     arr_x_f, arr_y_f = _validate_distinct_knots(arr_x, arr_y=arr_y)
-    arr_coef = arr_y_f.copy()
-    for int_j in range(1, arr_x_f.size):
-        arr_coef[int_j:] = _quotient_of_differences(
-            arr_coef[int_j:],
-            arr_b=arr_coef[int_j - 1 : -1],
-            arr_c=arr_x_f[int_j:],
-            arr_d=arr_x_f[:-int_j],
-        )
-    _require(
-        bool_ok=bool(np.all(np.isfinite(arr_coef))),
-        str_message="divided differences overflow binary64 for these knots and ordinates",
+    return _difference_table(arr_x_f, arr_y=arr_y_f)[0]
+
+
+@type_checker
+def _nest_newton_form(
+    arr_x: NDArray[np.float64],
+    *,
+    arr_y: NDArray[np.float64],
+    arr_q: NDArray[np.float64],
+    float_y_error: float,
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Evaluate the Newton form and a bound on its rounding error."""
+    arr_coef, arr_coef_error = _difference_table(arr_x, arr_y=arr_y, float_y_error=float_y_error)
+    arr_value = np.full(arr_q.shape, arr_coef[-1])
+    arr_error = np.full(arr_q.shape, arr_coef_error[-1])
+    for int_k in range(arr_x.size - 2, -1, -1):
+        arr_step = arr_q - arr_x[int_k]
+        arr_product = arr_value * arr_step
+        arr_value = arr_product + arr_coef[int_k]
+        arr_error = arr_error * np.abs(arr_step) + arr_coef_error[int_k]
+        arr_error += _UNIT_ROUNDOFF * (3 * np.abs(arr_product) + np.abs(arr_value))
+        arr_error += _SMALLEST_SUBNORMAL
+    return np.asarray(arr_value), np.asarray(arr_error)
+
+
+@type_checker
+def _attempt_newton(
+    arr_q: NDArray[np.float64],
+    *,
+    arr_x: NDArray[np.float64],
+    arr_y: NDArray[np.float64],
+    int_y: int,
+) -> NDArray[np.float64]:
+    """Evaluate the Newton form with the ordinates divided by ``2**int_y``."""
+    int_x = _span_exponent(arr_x) - 2
+    arr_u, arr_v = _rescale_abscissae(arr_x, arr_q=arr_q, int_exponent=int_x)
+    arr_s, arr_lost_y = _scale_exactly(arr_y, int_exponent=int_y)
+    arr_bad = _scale_exactly(arr_q, int_exponent=int_x)[1] | np.any(
+        _scale_exactly(arr_x, int_exponent=int_x)[1]
     )
-    return arr_coef
+    arr_value, arr_error = _nest_newton_form(
+        arr_u, arr_y=arr_s, arr_q=arr_v, float_y_error=_SMALLEST_SUBNORMAL * np.any(arr_lost_y)
+    )
+    arr_bad |= _is_unproven(
+        arr_value, arr_error=arr_error, float_scale=float(np.max(np.abs(arr_s)))
+    )
+    return _require_finite_result(
+        _replace_inaccurate(
+            np.ldexp(arr_value, int_y),
+            arr_bad=arr_bad,
+            arr_q=arr_q,
+            fn_exact=functools.partial(_evaluate_polynomial_exactly, arr_x=arr_x, arr_y=arr_y),
+        )
+    )
 
 
 @type_checker
@@ -558,7 +787,9 @@ def newton_interpolation(
     """Evaluate the Newton form of the interpolating polynomial by nested multiplication [1]_.
 
     Same polynomial as ``lagrange_interpolation`` (and the same Runge-phenomenon caveat), but
-    the O(n^2) coefficient pass is done once and each query then costs O(n).
+    the O(n^2) coefficient pass is done once and each query then costs O(n). A query whose
+    floating-point error bound exceeds ``1e-8`` (relative to the larger of the value and
+    ``max|y|``) is evaluated in exact rational arithmetic instead, which is much slower.
 
     Parameters
     ----------
@@ -578,8 +809,8 @@ def newton_interpolation(
     ------
     ValueError
         On malformed knots, a knot spacing that vanishes against the knot span, a
-        coefficient that overflows binary64, or when evaluating the interpolant overflows
-        binary64 at a query.
+        coefficient that overflows binary64, or when the value at a query is beyond the
+        binary64 range.
 
     References
     ----------
@@ -588,14 +819,14 @@ def newton_interpolation(
     """
     arr_x_f, arr_y_f = _validate_distinct_knots(arr_x, arr_y=arr_y)
     arr_q = _as_finite_array(arr_x_new, str_name="arr_x_new")
-    arr_u, arr_v = _rescale_abscissae(
-        arr_x_f, arr_q=arr_q, int_exponent=_span_exponent(arr_x_f) - 2
+    if not np.any(arr_y_f):
+        return np.zeros(arr_q.shape)
+    int_y = _ordinate_exponent(arr_y_f)
+    fn_attempt = functools.partial(_attempt_newton, arr_q, arr_x=arr_x_f, arr_y=arr_y_f)
+    return _retry_on_value_error(
+        functools.partial(fn_attempt, int_y=int_y),
+        fn_second=functools.partial(fn_attempt, int_y=0),
     )
-    arr_coef = newton_divided_differences(arr_u, arr_y=arr_y_f)
-    arr_value = np.full(arr_v.shape, arr_coef[-1])
-    for int_k in range(arr_u.size - 2, -1, -1):
-        arr_value = arr_value * (arr_v - arr_u[int_k]) + arr_coef[int_k]
-    return _require_finite_result(arr_value)
 
 
 @type_checker
@@ -639,7 +870,8 @@ def _solve_tridiagonal(
 ) -> NDArray[np.float64]:
     """Solve a tridiagonal system with the Thomas algorithm in O(n).
 
-    No pivoting is done: the spline systems are strictly diagonally dominant, so it is stable.
+    No pivoting is done: the spline systems are strictly diagonally dominant, so it is stable
+    [1]_.
 
     Parameters
     ----------
@@ -656,6 +888,11 @@ def _solve_tridiagonal(
     -------
     NDArray[np.float64]
         The solution, length n.
+
+    References
+    ----------
+    .. [1] WIKIPEDIA. *Tridiagonal matrix algorithm*.
+       https://en.wikipedia.org/wiki/Tridiagonal_matrix_algorithm (accessed 24 December 2026).
     """
     arr_c, arr_d = _forward_sweep(
         arr_lower=arr_lower,
@@ -811,6 +1048,382 @@ _SPLINE_DERIVATIVE = {0: _spline_value, 1: _spline_slope, 2: _spline_curvature}
 
 
 @type_checker
+def _bound_clamped_rows(
+    *,
+    arr_h: NDArray[np.float64],
+    arr_slope: NDArray[np.float64],
+    arr_abs: NDArray[np.float64],
+    list_system: list[NDArray[np.float64]],
+    tuple_end_slopes: tuple[float, float],
+) -> None:
+    """Rewrite the residual and dominance of the two end rows for the clamped condition."""
+    arr_residual, arr_margin = list_system
+    for int_row, int_next, float_end in zip((0, -1), (1, -2), tuple_end_slopes, strict=True):
+        arr_margin[int_row] = arr_h[int_row]
+        arr_residual[int_row] = 24.0 * (arr_slope[int_row] + abs(float_end)) + 8.0 * (
+            arr_h[int_row] * (2.0 * arr_abs[int_row] + arr_abs[int_next])
+        )
+
+
+@type_checker
+def _bound_moment_error(
+    arr_x: NDArray[np.float64],
+    *,
+    arr_y: NDArray[np.float64],
+    arr_m: NDArray[np.float64],
+    tuple_end_slopes: tuple[float, float] | None,
+) -> float:
+    """Return a bound on the error of the solved moments.
+
+    The system is strictly diagonally dominant by rows, so the error is at most the largest
+    ratio of a row residual to its dominance ``diagonal - |off-diagonals|`` (Varah bound).
+    """
+    arr_h = np.diff(arr_x)
+    arr_slope = np.abs(np.diff(arr_y) / arr_h)
+    arr_abs = np.abs(arr_m)
+    arr_residual = np.zeros(arr_x.size)
+    arr_margin = np.ones(arr_x.size)
+    arr_margin[1:-1] = arr_h[:-1] + arr_h[1:]
+    arr_residual[1:-1] = 24.0 * (arr_slope[1:] + arr_slope[:-1]) + 8.0 * (
+        arr_h[:-1] * arr_abs[:-2]
+        + 2.0 * (arr_h[:-1] + arr_h[1:]) * arr_abs[1:-1]
+        + arr_h[1:] * arr_abs[2:]
+    )
+    if tuple_end_slopes is not None:
+        _bound_clamped_rows(
+            arr_h=arr_h,
+            arr_slope=arr_slope,
+            arr_abs=arr_abs,
+            list_system=[arr_residual, arr_margin],
+            tuple_end_slopes=tuple_end_slopes,
+        )
+    return float(_UNIT_ROUNDOFF * np.max(arr_residual / arr_margin))
+
+
+@type_checker
+def _bound_value_terms(
+    *,
+    arr_a: NDArray[np.float64],
+    arr_b: NDArray[np.float64],
+    arr_h: NDArray[np.float64],
+    list_ends: list[NDArray[np.float64]],
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Return the term magnitudes and the moment-error gain of S(x)."""
+    arr_y0, arr_rise, arr_m0, arr_jump, arr_sum = list_ends
+    arr_bend = arr_b * (arr_b * (arr_b * arr_jump + 3.0 * arr_m0) + arr_sum)
+    arr_terms = arr_y0 + arr_b * arr_rise + arr_bend * arr_h * arr_h / 6.0
+    return arr_terms, (arr_a**3 + arr_a + arr_b**3 + arr_b) * arr_h * arr_h / 6.0
+
+
+@type_checker
+def _bound_slope_terms(
+    *,
+    arr_a: NDArray[np.float64],
+    arr_b: NDArray[np.float64],
+    arr_h: NDArray[np.float64],
+    list_ends: list[NDArray[np.float64]],
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Return the term magnitudes and the moment-error gain of S'(x)."""
+    _, arr_rise, arr_m0, arr_jump, arr_sum = list_ends
+    arr_bend = arr_b * (3.0 * arr_b * arr_jump + 6.0 * arr_m0) + arr_sum
+    arr_terms = arr_rise / arr_h + arr_bend * arr_h / 6.0
+    return arr_terms, (3.0 * arr_a**2 + 3.0 * arr_b**2 + 2.0) * arr_h / 6.0
+
+
+@type_checker
+def _bound_curvature_terms(
+    *,
+    arr_a: NDArray[np.float64],
+    arr_b: NDArray[np.float64],
+    arr_h: NDArray[np.float64],
+    list_ends: list[NDArray[np.float64]],
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Return the term magnitudes and the moment-error gain of S''(x)."""
+    _, _, arr_m0, arr_jump, _ = list_ends
+    return arr_m0 + arr_b * arr_jump, arr_a + arr_b
+
+
+_SPLINE_BOUNDS = {0: _bound_value_terms, 1: _bound_slope_terms, 2: _bound_curvature_terms}
+
+
+@type_checker
+def _bound_spline_error(
+    arr_q: NDArray[np.float64],
+    *,
+    arr_x: NDArray[np.float64],
+    arr_y: NDArray[np.float64],
+    arr_m: NDArray[np.float64],
+    float_moment_error: float,
+    int_derivative: int,
+) -> NDArray[np.float64]:
+    """Bound the evaluation error: rounding of each term plus the effect of the moment error."""
+    arr_i, arr_h, arr_a, arr_b = _spline_terms(arr_x, arr_q=arr_q)
+    arr_m0, arr_m1 = arr_m[arr_i], arr_m[arr_i + 1]
+    arr_terms, arr_gain = _SPLINE_BOUNDS[int_derivative](
+        arr_a=np.asarray(np.abs(arr_a)),
+        arr_b=np.asarray(np.abs(arr_b)),
+        arr_h=np.asarray(arr_h),
+        list_ends=[
+            np.asarray(np.abs(arr_y[arr_i])),
+            np.asarray(np.abs(arr_y[arr_i + 1] - arr_y[arr_i])),
+            np.asarray(np.abs(arr_m0)),
+            np.asarray(np.abs(arr_m1 - arr_m0)),
+            np.asarray(np.abs(2.0 * arr_m0 + arr_m1)),
+        ],
+    )
+    return np.asarray(16.0 * _UNIT_ROUNDOFF * arr_terms + float_moment_error * arr_gain)
+
+
+@type_checker
+def _build_rows_exactly(
+    list_h: list[Fraction],
+    *,
+    list_slope: list[Fraction],
+    tuple_end_slopes: tuple[float, float] | None,
+) -> list[list[Fraction]]:
+    """Return one ``[lower, diagonal, upper, right-hand side]`` row per knot."""
+    list_natural = [Fraction(0), Fraction(1), Fraction(0), Fraction(0)]
+    list_rows = [list(list_natural)]
+    list_rows += [
+        [
+            list_h[i - 1],
+            2 * (list_h[i - 1] + list_h[i]),
+            list_h[i],
+            6 * (list_slope[i] - list_slope[i - 1]),
+        ]
+        for i in range(1, len(list_h))
+    ]
+    list_rows.append(list(list_natural))
+    if tuple_end_slopes is not None:
+        cls_start, cls_end = (Fraction(float(float_end)) for float_end in tuple_end_slopes)
+        list_rows[0] = [Fraction(0), 2 * list_h[0], list_h[0], 6 * (list_slope[0] - cls_start)]
+        cls_rhs = 6 * (cls_end - list_slope[-1])
+        list_rows[-1] = [list_h[-1], 2 * list_h[-1], Fraction(0), cls_rhs]
+    return list_rows
+
+
+@type_checker
+def _eliminate_exactly(list_rows: list[list[Fraction]]) -> list[list[Fraction]]:
+    """Return the rows with the sub-diagonal eliminated."""
+    list_swept = [list_rows[0]]
+    for cls_lower, cls_diag, cls_upper, cls_rhs in list_rows[1:]:
+        cls_factor = cls_lower / list_swept[-1][1]
+        list_swept.append(
+            [
+                cls_lower,
+                cls_diag - cls_factor * list_swept[-1][2],
+                cls_upper,
+                cls_rhs - cls_factor * list_swept[-1][3],
+            ]
+        )
+    return list_swept
+
+
+@type_checker
+def _solve_moments_exactly(
+    list_x: list[Fraction],
+    *,
+    list_y: list[Fraction],
+    tuple_end_slopes: tuple[float, float] | None,
+) -> list[Fraction]:
+    """Solve the spline system for the second derivatives in rational arithmetic."""
+    list_h = [list_x[i + 1] - list_x[i] for i in range(len(list_x) - 1)]
+    list_slope = [(list_y[i + 1] - list_y[i]) / list_h[i] for i in range(len(list_h))]
+    list_swept = _eliminate_exactly(
+        _build_rows_exactly(list_h, list_slope=list_slope, tuple_end_slopes=tuple_end_slopes)
+    )
+    list_m = [list_swept[-1][3] / list_swept[-1][1]]
+    for _, cls_diag, cls_upper, cls_rhs in reversed(list_swept[:-1]):
+        list_m.append((cls_rhs - cls_upper * list_m[-1]) / cls_diag)
+    return list_m[::-1]
+
+
+@type_checker
+def _evaluate_piece_exactly(
+    cls_q: Fraction,
+    *,
+    list_x: list[Fraction],
+    list_y: list[Fraction],
+    list_m: list[Fraction],
+    int_derivative: int,
+) -> Fraction:
+    """Evaluate the cubic piece that holds, or is nearest to, ``cls_q``."""
+    i = min(max(bisect_right(list_x, cls_q) - 1, 0), len(list_x) - 2)
+    cls_h, cls_m0, cls_m1 = list_x[i + 1] - list_x[i], list_m[i], list_m[i + 1]
+    cls_b = (cls_q - list_x[i]) / cls_h
+    cls_a = 1 - cls_b
+    dict_orders = {
+        0: lambda: (
+            cls_a * list_y[i]
+            + cls_b * list_y[i + 1]
+            + ((cls_a**3 - cls_a) * cls_m0 + (cls_b**3 - cls_b) * cls_m1) * cls_h**2 / 6
+        ),
+        1: lambda: (
+            (list_y[i + 1] - list_y[i]) / cls_h
+            + ((3 * cls_b**2 - 1) * cls_m1 - (3 * cls_a**2 - 1) * cls_m0) * cls_h / 6
+        ),
+        2: lambda: cls_a * cls_m0 + cls_b * cls_m1,
+    }
+    return dict_orders[int_derivative]()
+
+
+@type_checker
+def _evaluate_spline_exactly(
+    arr_q: NDArray[np.float64],
+    *,
+    arr_x: NDArray[np.float64],
+    arr_y: NDArray[np.float64],
+    tuple_end_slopes: tuple[float, float] | None,
+    int_derivative: int,
+) -> list[float]:
+    """Solve the spline system and evaluate it in rational arithmetic, then round once."""
+    list_x = [Fraction(float(float_x)) for float_x in arr_x]
+    list_y = [Fraction(float(float_y)) for float_y in arr_y]
+    list_m = _solve_moments_exactly(list_x, list_y=list_y, tuple_end_slopes=tuple_end_slopes)
+    return [
+        _round_fraction(
+            _evaluate_piece_exactly(
+                Fraction(float(float_q)),
+                list_x=list_x,
+                list_y=list_y,
+                list_m=list_m,
+                int_derivative=int_derivative,
+            )
+        )
+        for float_q in arr_q
+    ]
+
+
+@type_checker
+def _find_inaccurate_values(
+    arr_scaled: NDArray[np.float64],
+    *,
+    arr_v: NDArray[np.float64],
+    arr_u: NDArray[np.float64],
+    arr_y: NDArray[np.float64],
+    arr_m: NDArray[np.float64],
+    tuple_end_slopes: tuple[float, float] | None,
+    int_derivative: int,
+) -> NDArray[np.bool_]:
+    """Return the queries whose spline value is not proven accurate."""
+    arr_error = _bound_spline_error(
+        arr_v,
+        arr_x=arr_u,
+        arr_y=arr_y,
+        arr_m=arr_m,
+        float_moment_error=_SMALLEST_NORMAL
+        + _bound_moment_error(arr_u, arr_y=arr_y, arr_m=arr_m, tuple_end_slopes=tuple_end_slopes),
+        int_derivative=int_derivative,
+    )
+    float_data_scale = float(np.max(np.abs(arr_y)) / (arr_u[-1] - arr_u[0]) ** int_derivative)
+    return _is_unproven(
+        arr_scaled, arr_error=arr_error + _SMALLEST_NORMAL, float_scale=float_data_scale
+    )
+
+
+@type_checker
+def _spline_ordinate_exponent(
+    arr_y: NDArray[np.float64], *, arr_slopes: NDArray[np.float64], int_x: int
+) -> int:
+    """Return the exponent that brings both the ordinates and the end rises to about 1.
+
+    A prescribed slope times the knot span is a rise, so it counts like an ordinate.
+    """
+    arr_values = np.concatenate([np.abs(arr_y), np.abs(arr_slopes)])
+    arr_exponents = np.frexp(arr_values)[1]
+    arr_exponents[arr_y.size :] += int_x + 1
+    arr_present = arr_exponents[arr_values != 0.0]
+    int_top = int(np.max(arr_present)) if arr_present.size else 0
+    return _keep_ordinates_exact(arr_y, int_exponent=int_top)
+
+
+@type_checker
+def _attempt_spline(
+    arr_q: NDArray[np.float64],
+    *,
+    arr_x: NDArray[np.float64],
+    arr_y: NDArray[np.float64],
+    str_boundary: str,
+    tuple_end_slopes: tuple[float, float],
+    int_derivative: int,
+    bool_unit_units: bool,
+) -> NDArray[np.float64]:
+    """Evaluate the validated spline, exactly where floating point is not proven accurate."""
+    bool_clamped = str_boundary == "clamped"
+    int_x = _span_exponent(arr_x) - 1
+    if not bool_unit_units and abs(int_x) < _SAFE_SPAN_EXPONENT:
+        int_x = 0
+    arr_slopes = np.asarray(tuple_end_slopes if bool_clamped else (0.0, 0.0), dtype=np.float64)
+    int_y = _spline_ordinate_exponent(arr_y, arr_slopes=arr_slopes, int_x=int_x) * bool_unit_units
+    arr_u, arr_v = _rescale_abscissae(arr_x, arr_q=arr_q, int_exponent=int_x)
+    arr_s, _ = _scale_exactly(arr_y, int_exponent=int_y)
+    arr_scaled_slopes, arr_lost_slopes = _scale_exactly(arr_slopes, int_exponent=int_y - int_x)
+    arr_lost = (
+        _scale_exactly(arr_q, int_exponent=int_x)[1]
+        | np.any(_scale_exactly(arr_x, int_exponent=int_x)[1])
+        | np.any(arr_lost_slopes)
+    )
+    tuple_scaled_slopes = (float(arr_scaled_slopes[0]), float(arr_scaled_slopes[1]))
+    arr_m = _spline_second_derivatives(
+        arr_u, arr_y=arr_s, str_boundary=str_boundary, tuple_end_slopes=tuple_scaled_slopes
+    )
+    arr_scaled = np.asarray(
+        _SPLINE_DERIVATIVE[int_derivative](arr_u, arr_y=arr_s, arr_m=arr_m, arr_q=arr_v)
+    )
+    arr_bad = arr_lost | _find_inaccurate_values(
+        arr_scaled,
+        arr_v=arr_v,
+        arr_u=arr_u,
+        arr_y=arr_s,
+        arr_m=arr_m,
+        tuple_end_slopes=tuple_scaled_slopes if bool_clamped else None,
+        int_derivative=int_derivative,
+    )
+    return _require_finite_result(
+        _replace_inaccurate(
+            np.ldexp(arr_scaled, int_y - int_x * int_derivative),
+            arr_bad=arr_bad,
+            arr_q=arr_q,
+            fn_exact=functools.partial(
+                _evaluate_spline_exactly,
+                arr_x=arr_x,
+                arr_y=arr_y,
+                tuple_end_slopes=tuple_end_slopes if bool_clamped else None,
+                int_derivative=int_derivative,
+            ),
+        )
+    )
+
+
+@type_checker
+def _evaluate_spline(
+    arr_q: NDArray[np.float64],
+    *,
+    arr_x: NDArray[np.float64],
+    arr_y: NDArray[np.float64],
+    str_boundary: str,
+    tuple_end_slopes: tuple[float, float],
+    int_derivative: int,
+) -> NDArray[np.float64]:
+    """Evaluate the validated spline in unit-sized units, else in the units of the data."""
+    if not (np.any(arr_y) or (str_boundary == "clamped" and any(tuple_end_slopes))):
+        return np.zeros(arr_q.shape)
+    fn_attempt = functools.partial(
+        _attempt_spline,
+        arr_q,
+        arr_x=arr_x,
+        arr_y=arr_y,
+        str_boundary=str_boundary,
+        tuple_end_slopes=tuple_end_slopes,
+        int_derivative=int_derivative,
+    )
+    return _retry_on_value_error(
+        functools.partial(fn_attempt, bool_unit_units=True),
+        fn_second=functools.partial(fn_attempt, bool_unit_units=False),
+    )
+
+
+@type_checker
 @np.errstate(over="ignore", invalid="ignore")
 def cubic_spline(
     arr_x: ArrayLike,
@@ -848,7 +1461,9 @@ def cubic_spline(
     str_extrapolation : Extrapolation
         ``"raise"`` (default) fails outside the knot range, ``"clamp"`` evaluates at the
         nearest end knot (values only, rejected with ``int_derivative`` above 0) and
-        ``"extrapolate"`` continues the first or last cubic piece.
+        ``"extrapolate"`` continues the first or last cubic piece. Outside the knots, a value
+        whose floating-point error bound exceeds ``1e-8`` (relative to the larger of it and the
+        data scale) is computed in exact rational arithmetic instead.
 
     Returns
     -------
@@ -861,7 +1476,7 @@ def cubic_spline(
         On malformed or non-finite knots or queries, an unknown boundary, policy or derivative
         order, ``"clamp"`` with ``int_derivative`` above 0, an out-of-range point under
         ``"raise"``, a knot spacing that vanishes against the knot span, moments that
-        overflow binary64, or when evaluating the interpolant overflows binary64 at a query.
+        overflow binary64, or when the value at a query is beyond the binary64 range.
 
     References
     ----------
@@ -887,19 +1502,11 @@ def cubic_spline(
         or bool(np.isfinite([float_slope_start, float_slope_end]).all()),
         str_message="clamped end slopes must be finite",
     )
-    int_exponent = _span_exponent(arr_x_f)
-    if abs(int_exponent) <= _SAFE_SPAN_EXPONENT:
-        int_exponent = 0
-    arr_u, arr_v = _rescale_abscissae(arr_x_f, arr_q=arr_q, int_exponent=int_exponent)
-    arr_m = _spline_second_derivatives(
-        arr_u,
+    return _evaluate_spline(
+        arr_q,
+        arr_x=arr_x_f,
         arr_y=arr_y_f,
         str_boundary=str_boundary,
-        tuple_end_slopes=(
-            float(np.ldexp(float_slope_start, int_exponent)),
-            float(np.ldexp(float_slope_end, int_exponent)),
-        ),
+        tuple_end_slopes=(float_slope_start, float_slope_end),
+        int_derivative=int_derivative,
     )
-    fn_evaluate = _SPLINE_DERIVATIVE[int_derivative]
-    arr_scaled = fn_evaluate(arr_u, arr_y=arr_y_f, arr_m=arr_m, arr_q=arr_v)
-    return _require_finite_result(np.ldexp(arr_scaled, -int_exponent * int_derivative))
