@@ -61,9 +61,14 @@ def test_linear_regression_rounding_noise_coefficient_does_not_abort_the_fit() -
 
 @pytest.mark.filterwarnings("error")
 def test_linear_regression_residual_overflow_raises_without_a_warning() -> None:
-    """A residual beyond ``float64`` is an ``ArithmeticError`` and nothing else."""
+    """A residual beyond ``float64`` is an ``ArithmeticError`` and nothing else.
+
+    The large features keep the coefficient and its standard error representable, so only the
+    residual check can refuse this fit.
+    """
+    cls_model = LinearRegression(bool_intercept=False)
     with pytest.raises(ArithmeticError, match="not representable"):
-        LinearRegression().fit([0, 1, 2], array_y=[1.7e308, -1.7e308, 1.7e308])
+        cls_model.fit([1e10, 1e10, 1e10], array_y=[1.7e308, -1.7e308, 1.7e308])
 
 
 def test_linear_regression_predict_ignores_edits_to_the_result() -> None:
@@ -97,3 +102,67 @@ def test_polynomial_regression_matches_exact_rational_least_squares(
     """
     cls_model = PolynomialRegression(int_degree=2).fit([1, 2, 3, 5, 8], array_y=[2, 3, 7, 20, 70])
     assert getattr(cls_model.result, str_field) == pytest.approx(list_expected, rel=1e-12)
+
+
+def test_linear_regression_standard_error_survives_tiny_residuals() -> None:
+    """Residuals of ``2**-600`` square to zero, and the standard error is still 1."""
+    float_u = 2.0**-600
+    cls_model = LinearRegression(bool_intercept=False)
+    cls_model.fit([float_u, 0, 0], array_y=[1, float_u, -float_u])
+    assert cls_model.result.arr_standard_errors == pytest.approx([1.0], rel=1e-15)
+
+
+@pytest.mark.parametrize("list_x", [[-1, 1, 1, 1, 1], None], ids=["small-x", "large-x"])
+def test_linear_regression_mean_offset_beyond_float64_still_fits(
+    *, list_x: list[float] | None
+) -> None:
+    """The mean lies ``1.6 a`` from the first value, past ``float64``, and ``y`` is exact.
+
+    Parameters
+    ----------
+    list_x : list[float] | None
+        Features; ``None`` uses the observations themselves.
+    """
+    float_a = 3.0 * 2.0**1022
+    arr_y = np.array([-float_a, float_a, float_a, float_a, float_a])
+    arr_x = arr_y if list_x is None else np.array(list_x)
+    cls_model = LinearRegression().fit(arr_x, array_y=arr_y)
+    assert cls_model.predict(arr_x) == pytest.approx(arr_y, rel=1e-15)
+
+
+def test_linear_regression_intercept_far_from_the_data_has_float_spacing() -> None:
+    """An intercept of ``-3e12`` is known to the spacing of ``float64`` there, 4.9e-4."""
+    arr_x = 1e12 + np.arange(4.0)
+    cls_model = LinearRegression().fit(arr_x, array_y=[0, 3, 6, 9])
+    assert cls_model.result.arr_coefficients[0] == pytest.approx(-3e12, abs=4.9e-4, rel=0)
+
+
+def test_linear_regression_predict_survives_an_overflowing_difference() -> None:
+    """``a - (-a)`` exceeds ``float64`` and the prediction is 1."""
+    float_a = 2.0**1023
+    list_x = [-float_a, 0.0, float_a]
+    cls_model = LinearRegression().fit(list_x, array_y=[-1, 0, 1])
+    assert cls_model.predict(list_x) == pytest.approx([-1.0, 0.0, 1.0], abs=1e-15)
+
+
+def test_polynomial_regression_predict_survives_an_overflowing_power() -> None:
+    """``(2**600)**2`` exceeds ``float64`` and ``2**-1000`` times it does not."""
+    float_u = 2.0**-1000
+    cls_model = PolynomialRegression(int_degree=2).fit([-1, 0, 1], array_y=[float_u, 0, float_u])
+    assert cls_model.predict([2.0**600]) == pytest.approx([2.0**200], rel=1e-12)
+
+
+@pytest.mark.filterwarnings("error")
+def test_polynomial_regression_predict_beyond_float64_raises() -> None:
+    """A value that really overflows stays an ``ArithmeticError``."""
+    cls_model = PolynomialRegression(int_degree=2).fit([-1, 0, 1], array_y=[1, 0, 1])
+    with pytest.raises(ArithmeticError, match="not representable"):
+        cls_model.predict([2.0**600])
+
+
+@pytest.mark.filterwarnings("error")
+def test_linear_regression_predict_beyond_float64_raises() -> None:
+    """A value that really overflows stays an ``ArithmeticError``."""
+    cls_model = LinearRegression().fit([0, 1, 2], array_y=[0, 4, 8])
+    with pytest.raises(ArithmeticError, match="not representable"):
+        cls_model.predict([1e308])

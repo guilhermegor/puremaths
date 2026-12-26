@@ -10,7 +10,8 @@ from puremaths._internal.utils.typing import TypeChecker, type_checker
 from puremaths.regression._least_squares import (
     RegressionResult,
     _build_result,
-    _require_finite,
+    _exact,
+    _round_exact,
     _Solution,
     _solve,
 )
@@ -109,7 +110,8 @@ class LinearRegression(metaclass=TypeChecker):
         Returns
         -------
         NDArray[np.float64]
-            One prediction per row, computed about the training means.
+            One prediction per row, computed about the training means. A row whose
+            intermediate values overflow is redone in exact rational arithmetic.
 
         Raises
         ------
@@ -124,17 +126,54 @@ class LinearRegression(metaclass=TypeChecker):
         arr_design = _as_design(array_x)
         _require_width(arr_design, int_width=arr_slopes.size)
         with np.errstate(over="ignore", invalid="ignore"):
-            arr_shifted = (arr_design - cls_solution.arr_origin) - cls_solution.arr_rest
-            arr_predicted = cls_solution.float_origin + (
-                cls_solution.float_rest + (arr_shifted * arr_slopes).sum(axis=1)
+            arr_origin = np.ldexp(cls_solution.arr_origin, cls_solution.arr_first)
+            arr_rest = np.ldexp(cls_solution.arr_rest, cls_solution.arr_first)
+            arr_shifted = (arr_design - arr_origin) - arr_rest
+            arr_predicted = np.ldexp(cls_solution.float_origin, cls_solution.int_y) + (
+                np.ldexp(cls_solution.float_rest, cls_solution.int_y)
+                + (arr_shifted * arr_slopes).sum(axis=1)
             )
-        return _require_finite(arr_predicted)
+        arr_over = ~np.isfinite(arr_predicted)
+        arr_predicted[arr_over] = [
+            _exact_prediction(arr_row, arr_slopes=arr_slopes, cls_solution=cls_solution)
+            for arr_row in arr_design[arr_over]
+        ]
+        return arr_predicted
 
     def _fitted(self) -> tuple[RegressionResult, NDArray[np.float64], _Solution]:
         """Return the fitted state, refusing an unfitted model."""
         if self._tuple_fitted is None:
             raise RuntimeError("call fit before reading the model")
         return self._tuple_fitted
+
+
+@type_checker
+def _exact_prediction(
+    arr_row: NDArray[np.float64], *, arr_slopes: NDArray[np.float64], cls_solution: _Solution
+) -> float:
+    """Return ``mean(y) + (row - means) . slopes`` in exact arithmetic, rounded once."""
+    cls_mean = _exact(cls_solution.float_origin, int_exponent=cls_solution.int_y) + _exact(
+        cls_solution.float_rest, int_exponent=cls_solution.int_y
+    )
+    return _round_exact(
+        cls_mean
+        + sum(
+            _exact(float_slope, int_exponent=0)
+            * (
+                _exact(float_x, int_exponent=0)
+                - _exact(float_origin, int_exponent=int_first)
+                - _exact(float_rest, int_exponent=int_first)
+            )
+            for float_x, float_slope, float_origin, float_rest, int_first in zip(
+                arr_row,
+                arr_slopes,
+                cls_solution.arr_origin,
+                cls_solution.arr_rest,
+                cls_solution.arr_first,
+                strict=True,
+            )
+        )
+    )
 
 
 @type_checker

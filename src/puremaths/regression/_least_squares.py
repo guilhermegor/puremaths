@@ -13,6 +13,7 @@ References
 """
 
 from dataclasses import dataclass
+from fractions import Fraction
 import math
 
 import numpy as np
@@ -69,12 +70,15 @@ class _Solution(metaclass=TypeChecker):
         The observations in working units, centred when there is an intercept.
     arr_residuals : NDArray[np.float64]
         The residuals in working units.
+    arr_first : NDArray[np.int64]
+        The power of two dividing ``arr_origin`` and ``arr_rest``.
     arr_origin : NDArray[np.float64]
-        The first row in data units, zero without an intercept.
+        The first row in units of ``2**arr_first``, zero without an intercept.
     arr_rest : NDArray[np.float64]
-        The column means about ``arr_origin``, kept apart so that no digits are lost.
+        The column means about ``arr_origin``, kept apart so that no digits are lost. In data
+        units this offset can exceed ``float64``.
     float_origin : float
-        The first observation in data units, zero without an intercept.
+        The first observation in units of ``2**int_y``, zero without an intercept.
     float_rest : float
         The mean observation about ``float_origin``.
     """
@@ -85,6 +89,7 @@ class _Solution(metaclass=TypeChecker):
     int_y: int
     arr_observed: NDArray[np.float64]
     arr_residuals: NDArray[np.float64]
+    arr_first: NDArray[np.int64]
     arr_origin: NDArray[np.float64]
     arr_rest: NDArray[np.float64]
     float_origin: float
@@ -135,6 +140,21 @@ def _scale_estimate(
 
 
 @type_checker
+def _exact(float_value: float, *, int_exponent: int) -> Fraction:
+    """Return ``float_value * 2**int_exponent`` as an exact rational, which never overflows."""
+    return Fraction(float(float_value)) * Fraction(2) ** int(int_exponent)
+
+
+@type_checker
+def _round_exact(cls_value: Fraction) -> float:
+    """Return the nearest ``float64``, refusing a value beyond its range."""
+    try:
+        return float(cls_value)
+    except OverflowError as cls_error:
+        raise ArithmeticError("a result is not representable in float64") from cls_error
+
+
+@type_checker
 def _exponents(arr_values: NDArray[np.float64]) -> NDArray[np.int64]:
     """Return, per column, ``e`` with the largest ``|value| * 2**-e`` in ``[0.5, 1)``."""
     return np.asarray(np.frexp(np.abs(arr_values).max(axis=0))[1], dtype=np.int64)
@@ -146,14 +166,15 @@ def _equilibrate(
 ) -> tuple[
     NDArray[np.float64],
     NDArray[np.int64],
+    NDArray[np.int64],
     NDArray[np.float64],
     NDArray[np.float64],
     NDArray[np.float64],
 ]:
     """Scale and centre the columns.
 
-    Returns the columns, their shifts, the first row and the means about it (both in units of the
-    first power of two), and the rounding level of each column: the factor
+    Returns the columns, their shifts, the first power of two, the first row and the means about
+    it (both in units of that power), and the rounding level of each column: the factor
     ``max|x| / max|x - mean|`` by which an offset magnifies the rounding already in the data, or 1
     without an intercept.
     """
@@ -169,8 +190,9 @@ def _equilibrate(
     return (
         np.ldexp(arr_centred, -arr_second),
         arr_first + arr_second,
-        np.ldexp(arr_origin, arr_first),
-        np.ldexp(arr_mean, arr_first),
+        arr_first,
+        arr_origin,
+        arr_mean,
         np.where(bool_intercept, np.maximum(arr_ratio, 1.0), 1.0),
     )
 
@@ -360,7 +382,7 @@ def _solve(
     """Fit ``y`` on the columns of ``arr_design``, a finite non-empty 2-D array."""
     int_n = arr_y.size
     _require_shape(arr_design, int_n=int_n, int_parameters=arr_design.shape[1] + bool_intercept)
-    arr_scaled, arr_shift, arr_origin, arr_rest, arr_level = _equilibrate(
+    arr_scaled, arr_shift, arr_first, arr_origin, arr_rest, arr_level = _equilibrate(
         arr_design, bool_intercept=bool_intercept
     )
     arr_observed, float_origin, float_offset, int_y = _centre_target(
@@ -373,7 +395,7 @@ def _solve(
         arr_params, arr_root = _add_intercept(
             arr_params,
             arr_root=arr_root,
-            arr_means=np.ldexp(arr_origin + arr_rest, -arr_shift),
+            arr_means=np.ldexp(arr_origin + arr_rest, arr_first - arr_shift),
             float_mean=float_origin + float_offset,
             int_n=int_n,
         )
@@ -385,10 +407,11 @@ def _solve(
         int_y=int_y,
         arr_observed=arr_observed,
         arr_residuals=arr_residuals,
+        arr_first=arr_first,
         arr_origin=arr_origin,
         arr_rest=arr_rest,
-        float_origin=float(np.ldexp(float_origin, int_y)),
-        float_rest=float(np.ldexp(float_offset, int_y)),
+        float_origin=float_origin,
+        float_rest=float_offset,
     )
 
 
@@ -405,14 +428,20 @@ def _score(cls_solution: _Solution, *, arr_y: NDArray[np.float64]) -> float | No
 def _standard_errors(
     cls_solution: _Solution, *, arr_root: NDArray[np.float64], arr_exponents: NDArray[np.int64]
 ) -> NDArray[np.float64] | None:
-    """Return ``s * ||root row||`` in data units, or ``None`` without degrees of freedom."""
+    """Return ``s * ||root row||`` in data units, or ``None`` without degrees of freedom.
+
+    The residuals are divided by a power of two before being squared, so tiny ones do not
+    become zero.
+    """
     int_dof = cls_solution.arr_residuals.size - arr_root.shape[0]
     if int_dof == 0:
         return None
-    float_variance = float((cls_solution.arr_residuals**2).sum(axis=0)) / int_dof
+    int_residual = int(_exponents(cls_solution.arr_residuals))
+    arr_unit = np.ldexp(cls_solution.arr_residuals, -int_residual)
+    float_variance = float((arr_unit**2).sum(axis=0)) / int_dof
     return _scale_estimate(
         math.sqrt(float_variance) * np.sqrt((arr_root**2).sum(axis=1)),
-        arr_exponents=arr_exponents,
+        arr_exponents=arr_exponents + int_residual,
     )
 
 
