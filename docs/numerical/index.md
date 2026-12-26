@@ -5,5 +5,6 @@ Approximating methods written by hand: interpolation, root finding, differentiat
 | Page | Contents |
 |---|---|
 | [Interpolation](interpolation.md) | Linear, Lagrange, Newton divided differences, natural cubic spline |
+| [Curve interpolation](curve_interpolation.md) | Log-linear (flat forward) and monotone cubic (PCHIP) |
 | [Root finding](root_finding.md) | Bisection, Newton–Raphson, secant, Brent, multivariate Newton |
 | [Differentiation](differentiation.md) | Forward, backward, central and second differences, Richardson extrapolation |
