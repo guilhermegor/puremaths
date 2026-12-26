@@ -1,8 +1,10 @@
 """Hyndman-Fan quantile types against reference values for ``[3, 1, 4, 1, 5, 9, 2, 6]``."""
 
+import math
+
 import pytest
 
-from puremaths.statistics.descriptive.quantiles import quantile
+from puremaths.statistics.descriptive.quantiles import ecdf, quantile
 
 
 LIST_SAMPLE = [3, 1, 4, 1, 5, 9, 2, 6]
@@ -84,3 +86,37 @@ def test_quantile_rejects_bad_arguments(*, float_q: float, int_type: int) -> Non
     """
     with pytest.raises(ValueError, match="must"):
         quantile(LIST_SAMPLE, float_q=float_q, int_type=int_type)
+
+
+@pytest.mark.parametrize(
+    ("float_x", "float_expected"),
+    [(0.0, 0.0), (1.0, 0.25), (4.5, 0.625), (9.0, 1.0), (math.inf, 1.0)],
+)
+def test_ecdf_counts_the_share_at_or_below(float_x: float, *, float_expected: float) -> None:
+    """Ties count, and the value at an observation includes it.
+
+    Parameters
+    ----------
+    float_x : float
+        The point.
+    float_expected : float
+        The share of the sample at or below it.
+    """
+    assert ecdf(LIST_SAMPLE, float_x=float_x) == float_expected
+
+
+@pytest.mark.parametrize(
+    ("list_sample", "float_x"), [([1.0], math.nan), ([], 0.0), ([math.nan], 0.0)]
+)
+def test_ecdf_rejects_bad_input(list_sample: list[float], *, float_x: float) -> None:
+    """A NaN point, an empty sample or a NaN observation raises.
+
+    Parameters
+    ----------
+    list_sample : list[float]
+        The sample.
+    float_x : float
+        The point.
+    """
+    with pytest.raises(ValueError, match="NaN|non-empty"):
+        ecdf(list_sample, float_x=float_x)

@@ -1,4 +1,4 @@
-"""Sample quantiles for the nine Hyndman-Fan definitions, selected by quickselect."""
+"""Sample quantiles (nine Hyndman-Fan definitions, by quickselect) and the empirical cdf."""
 
 from collections.abc import Callable
 import math
@@ -128,3 +128,38 @@ def quantile(array_input: ArrayLike, *, float_q: float, int_type: int = 7) -> fl
         return float_lower
     float_upper = select_kth(array_sample, int_k=min(max(int_j + 1, 1), int_last + 1) - 1)
     return _interpolate(float_lower, float_upper=float_upper, float_weight=float_weight)
+
+
+@type_checker
+def ecdf(array_sample: ArrayLike, *, float_x: float) -> float:
+    r"""Return the empirical cdf of the sample at ``float_x``, :math:`\#\{x_i \le x\} / n` [1]_.
+
+    The inverse of the type 1 quantile. One pass over the sample, O(n) time and memory.
+
+    Parameters
+    ----------
+    array_sample : ArrayLike
+        A non-empty one-dimensional sample of finite values.
+    float_x : float
+        The point at which to evaluate; the infinities are allowed.
+
+    Returns
+    -------
+    float
+        The share of observations at or below ``float_x``.
+
+    Raises
+    ------
+    ValueError
+        If the sample is invalid or ``float_x`` is NaN.
+
+    References
+    ----------
+    .. [1] HYNDMAN, R. J.; FAN, Y. Sample quantiles in statistical packages.
+       *The American Statistician*, v. 50, n. 4, p. 361-365, 1996.
+       DOI 10.1080/00031305.1996.10473566.
+    """
+    if math.isnan(float_x):
+        raise ValueError("float_x must not be NaN")
+    arr_sample = as_sample(array_sample)
+    return float(np.sum(arr_sample <= float_x)) / arr_sample.size
