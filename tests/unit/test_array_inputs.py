@@ -287,6 +287,8 @@ DICT_ARGUMENTS = {
     "float_slope_start": 1.0,
     "float_slope_end": 1.0,
     "func": math.exp,
+    "order": 3,
+    "n": 10,
     "array_input": ARRAY_DATA,
     "array_x": ARRAY_DATA,
     "array_y": ARRAY_DATA**2,
