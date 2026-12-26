@@ -27,6 +27,8 @@ DICT_SHAPE_OVERRIDES = {
     ("matrix_multiply", "arr_right"): "square",
     ("solve", "arr_coefficients"): "square",
     ("solve", "arr_constants"): "pair",
+    ("gauss_newton", "p0"): "pair",
+    ("levenberg_marquardt", "p0"): "pair",
 }
 DICT_VECTORS = {
     "tuple": tuple(LIST_VECTOR),
@@ -138,7 +140,10 @@ LIST_FUNCTIONS = [func for func in LIST_PUBLIC if _array_parameters(func)]
 LIST_PARAMETERS = [(func, name) for func in LIST_FUNCTIONS for name in _array_parameters(func)]
 
 
-DICT_CALLBACKS = {"func": lambda v: (v - 1.0) * (v - 4.0)}
+DICT_CALLBACKS = {
+    "func": lambda v: (v - 1.0) * (v - 4.0),
+    "model": lambda x, p: p[0] + p[1] * x,
+}
 
 
 def _call(func: Callable[..., object], *, dict_values: dict[str, object]) -> object:
@@ -164,7 +169,7 @@ def _call(func: Callable[..., object], *, dict_values: dict[str, object]) -> obj
     } | _separate_predictions(dict_values)
     str_first = next(iter(cls_signature.parameters))
     cls_result = func(dict_all.pop(str_first), **dict_all)
-    return getattr(cls_result, "root", cls_result)
+    return getattr(cls_result, "root", getattr(cls_result, "parameters", cls_result))
 
 
 def _samples(func: Callable[..., object], *, str_container: str) -> dict[str, object]:

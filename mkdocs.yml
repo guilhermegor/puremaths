@@ -16,6 +16,7 @@ nav:
           - numerical/index.md
           - Interpolation: numerical/interpolation.md
           - Root finding: numerical/root_finding.md
+          - Nonlinear least squares: numerical/least_squares.md
           - Differentiation: numerical/differentiation.md
       - Probability:
           - probability/index.md
