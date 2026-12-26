@@ -25,6 +25,8 @@ nav:
               - Discrete distribution: probability/interface/discrete_distribution.md
               - Finite discrete distribution: probability/interface/finite_discrete_distribution.md
               - Continuous distribution: probability/interface/continuous_distribution.md
+          - Continuous distributions:
+              - Normal: probability/continuous/normal.md
           - Discrete distributions:
               - Bernoulli: probability/discrete/bernoulli.md
               - Binomial: probability/discrete/binomial.md
