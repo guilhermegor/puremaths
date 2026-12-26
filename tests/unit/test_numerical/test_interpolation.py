@@ -1,6 +1,7 @@
 """Interpolation: linear, nearest, Lagrange, Newton and cubic spline, hand-derived values."""
 
 from collections.abc import Callable
+import contextlib
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -1217,3 +1218,63 @@ def test_newton_divided_differences_huge_knots_emit_no_warning() -> None:
     """Knots whose difference overflows are handled without a warning."""
     arr_coef = newton_divided_differences([-1e308, 1e308], arr_y=[0.0, 1.0])
     assert arr_coef.tolist() == [0.0, 5e-309]
+
+
+def test_cubic_spline_knot_curvature_survives_a_huge_neighbouring_ordinate() -> None:
+    """A 1e-25 ordinate beside 1e300 keeps its full precision."""
+    arr_out = cubic_spline(
+        [0.0, 1e-162, 2e-162, 1.0],
+        arr_y=[0.0, 1e-25, 0.0, 1e300],
+        arr_x_new=1e-162,
+        int_derivative=2,
+    )
+    assert arr_out == pytest.approx(-1.05e300)
+
+
+def test_cubic_spline_inside_queries_never_take_the_exact_path(
+    *, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On 2000 rough knots the curvature at every knot and between them is floating point.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Replaces the exact evaluator with a recorder.
+    """
+    list_calls: list[int] = []
+    monkeypatch.setattr(
+        interpolation, "_evaluate_spline_exactly", lambda arr_q, **_: list_calls.append(arr_q.size)
+    )
+    arr_x = np.linspace(0.0, 1.0, 2000)
+    arr_y = np.where(np.arange(2000) % 2, -1.0, 1.0)
+    cubic_spline(
+        arr_x, arr_y=arr_y, arr_x_new=np.append(arr_x, arr_x[:-1] + 1e-4), int_derivative=2
+    )
+    assert not list_calls
+
+
+def test_newton_interpolation_overflow_runs_the_exact_path_once(
+    *, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A value that overflows is computed exactly at most once before it is refused.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Replaces the exact evaluator with a recorder.
+    """
+    list_calls: list[int] = []
+    monkeypatch.setattr(
+        interpolation,
+        "_evaluate_polynomial_exactly",
+        lambda arr_q, **_: list_calls.append(arr_q.size) or [np.inf],
+    )
+    with contextlib.suppress(ValueError):
+        newton_interpolation([0.0, 1.0, 2.0], arr_y=[0.0, 1.0, 0.0], arr_x_new=1e200)
+    assert list_calls == [1]
+
+
+def test_cubic_spline_inside_the_knots_keeps_moments_that_would_underflow() -> None:
+    """Curvature ``y / h**2 = 1e-370`` is below ``float64``; the value is ``0.6875 y``."""
+    arr_out = cubic_spline([0.0, 1e40, 2e40], arr_y=[0.0, 1e-290, 0.0], arr_x_new=5e39)
+    assert arr_out == pytest.approx(6.875e-291, rel=1e-12, abs=0.0)

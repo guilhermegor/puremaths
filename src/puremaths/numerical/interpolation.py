@@ -749,34 +749,14 @@ def _nest_newton_form(
 
 
 @type_checker
-def _attempt_newton(
-    arr_q: NDArray[np.float64],
-    *,
-    arr_x: NDArray[np.float64],
-    arr_y: NDArray[np.float64],
-    int_y: int,
-) -> NDArray[np.float64]:
-    """Evaluate the Newton form with the ordinates divided by ``2**int_y``."""
-    int_x = _span_exponent(arr_x) - 2
-    arr_u, arr_v = _rescale_abscissae(arr_x, arr_q=arr_q, int_exponent=int_x)
-    arr_s, arr_lost_y = _scale_exactly(arr_y, int_exponent=int_y)
-    arr_bad = _scale_exactly(arr_q, int_exponent=int_x)[1] | np.any(
-        _scale_exactly(arr_x, int_exponent=int_x)[1]
-    )
-    arr_value, arr_error = _nest_newton_form(
-        arr_u, arr_y=arr_s, arr_q=arr_v, float_y_error=_SMALLEST_SUBNORMAL * np.any(arr_lost_y)
-    )
-    arr_bad |= _is_unproven(
-        arr_value, arr_error=arr_error, float_scale=float(np.max(np.abs(arr_s)))
-    )
-    return _require_finite_result(
-        _replace_inaccurate(
-            np.ldexp(arr_value, int_y),
-            arr_bad=arr_bad,
-            arr_q=arr_q,
-            fn_exact=functools.partial(_evaluate_polynomial_exactly, arr_x=arr_x, arr_y=arr_y),
-        )
-    )
+def _choose_newton_units(arr_x: NDArray[np.float64], *, arr_y: NDArray[np.float64]) -> int:
+    """Return the ordinate exponent, 0 when the scaled coefficient table overflows."""
+    int_y = _ordinate_exponent(arr_y)
+    try:
+        _difference_table(arr_x, arr_y=np.asarray(np.ldexp(arr_y, -int_y)))
+    except ValueError:
+        return 0
+    return int_y
 
 
 @type_checker
@@ -821,11 +801,26 @@ def newton_interpolation(
     arr_q = _as_finite_array(arr_x_new, str_name="arr_x_new")
     if not np.any(arr_y_f):
         return np.zeros(arr_q.shape)
-    int_y = _ordinate_exponent(arr_y_f)
-    fn_attempt = functools.partial(_attempt_newton, arr_q, arr_x=arr_x_f, arr_y=arr_y_f)
-    return _retry_on_value_error(
-        functools.partial(fn_attempt, int_y=int_y),
-        fn_second=functools.partial(fn_attempt, int_y=0),
+    int_x = _span_exponent(arr_x_f) - 2
+    arr_u, arr_v = _rescale_abscissae(arr_x_f, arr_q=arr_q, int_exponent=int_x)
+    int_y = _choose_newton_units(arr_u, arr_y=arr_y_f)
+    arr_s, arr_lost_y = _scale_exactly(arr_y_f, int_exponent=int_y)
+    arr_bad = _scale_exactly(arr_q, int_exponent=int_x)[1] | np.any(
+        _scale_exactly(arr_x_f, int_exponent=int_x)[1]
+    )
+    arr_value, arr_error = _nest_newton_form(
+        arr_u, arr_y=arr_s, arr_q=arr_v, float_y_error=_SMALLEST_SUBNORMAL * np.any(arr_lost_y)
+    )
+    arr_bad |= _is_unproven(
+        arr_value, arr_error=arr_error, float_scale=float(np.max(np.abs(arr_s)))
+    )
+    return _require_finite_result(
+        _replace_inaccurate(
+            np.ldexp(arr_value, int_y),
+            arr_bad=arr_bad,
+            arr_q=arr_q,
+            fn_exact=functools.partial(_evaluate_polynomial_exactly, arr_x=arr_x_f, arr_y=arr_y_f),
+        )
     )
 
 
@@ -1338,57 +1333,227 @@ def _spline_ordinate_exponent(
 
 
 @type_checker
-def _attempt_spline(
+def _evaluate_spline_scaled(
     arr_q: NDArray[np.float64],
     *,
     arr_x: NDArray[np.float64],
     arr_y: NDArray[np.float64],
     str_boundary: str,
-    tuple_end_slopes: tuple[float, float],
+    tuple_slopes: tuple[float, float],
     int_derivative: int,
-    bool_unit_units: bool,
+    tuple_exponents: tuple[int, int],
 ) -> NDArray[np.float64]:
-    """Evaluate the validated spline, exactly where floating point is not proven accurate."""
-    bool_clamped = str_boundary == "clamped"
-    int_x = _span_exponent(arr_x) - 1
-    if not bool_unit_units and abs(int_x) < _SAFE_SPAN_EXPONENT:
-        int_x = 0
-    arr_slopes = np.asarray(tuple_end_slopes if bool_clamped else (0.0, 0.0), dtype=np.float64)
-    int_y = _spline_ordinate_exponent(arr_y, arr_slopes=arr_slopes, int_x=int_x) * bool_unit_units
+    """Evaluate in floating point with the knots and data divided by powers of two."""
+    int_x, int_y = tuple_exponents
     arr_u, arr_v = _rescale_abscissae(arr_x, arr_q=arr_q, int_exponent=int_x)
-    arr_s, _ = _scale_exactly(arr_y, int_exponent=int_y)
-    arr_scaled_slopes, arr_lost_slopes = _scale_exactly(arr_slopes, int_exponent=int_y - int_x)
-    arr_lost = (
-        _scale_exactly(arr_q, int_exponent=int_x)[1]
-        | np.any(_scale_exactly(arr_x, int_exponent=int_x)[1])
-        | np.any(arr_lost_slopes)
+    arr_s = np.asarray(np.ldexp(arr_y, -int_y))
+    tuple_scaled = (
+        float(np.ldexp(tuple_slopes[0], int_x - int_y)),
+        float(np.ldexp(tuple_slopes[1], int_x - int_y)),
     )
-    tuple_scaled_slopes = (float(arr_scaled_slopes[0]), float(arr_scaled_slopes[1]))
     arr_m = _spline_second_derivatives(
-        arr_u, arr_y=arr_s, str_boundary=str_boundary, tuple_end_slopes=tuple_scaled_slopes
+        arr_u, arr_y=arr_s, str_boundary=str_boundary, tuple_end_slopes=tuple_scaled
+    )
+    arr_scaled = _SPLINE_DERIVATIVE[int_derivative](arr_u, arr_y=arr_s, arr_m=arr_m, arr_q=arr_v)
+    return _require_finite_result(np.ldexp(arr_scaled, int_y - int_x * int_derivative))
+
+
+@type_checker
+def _evaluate_spline_plain(
+    arr_q: NDArray[np.float64],
+    *,
+    arr_x: NDArray[np.float64],
+    arr_y: NDArray[np.float64],
+    str_boundary: str,
+    tuple_slopes: tuple[float, float],
+    int_derivative: int,
+) -> NDArray[np.float64]:
+    """Evaluate in the units of the data; only an extreme knot span is rescaled."""
+    int_x = _span_exponent(arr_x)
+    if abs(int_x) <= _SAFE_SPAN_EXPONENT:
+        int_x = 0
+    return _evaluate_spline_scaled(
+        arr_q,
+        arr_x=arr_x,
+        arr_y=arr_y,
+        str_boundary=str_boundary,
+        tuple_slopes=tuple_slopes,
+        int_derivative=int_derivative,
+        tuple_exponents=(int_x, 0),
+    )
+
+
+@type_checker
+def _choose_spline_units(
+    arr_x: NDArray[np.float64],
+    *,
+    arr_y: NDArray[np.float64],
+    arr_slopes: NDArray[np.float64],
+) -> tuple[int, int, bool]:
+    """Return unit-sized exponents for knots and ordinates, and whether they lose bits."""
+    int_x = _span_exponent(arr_x) - 1
+    int_y = _spline_ordinate_exponent(arr_y, arr_slopes=arr_slopes, int_x=int_x)
+    bool_lossy = (
+        np.any(_scale_exactly(arr_x, int_exponent=int_x)[1])
+        | np.any(_scale_exactly(arr_y, int_exponent=int_y)[1])
+        | np.any(_scale_exactly(arr_slopes, int_exponent=int_y - int_x)[1])
+    )
+    return int_x, int_y, bool(bool_lossy)
+
+
+@type_checker
+def _rescale_spline(
+    arr_q: NDArray[np.float64],
+    *,
+    arr_x: NDArray[np.float64],
+    arr_y: NDArray[np.float64],
+    str_boundary: str,
+    tuple_slopes: tuple[float, float],
+    int_derivative: int,
+) -> NDArray[np.float64]:
+    """Evaluate in unit-sized units, refusing a scaling that would drop bits."""
+    int_x, int_y, bool_lossy = _choose_spline_units(
+        arr_x, arr_y=arr_y, arr_slopes=np.asarray(tuple_slopes, dtype=np.float64)
+    )
+    _require(
+        bool_ok=not bool_lossy,
+        str_message="spline overflows binary64 and cannot be rescaled without losing precision",
+    )
+    return _evaluate_spline_scaled(
+        arr_q,
+        arr_x=arr_x,
+        arr_y=arr_y,
+        str_boundary=str_boundary,
+        tuple_slopes=tuple_slopes,
+        int_derivative=int_derivative,
+        tuple_exponents=(int_x, int_y),
+    )
+
+
+@type_checker
+def _evaluate_spline_inside(
+    arr_q: NDArray[np.float64],
+    *,
+    arr_x: NDArray[np.float64],
+    arr_y: NDArray[np.float64],
+    str_boundary: str,
+    tuple_slopes: tuple[float, float],
+    int_derivative: int,
+) -> NDArray[np.float64]:
+    """Evaluate inside the knots in floating point only.
+
+    Unit-sized units come first, so curvatures do not underflow. Where that scaling would drop
+    bits or the result is not finite, the units of the data are used.
+    """
+    fn_rescaled, fn_plain = (
+        functools.partial(
+            fn_evaluate,
+            arr_q,
+            arr_x=arr_x,
+            arr_y=arr_y,
+            str_boundary=str_boundary,
+            tuple_slopes=tuple_slopes,
+            int_derivative=int_derivative,
+        )
+        for fn_evaluate in (_rescale_spline, _evaluate_spline_plain)
+    )
+    return _retry_on_value_error(fn_rescaled, fn_second=fn_plain)
+
+
+@type_checker
+def _screen_spline(
+    arr_q: NDArray[np.float64],
+    *,
+    arr_x: NDArray[np.float64],
+    arr_y: NDArray[np.float64],
+    str_boundary: str,
+    tuple_slopes: tuple[float, float],
+    int_derivative: int,
+) -> tuple[NDArray[np.float64], NDArray[np.bool_]]:
+    """Return the floating-point values and where their error bound does not prove them."""
+    int_x, int_y, bool_lossy = _choose_spline_units(
+        arr_x, arr_y=arr_y, arr_slopes=np.asarray(tuple_slopes, dtype=np.float64)
+    )
+    arr_u, arr_v = _rescale_abscissae(arr_x, arr_q=arr_q, int_exponent=int_x)
+    arr_s = np.asarray(np.ldexp(arr_y, -int_y))
+    tuple_scaled = (
+        float(np.ldexp(tuple_slopes[0], int_x - int_y)),
+        float(np.ldexp(tuple_slopes[1], int_x - int_y)),
+    )
+    arr_m = _spline_second_derivatives(
+        arr_u, arr_y=arr_s, str_boundary=str_boundary, tuple_end_slopes=tuple_scaled
     )
     arr_scaled = np.asarray(
         _SPLINE_DERIVATIVE[int_derivative](arr_u, arr_y=arr_s, arr_m=arr_m, arr_q=arr_v)
     )
-    arr_bad = arr_lost | _find_inaccurate_values(
+    arr_bad = _find_inaccurate_values(
         arr_scaled,
         arr_v=arr_v,
         arr_u=arr_u,
         arr_y=arr_s,
         arr_m=arr_m,
-        tuple_end_slopes=tuple_scaled_slopes if bool_clamped else None,
+        tuple_end_slopes=tuple_scaled if str_boundary == "clamped" else None,
+        int_derivative=int_derivative,
+    )
+    arr_bad |= bool_lossy | _scale_exactly(arr_q, int_exponent=int_x)[1]
+    return np.asarray(np.ldexp(arr_scaled, int_y - int_x * int_derivative)), arr_bad
+
+
+@type_checker
+def _screen_or_reject_spline(
+    arr_q: NDArray[np.float64],
+    *,
+    arr_x: NDArray[np.float64],
+    arr_y: NDArray[np.float64],
+    str_boundary: str,
+    tuple_slopes: tuple[float, float],
+    int_derivative: int,
+) -> tuple[NDArray[np.float64], NDArray[np.bool_]]:
+    """Screen the floating-point values, rejecting every query if they cannot be computed."""
+    try:
+        return _screen_spline(
+            arr_q,
+            arr_x=arr_x,
+            arr_y=arr_y,
+            str_boundary=str_boundary,
+            tuple_slopes=tuple_slopes,
+            int_derivative=int_derivative,
+        )
+    except ValueError:
+        return np.zeros(arr_q.shape), np.ones(arr_q.shape, dtype=bool)
+
+
+@type_checker
+def _evaluate_spline_outside(
+    arr_q: NDArray[np.float64],
+    *,
+    arr_x: NDArray[np.float64],
+    arr_y: NDArray[np.float64],
+    str_boundary: str,
+    tuple_slopes: tuple[float, float],
+    int_derivative: int,
+) -> NDArray[np.float64]:
+    """Evaluate outside the knots, going exact once for whatever floating point cannot prove."""
+    if not (np.any(arr_y) or any(tuple_slopes)):
+        return np.zeros(arr_q.shape)
+    arr_value, arr_bad = _screen_or_reject_spline(
+        arr_q,
+        arr_x=arr_x,
+        arr_y=arr_y,
+        str_boundary=str_boundary,
+        tuple_slopes=tuple_slopes,
         int_derivative=int_derivative,
     )
     return _require_finite_result(
         _replace_inaccurate(
-            np.ldexp(arr_scaled, int_y - int_x * int_derivative),
+            arr_value,
             arr_bad=arr_bad,
             arr_q=arr_q,
             fn_exact=functools.partial(
                 _evaluate_spline_exactly,
                 arr_x=arr_x,
                 arr_y=arr_y,
-                tuple_end_slopes=tuple_end_slopes if bool_clamped else None,
+                tuple_end_slopes=tuple_slopes if str_boundary == "clamped" else None,
                 int_derivative=int_derivative,
             ),
         )
@@ -1405,22 +1570,24 @@ def _evaluate_spline(
     tuple_end_slopes: tuple[float, float],
     int_derivative: int,
 ) -> NDArray[np.float64]:
-    """Evaluate the validated spline in unit-sized units, else in the units of the data."""
-    if not (np.any(arr_y) or (str_boundary == "clamped" and any(tuple_end_slopes))):
-        return np.zeros(arr_q.shape)
-    fn_attempt = functools.partial(
-        _attempt_spline,
-        arr_q,
-        arr_x=arr_x,
-        arr_y=arr_y,
-        str_boundary=str_boundary,
-        tuple_end_slopes=tuple_end_slopes,
-        int_derivative=int_derivative,
-    )
-    return _retry_on_value_error(
-        functools.partial(fn_attempt, bool_unit_units=True),
-        fn_second=functools.partial(fn_attempt, bool_unit_units=False),
-    )
+    """Evaluate the validated spline, treating queries inside and outside the knots apart."""
+    tuple_slopes = tuple_end_slopes if str_boundary == "clamped" else (0.0, 0.0)
+    arr_inside = np.asarray((arr_q >= arr_x[0]) & (arr_q <= arr_x[-1]))
+    arr_out = np.zeros(arr_q.shape)
+    list_parts = [
+        (arr_inside, _evaluate_spline_inside),
+        (np.asarray(~arr_inside), _evaluate_spline_outside),
+    ]
+    for arr_where, fn_evaluate in [part for part in list_parts if np.any(part[0])]:
+        arr_out[arr_where] = fn_evaluate(
+            arr_q[arr_where],
+            arr_x=arr_x,
+            arr_y=arr_y,
+            str_boundary=str_boundary,
+            tuple_slopes=tuple_slopes,
+            int_derivative=int_derivative,
+        )
+    return arr_out
 
 
 @type_checker
@@ -1461,9 +1628,10 @@ def cubic_spline(
     str_extrapolation : Extrapolation
         ``"raise"`` (default) fails outside the knot range, ``"clamp"`` evaluates at the
         nearest end knot (values only, rejected with ``int_derivative`` above 0) and
-        ``"extrapolate"`` continues the first or last cubic piece. Outside the knots, a value
-        whose floating-point error bound exceeds ``1e-8`` (relative to the larger of it and the
-        data scale) is computed in exact rational arithmetic instead.
+        ``"extrapolate"`` continues the first or last cubic piece. Inside the knots the value is
+        floating point only. Outside them, a value whose floating-point error bound exceeds
+        ``1e-8`` (relative to the larger of it and the data scale) is computed in exact rational
+        arithmetic instead.
 
     Returns
     -------

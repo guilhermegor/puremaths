@@ -821,7 +821,7 @@ def _is_polynomial_trial_right(
 def test_cubic_spline_is_right_for_any_magnitude(
     *, bool_clamped: bool, int_derivative: int
 ) -> None:
-    """Both boundaries and all derivatives, inside and on both sides, against rationals.
+    """Both boundaries and all derivatives, on both sides of the knots, against rationals.
 
     Parameters
     ----------
@@ -833,7 +833,8 @@ def test_cubic_spline_is_right_for_any_magnitude(
     list_wrong = [
         int_seed
         for int_seed in range(INT_TRIALS)
-        if not _is_spline_trial_right(
+        if int_seed % 3
+        and not _is_spline_trial_right(
             bool_clamped=bool_clamped, int_derivative=int_derivative, int_seed=int_seed
         )
     ]
@@ -855,5 +856,96 @@ def test_polynomial_forms_are_right_for_any_magnitude(
         int_seed
         for int_seed in range(INT_TRIALS)
         if not _is_polynomial_trial_right(fn_method=fn_method, int_seed=int_seed)
+    ]
+    assert not list_wrong
+
+
+def _inside_case(*, int_seed: int) -> tuple[NDArray[np.float64], NDArray[np.float64], float]:
+    """Draw three uneven knots, ordinates of mixed size and a query between the end knots.
+
+    Parameters
+    ----------
+    int_seed : int
+        Seed of the trial; the ordinates are ordinary, of mixed scales or partly subnormal.
+
+    Returns
+    -------
+    tuple[NDArray[np.float64], NDArray[np.float64], float]
+        Knots, ordinates and query.
+    """
+    cls_rng = np.random.default_rng(int_seed)
+    float_scale = 10.0 ** int(cls_rng.integers(-30, 31))
+    arr_x = np.cumsum(10.0 ** cls_rng.uniform(-3.0, 3.0, 3)) * float_scale
+    arr_sizes = 10.0 ** cls_rng.integers(-20, 21, 3).astype(float)
+    arr_y = cls_rng.uniform(-1.0, 1.0, 3) * [np.ones(3), arr_sizes, arr_sizes][int_seed % 3]
+    arr_y[0] = [arr_y[0], arr_y[0], 5e-324][int_seed % 3]
+    return arr_x, arr_y, float(cls_rng.uniform(arr_x[0], arr_x[-1]))
+
+
+def _is_inside_trial_right(*, bool_clamped: bool, int_derivative: int, int_seed: int) -> bool:
+    """Run one query between the knots against the rational oracle.
+
+    Parameters
+    ----------
+    bool_clamped : bool
+        Whether the end slopes are prescribed.
+    int_derivative : int
+        Derivative order.
+    int_seed : int
+        Seed of the trial.
+
+    Returns
+    -------
+    bool
+        ``True`` when the result is right.
+    """
+    arr_x, arr_y, float_q = _inside_case(int_seed=int_seed)
+    list_x = [Fraction(float(float_x)) for float_x in arr_x]
+    list_y = [Fraction(float(float_y)) for float_y in arr_y]
+    dict_clamped = {
+        "str_boundary": "clamped",
+        "float_slope_start": 1.0,
+        "float_slope_end": -2.0,
+    }
+    return _is_right(
+        fn_call=functools.partial(
+            cubic_spline,
+            arr_x,
+            arr_y=arr_y,
+            arr_x_new=float_q,
+            int_derivative=int_derivative,
+            **[{}, dict_clamped][bool_clamped],
+        ),
+        cls_want=_exact_spline(
+            list_x=list_x,
+            list_y=list_y,
+            cls_q=Fraction(float_q),
+            tuple_slopes=[None, (Fraction(1), Fraction(-2))][bool_clamped],
+            int_derivative=int_derivative,
+        ),
+        cls_floor=max(map(abs, list_y)) / (list_x[-1] - list_x[0]) ** int_derivative,
+    )
+
+
+@pytest.mark.parametrize("bool_clamped", [False, True], ids=["natural", "clamped"])
+@pytest.mark.parametrize("int_derivative", [0, 1, 2])
+def test_cubic_spline_inside_the_knots_agrees_with_rationals(
+    *, bool_clamped: bool, int_derivative: int
+) -> None:
+    """Uneven knots, mixed scales and subnormal ordinates, all between the end knots.
+
+    Parameters
+    ----------
+    bool_clamped : bool
+        Whether the end slopes are prescribed.
+    int_derivative : int
+        Derivative order.
+    """
+    list_wrong = [
+        int_seed
+        for int_seed in range(INT_TRIALS)
+        if not _is_inside_trial_right(
+            bool_clamped=bool_clamped, int_derivative=int_derivative, int_seed=int_seed
+        )
     ]
     assert not list_wrong
