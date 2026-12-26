@@ -18,7 +18,7 @@ def test_discrete_distribution_leaves_every_summary_abstract() -> None:
         "var",
         "cdf",
         "_ppf",
-        "isf",
+        "_isf",
         "support",
     }
 

@@ -22,8 +22,9 @@ Method names follow SciPy, not R's `d/p/q/r`, because SciPy is the test oracle a
 The class uses the Template Method: `mean`, `var`, `cdf`, `support` and `_ppf` are abstract, and the rest are concrete defaults built from them, each $O(1)$ calls to the abstract methods. A subclass overrides a default when a stable closed form exists (the normal `logpdf` is $-z^2/2 - \log(\sigma\sqrt{2\pi})$, not $\log$ of the density).
 
 - `std` is `sqrt(var)`.
-- A zero probability gives `-inf` from the log methods; a negative one is a bug upstream and raises `ValueError`, and NaN stays NaN.
-- `ppf` is itself a Template Method: the public `ppf` validates $q \in [0, 1]$ once for every distribution and calls the subclass's `_ppf`. `isf` validates its own $q$ first, so the error names the value the caller gave, and `interval` rejects a confidence outside $(0, 1)$.
+- A zero probability gives `-inf` from the log methods; a negative one is a bug upstream and raises `ValueError`.
+- A NaN point raises `ValueError` from `pdf`, `pmf`, `cdf`, `sf`, `hazard`, `cumhazard` and the log forms. The base class puts the check in front of whatever a subclass defines, so no law writes it. The infinities are accepted.
+- `ppf` is itself a Template Method: the public `ppf` validates $q \in [0, 1]$ once for every distribution and calls the subclass's `_ppf`. `isf` does the same through `_isf`, whose default is $F^{-1}(1 - q)$, and `interval` rejects a confidence outside $(0, 1)$.
 - `support` returns the two bounds `(lower, upper)` for every law, with `-inf` or `inf` where unbounded, as SciPy does.
 - Arguments are plain `float`, since these values approximate real numbers rather than decimal quantities.
 

@@ -1,13 +1,49 @@
 """The abstract distribution: the surface every concrete distribution implements."""
 
 from abc import abstractmethod
+from collections.abc import Callable
+import functools
 import math
+import numbers
 
 from puremaths._internal.utils.probability_checks import check_probability, log_or_neg_inf
-from puremaths._internal.utils.typing import ABCTypeCheckerMeta
+from puremaths._internal.utils.typing import ABCTypeCheckerMeta, type_checker
 
 
 __all__ = ["Distribution"]
+
+_TUPLE_POINT_METHODS = (
+    "pdf",
+    "pmf",
+    "cdf",
+    "sf",
+    "logpdf",
+    "logpmf",
+    "logcdf",
+    "logsf",
+    "hazard",
+    "cumhazard",
+)
+
+
+@type_checker
+def _require_point(obj_x: object) -> None:
+    """Raise ``ValueError`` for a NaN; any other type is left to the method's own check."""
+    if isinstance(obj_x, numbers.Real) and obj_x != obj_x:  # noqa: PLR0124 - NaN only
+        raise ValueError("x must not be NaN")
+
+
+@type_checker
+def _refuse_nan(fn_method: Callable[[object, float], float]) -> Callable[[object, float], float]:
+    """Wrap a method of one point so that a NaN point raises ``ValueError``."""
+
+    @functools.wraps(fn_method)
+    def checked(self: object, x: float) -> float:  # noqa: PLR0917 - (self, x) as wrapped
+        """Refuse NaN, then evaluate."""
+        _require_point(x)
+        return fn_method(self, x)
+
+    return checked
 
 
 class Distribution(metaclass=ABCTypeCheckerMeta):
@@ -17,7 +53,22 @@ class Distribution(metaclass=ABCTypeCheckerMeta):
     method is a default written once here in terms of those, and a subclass overrides it
     whenever a closed form is cheaper or numerically more stable. Consumers (pricing,
     hypothesis tests, Monte Carlo) annotate against ``Distribution``, never a concrete class.
+
+    A NaN point raises ``ValueError`` from every method that takes one, in every subclass, so
+    no law checks it itself; the infinities are accepted.
     """
+
+    def __init_subclass__(cls, **kwargs: object) -> None:
+        """Put the NaN check in front of each point method the subclass defines.
+
+        Parameters
+        ----------
+        **kwargs : object
+            Passed on to ``super``.
+        """
+        super().__init_subclass__(**kwargs)
+        for str_name in vars(cls).keys() & set(_TUPLE_POINT_METHODS):
+            setattr(cls, str_name, _refuse_nan(vars(cls)[str_name]))
 
     @abstractmethod
     def mean(self) -> float:
@@ -100,8 +151,7 @@ class Distribution(metaclass=ABCTypeCheckerMeta):
     def isf(self, q: float) -> float:
         """Return the inverse survival function ``ppf(1 - q)``.
 
-        ``1 - q`` rounds to 1 for ``q`` below about 1e-16, so a subclass that overrides
-        ``sf`` to keep its tail exact overrides ``isf`` with it.
+        Template Method, as ``ppf``: this validates ``q`` once and calls ``_isf``.
 
         Parameters
         ----------
@@ -114,7 +164,20 @@ class Distribution(metaclass=ABCTypeCheckerMeta):
             If ``q`` is outside ``[0, 1]``.
         """
         check_probability(q, str_name="q")
-        return self.ppf(1.0 - q)
+        return self._isf(q)
+
+    def _isf(self, q: float) -> float:
+        """Return the inverse survival for a ``q`` the public ``isf`` already validated.
+
+        ``1 - q`` rounds to 1 for ``q`` below about 1e-16, so a subclass that overrides
+        ``sf`` to keep its tail exact overrides this with it.
+
+        Parameters
+        ----------
+        q : float
+            A probability in ``[0, 1]``.
+        """
+        return self._ppf(1.0 - q)
 
     def median(self) -> float:
         """Return the median ``ppf(0.5)``."""

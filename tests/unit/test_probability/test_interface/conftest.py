@@ -97,7 +97,7 @@ class ToyGeometric(DiscreteDistribution):
         )
         return n + (self.cdf(n) < q) - (n > 1.0 and self.cdf(n - 1.0) >= q)
 
-    def isf(self, q: float) -> float:
+    def _isf(self, q: float) -> float:
         """Return the inverse survival, stepped to the point where ``sf`` drops to ``q``."""
         n = (
             math.inf
@@ -168,7 +168,7 @@ def loaded_geometric() -> ToyGeometric:
 @pytest.fixture
 def class_geometric_without_var() -> type[DiscreteDistribution]:
     """Return an infinite law that leaves ``var`` unwritten."""
-    tuple_name = ("__init__", "pmf", "cdf", "_ppf", "isf", "mean", "support")
+    tuple_name = ("__init__", "pmf", "cdf", "_ppf", "_isf", "mean", "support")
     return type(
         "NoVar",
         (DiscreteDistribution,),

@@ -4,7 +4,7 @@ import math
 
 from puremaths._internal.utils.probability_checks import check_probability
 from puremaths._internal.utils.typing import type_checker
-from puremaths.probability.discrete._quantile import _check_not_nan, _inverse_survival, _quantile
+from puremaths.probability.discrete._quantile import _inverse_survival, _quantile
 from puremaths.probability.discrete._saddle_point import _deviance, _stirling_error
 from puremaths.probability.interface import FiniteDiscreteDistribution
 from puremaths.special.gamma_beta import regularized_incomplete_beta
@@ -169,7 +169,6 @@ class Binomial(FiniteDiscreteDistribution):
         ValueError
             If ``x`` is NaN.
         """
-        _check_not_nan(x)
         if not (0.0 <= x <= self._int_trials and float(x).is_integer()):
             return -math.inf
         return _log_mass(int(x), int_trials=self._int_trials, float_p=self._float_p)
@@ -187,7 +186,6 @@ class Binomial(FiniteDiscreteDistribution):
         ValueError
             If ``x`` is NaN.
         """
-        _check_not_nan(x)
         if not 0.0 <= x < self._int_trials:
             return float(x >= 0.0)
         int_k = math.floor(x)
@@ -214,7 +212,6 @@ class Binomial(FiniteDiscreteDistribution):
         ValueError
             If ``x`` is NaN.
         """
-        _check_not_nan(x)
         if not 0.0 <= x < self._int_trials:
             return float(x < 0.0)
         int_k = math.floor(x)
@@ -222,7 +219,7 @@ class Binomial(FiniteDiscreteDistribution):
             int_k + 1.0, float_b=float(self._int_trials - int_k), float_x=self._float_p
         )
 
-    def isf(self, q: float) -> float:
+    def _isf(self, q: float) -> float:
         """Return the smallest point whose ``sf`` is at most ``q``.
 
         ``isf(0)`` is the last point with mass, ``n`` when ``p > 0``.

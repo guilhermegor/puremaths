@@ -4,13 +4,11 @@ from fractions import Fraction
 import math
 import sys
 
-from puremaths._internal.utils.probability_checks import check_probability
 from puremaths._internal.utils.typing import type_checker
 from puremaths.probability.interface import ContinuousDistribution
 from puremaths.special.erf import (
     _SERIES_LIMIT,
     _central_area,
-    _check_not_nan,
     _density,
     _log_density,
     _log_upper_tail,
@@ -172,8 +170,7 @@ class NormalDistribution(ContinuousDistribution):
         self._float_std = float(float_std)
 
     def _standardize(self, float_x: float) -> float:
-        """Return ``(x - mean) / std``, raising for a NaN point."""
-        _check_not_nan(float_x)
+        """Return ``(x - mean) / std``; the base class has already refused NaN."""
         float_difference = float(float_x) - self._float_mean
         return (
             (float(float_x) / 2.0 - self._float_mean / 2.0) / self._float_std * 2.0
@@ -217,20 +214,14 @@ class NormalDistribution(ContinuousDistribution):
             return _mills_denominator(float_z) / self._float_std
         return super().hazard(x)
 
-    def isf(self, q: float) -> float:
+    def _isf(self, q: float) -> float:
         """Return the ``x`` with ``sf(x) = q``, ``mean + z_q std``, without forming ``1 - q``.
 
         Parameters
         ----------
         q : float
-            A probability in ``[0, 1]``.
-
-        Raises
-        ------
-        ValueError
-            If ``q`` is outside ``[0, 1]``.
+            A probability in ``[0, 1]``, validated by the public ``isf``.
         """
-        check_probability(q, str_name="q")
         float_z = -_standard_quantile(float(q))
         return _affine(self._float_mean, float_std=self._float_std, float_z=float_z)
 

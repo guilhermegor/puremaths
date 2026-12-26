@@ -10,7 +10,6 @@ from puremaths._internal.utils.probability_checks import (
     check_finite_support,
     check_masses,
     check_nonempty_support,
-    check_probability,
     check_total_mass,
     check_unique_points,
 )
@@ -58,7 +57,7 @@ class FiniteDiscreteDistribution(DiscreteDistribution):
         Raises
         ------
         ValueError
-            If the law is invalid (see the class docstring).
+            If ``k`` is negative, or the law is invalid (see the class docstring).
 
         References
         ----------
@@ -67,6 +66,8 @@ class FiniteDiscreteDistribution(DiscreteDistribution):
            São Paulo: Blucher, 2006. ISBN 978-85-212-0383-4.
            Chap. 2, Sec. 2.1.5, p. 43, and Sec. 2.1.6, p. 45.
         """
+        if k < 0:
+            raise ValueError(f"the order of a moment must be non-negative, got {k}")
         list_point = self._sorted_points(str_method="moment")
         return math.fsum(x**k * p for x in list_point if (p := self.pmf(x)) != 0.0)
 
@@ -154,36 +155,44 @@ class FiniteDiscreteDistribution(DiscreteDistribution):
            Chap. 2, Sec. 2.1.4, p. 41.
         """
         list_point = self._sorted_points(str_method="cdf")
-        if math.isnan(x):
-            return math.nan
         int_below = bisect_right(list_point, x)
         return 0.0 if int_below == 0 else self._cumulative(list_point)[int_below - 1]
 
-    def isf(self, q: float) -> float:
-        """Return the smallest point whose ``sf`` is at most ``q``.
+    def sf(self, x: float) -> float:
+        """Return the sum of the mass at every point ``> x``.
 
-        ``ppf(1 - q)`` would skip a whole point when ``1 - q`` rounds up past a step, so this
-        compares ``1 - cdf``, the value ``sf`` returns. A subclass that overrides ``sf`` or
-        ``cdf`` overrides this with it.
-
-        Parameters
-        ----------
-        q : float
-            A probability in ``[0, 1]``.
+        The upper masses are summed on their own, so a tail below ``1e-16`` survives, which
+        ``1 - cdf(x)`` would lose. Below the first point it is 1.
 
         Raises
         ------
         ValueError
-            If ``q`` is outside ``[0, 1]``, or the law is invalid (see the class docstring).
+            If the law is invalid (see the class docstring).
         """
-        check_probability(q, str_name="q")
+        list_point = self._sorted_points(str_method="sf")
+        int_below = bisect_right(list_point, x)
+        return 1.0 if int_below == 0 else self._survival(list_point)[int_below - 1]
+
+    def _isf(self, q: float) -> float:
+        """Return the smallest point whose ``sf`` is at most ``q``.
+
+        ``ppf(1 - q)`` would skip a whole point when ``1 - q`` rounds up past a step, so this
+        compares the values ``sf`` returns. A subclass that overrides ``sf`` overrides this
+        with it.
+
+        Parameters
+        ----------
+        q : float
+            A probability in ``[0, 1]``, validated by the public ``isf``.
+
+        Raises
+        ------
+        ValueError
+            If the law is invalid (see the class docstring).
+        """
         list_point = self._sorted_points(str_method="isf")
         return next(
-            (
-                x
-                for x, c in zip(list_point, self._cumulative(list_point), strict=True)
-                if 1.0 - c <= q
-            ),
+            (x for x, s in zip(list_point, self._survival(list_point), strict=True) if s <= q),
             list_point[-1],
         )
 
@@ -246,6 +255,10 @@ class FiniteDiscreteDistribution(DiscreteDistribution):
             for x in self.points()
             if (p := self.pmf(x)) != 0.0
         )
+
+    def _survival(self, list_point: list[float]) -> list[float]:
+        """Return, per sorted point, the mass strictly above it."""
+        return [*self._cumulative(list_point[::-1])[::-1][1:], 0.0]
 
     def _cumulative(self, list_point: list[float]) -> list[float]:
         """Return the running sum of the mass over the sorted ``list_point``.

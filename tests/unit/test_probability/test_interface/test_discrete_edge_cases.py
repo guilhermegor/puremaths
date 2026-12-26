@@ -144,9 +144,10 @@ def test_raw_moment_skips_a_zero_mass_point(
     assert far_zero_mass_discrete.moment(2) == 1.0
 
 
-def test_cdf_of_nan_is_nan(toy_discrete: FiniteDiscreteDistribution) -> None:
-    """NaN stays NaN instead of passing for a point above the support."""
-    assert math.isnan(toy_discrete.cdf(math.nan))
+def test_cdf_of_nan_raises(toy_discrete: FiniteDiscreteDistribution) -> None:
+    """NaN is invalid input, as the numerical contract says."""
+    with pytest.raises(ValueError, match="NaN"):
+        toy_discrete.cdf(math.nan)
 
 
 def test_entropy_of_a_nan_mass_raises(nan_mass_discrete: FiniteDiscreteDistribution) -> None:
@@ -246,9 +247,13 @@ def test_a_total_too_far_above_one_raises(
         too_excess_discrete.cdf(1.0)
 
 
-@pytest.mark.parametrize(("name", "argument"), [("ppf", 1.0), ("isf", 0.0)])
-def test_quantiles_agree_with_a_capped_cdf(
-    early_full_discrete: FiniteDiscreteDistribution, *, name: str, argument: float
+@pytest.mark.parametrize(("name", "argument", "expected"), [("ppf", 1.0, 1.0), ("isf", 0.0, 2.0)])
+def test_quantiles_around_a_capped_cdf(
+    early_full_discrete: FiniteDiscreteDistribution,
+    *,
+    name: str,
+    argument: float,
+    expected: float,
 ) -> None:
-    """Where the cap makes ``cdf(1)`` equal 1, both inverses stop there."""
-    assert getattr(early_full_discrete, name)(argument) == 1.0
+    """``ppf`` stops where the capped cdf is 1; ``isf`` still sees the mass above it."""
+    assert getattr(early_full_discrete, name)(argument) == expected

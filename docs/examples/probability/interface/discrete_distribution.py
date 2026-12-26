@@ -18,22 +18,16 @@ class Geometric(DiscreteDistribution):
 
     def pmf(self, x: float) -> float:
         """Return ``P(X = x)``."""
-        if math.isnan(x):
-            return math.nan
         return self._float_p * (1.0 - self._float_p) ** (x - 1.0) if x % 1.0 == 0.0 < x else 0.0
 
     def cdf(self, x: float) -> float:
         """Return ``P(X <= x)``."""
-        if math.isnan(x):
-            return math.nan
         if not 1.0 <= x < math.inf:
             return float(x >= 1.0)
         return -math.expm1(math.floor(x) * math.log1p(-self._float_p))
 
     def sf(self, x: float) -> float:
         """Return ``P(X > x)``; ``1 - cdf`` would round to zero far out."""
-        if math.isnan(x):
-            return math.nan
         if not 1.0 <= x < math.inf:
             return float(x < 1.0)
         return (1.0 - self._float_p) ** math.floor(x)
@@ -45,10 +39,8 @@ class Geometric(DiscreteDistribution):
         n = max(1.0, float(math.ceil(math.log1p(-q) / math.log1p(-self._float_p))))
         return n + (self.cdf(n) < q) - (n > 1.0 and self.cdf(n - 1.0) >= q)
 
-    def isf(self, q: float) -> float:
+    def _isf(self, q: float) -> float:
         """Return the smallest point whose ``sf`` is at most ``q``."""
-        if not 0.0 <= q <= 1.0:
-            raise ValueError(f"q must be in [0, 1], got {q}")
         if q == 0.0:
             return math.inf
         n = max(1.0, float(math.ceil(math.log(q) / math.log1p(-self._float_p))))
@@ -76,7 +68,12 @@ assert cls_geometric.pmf(math.inf) == 0.0
 assert cls_geometric.median() == 1.0
 assert cls_geometric.interval(0.5) == (1.0, 2.0)
 assert math.isclose(cls_geometric.logpmf(2.0), math.log(0.25))
-assert math.isnan(cls_geometric.pmf(math.nan))
+try:
+    cls_geometric.pmf(math.nan)
+except ValueError as cls_error:
+    str_refusal = str(cls_error)
+
+assert str_refusal == "x must not be NaN"
 
 for cls_law in (cls_geometric, Geometric(0.3)):
     assert all(cls_law.ppf(cls_law.cdf(x)) == x for x in range(1, 51))

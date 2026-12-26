@@ -186,9 +186,7 @@ acceptable.
   well defined).
 
 **Not yet in the code:** most pages state no domain; the property test is not everywhere, and
-`hypothesis` is not yet a development dependency (the first PR whose test needs it adds it); the
-distribution interface lets NaN
-through as NaN.
+`hypothesis` is not yet a development dependency (the first PR whose test needs it adds it).
 
 ## Sharing
 
