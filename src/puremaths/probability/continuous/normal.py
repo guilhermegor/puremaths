@@ -1,6 +1,8 @@
 r"""The normal (Gaussian) law :math:`N(\mu, \sigma^2)`."""
 
+from fractions import Fraction
 import math
+import sys
 
 from puremaths._internal.utils.probability_checks import check_probability
 from puremaths._internal.utils.typing import type_checker
@@ -120,6 +122,17 @@ def _standard_quantile(float_q: float) -> float:
     return _lower_quantile(float_q)
 
 
+@type_checker
+def _affine(float_mean: float, *, float_std: float, float_z: float) -> float:
+    """Return ``mean + std * z``, halved on the way when only the middle overflows."""
+    float_value = float_mean + float_std * float_z
+    return (
+        float_value
+        if math.isfinite(float_value)
+        else 2.0 * (float_mean / 2.0 + float_std * (float_z / 2.0))
+    )
+
+
 class NormalDistribution(ContinuousDistribution):
     r"""The normal law :math:`N(\mu, \sigma^2)` [1]_; SciPy's ``norm(loc, scale)``.
 
@@ -161,11 +174,21 @@ class NormalDistribution(ContinuousDistribution):
     def _standardize(self, float_x: float) -> float:
         """Return ``(x - mean) / std``, raising for a NaN point."""
         _check_not_nan(float_x)
-        return (float(float_x) - self._float_mean) / self._float_std
+        float_difference = float(float_x) - self._float_mean
+        return (
+            (float(float_x) / 2.0 - self._float_mean / 2.0) / self._float_std * 2.0
+            if math.isinf(float_difference)
+            else float_difference / self._float_std
+        )
 
     def pdf(self, x: float) -> float:
         """Return the density ``phi(z) / std``, R's ``dnorm``."""
-        return _density(self._standardize(x)) / self._float_std
+        float_density = _density(self._standardize(x))
+        return (
+            float_density / self._float_std
+            if float_density >= sys.float_info.min
+            else math.exp(self.logpdf(x))
+        )
 
     def logpdf(self, x: float) -> float:
         """Return ``-z^2 / 2 - ln(std) - ln(2 pi) / 2``, finite where ``pdf`` underflows."""
@@ -208,11 +231,13 @@ class NormalDistribution(ContinuousDistribution):
             If ``q`` is outside ``[0, 1]``.
         """
         check_probability(q, str_name="q")
-        return self._float_mean - self._float_std * _standard_quantile(float(q))
+        float_z = -_standard_quantile(float(q))
+        return _affine(self._float_mean, float_std=self._float_std, float_z=float_z)
 
     def _ppf(self, q: float) -> float:
         """Return ``mean + std * Phi^-1(q)``, R's ``qnorm``."""
-        return self._float_mean + self._float_std * _standard_quantile(float(q))
+        float_z = _standard_quantile(float(q))
+        return _affine(self._float_mean, float_std=self._float_std, float_z=float_z)
 
     def mean(self) -> float:
         """Return the mean."""
@@ -235,6 +260,21 @@ class NormalDistribution(ContinuousDistribution):
     def support(self) -> tuple[float, float]:  # noqa: PLR6301 - an interface override
         """Return ``(-inf, inf)``."""
         return (-math.inf, math.inf)
+
+
+@type_checker
+def _weighted_mean(
+    float_a: float, *, float_mean_x: float, float_b: float, float_mean_y: float, float_c: float
+) -> float:
+    """Return ``a mean_x + b mean_y + c`` summed exactly, so large terms can cancel."""
+    try:
+        return float(
+            Fraction(float_a) * Fraction(float_mean_x)
+            + Fraction(float_b) * Fraction(float_mean_y)
+            + Fraction(float_c)
+        )
+    except OverflowError as cls_error:
+        raise ValueError("the mean of W is not finite") from cls_error
 
 
 @type_checker
@@ -286,7 +326,14 @@ def linear_combination(
        São Paulo: Blucher, 2006. ISBN 978-85-212-0383-4.
        Chap. 5, Sec. 4, p. 121.
     """
+    float_mean = _weighted_mean(
+        float_a,
+        float_mean_x=cls_x.mean(),
+        float_b=float_b,
+        float_mean_y=cls_y.mean(),
+        float_c=float_c,
+    )
     return NormalDistribution(
-        float_mean=float_a * cls_x.mean() + float_b * cls_y.mean() + float_c,
+        float_mean=float_mean,
         float_std=math.hypot(float_a * cls_x.std(), float_b * cls_y.std()),
     )

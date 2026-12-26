@@ -57,7 +57,7 @@ All terms have the sign of $z$: the sum itself loses nothing to cancellation.
 
 ### The continued fraction in the tail
 
-The series gives $\Phi - \tfrac12$, so the upper tail is $\tfrac12$ minus it. At $z = 8$ the tail is about $6\times10^{-16}$, smaller than the rounding of $\tfrac12$: no digit survives. The tail has to be computed on its own.
+The series gives $\Phi - \tfrac12$, so the upper tail is $\tfrac12$ minus it. At $z = 8$ the tail is about $6.2\times10^{-16}$, only a few rounding steps of $\tfrac12$, so the subtraction keeps about one digit: `1 - cdf(8)` gives $6.6613\times10^{-16}$. At $z = 9$ the tail is $1.1286\times10^{-19}$, far below one step, and `1 - cdf(9)` is exactly 0. The tail has to be computed on its own.
 
 In $Q(z) = \int_z^\infty \varphi(x)\,dx$ put $x = z + t$:
 
@@ -120,7 +120,7 @@ The exact value is $0.047790$. A table with two decimals in $z$ reads $z = -1.67
 ## From formula to code
 
 - `float_mean` is $\mu$ (SciPy's `loc`) and `float_std` is $\sigma$ (SciPy's `scale`). Both must be finite and $\sigma > 0$.
-- `cdf` is $Q(-z)$ and `sf` is $Q(z)$, each computed on its own side. `1 - cdf(8)` gives $6.6613\times10^{-16}$, wrong in the first digit; `sf(8)` gives $6.2210\times10^{-16}$.
+- `cdf` is $Q(-z)$ and `sf` is $Q(z)$, each computed on its own side. `1 - cdf(8)` gives $6.6613\times10^{-16}$, right in one digit only; `sf(8)` gives $6.2210\times10^{-16}$.
 - `logpdf` is $-z^2/2 - \ln\sigma - \tfrac12\ln 2\pi$. `logcdf` and `logsf` take the logarithm of the fraction's parts, so they stay finite where `cdf` and `sf` underflow to 0, and use `log1p` where the probability is near 1. `hazard` is the fraction's denominator over $\sigma$ for $z > 3$.
 - `ppf` computes the lower half only and mirrors it. `isf(q)` is $\mu - \sigma\,\Phi^{-1}(q)$, so it never forms $1 - q$.
 - **Cost:** every method is $O(1)$ time and memory: at most a few dozen series terms or 60 levels of the fraction.

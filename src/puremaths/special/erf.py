@@ -15,6 +15,8 @@ __all__ = ["erf", "erfc"]
 
 _SERIES_LIMIT = 3.0
 _FRACTION_LEVELS = 60
+_LINEAR_LIMIT = 1e-8
+_TWO_OVER_SQRT_PI = 2.0 / math.sqrt(math.pi)
 _SQRT_TWO = math.sqrt(2.0)
 _LOG_SQRT_TWO_PI = 0.5 * math.log(2.0 * math.pi)
 
@@ -109,6 +111,9 @@ def _log_upper_tail(float_z: float) -> float:
 def erf(float_x: float) -> float:
     r"""Return the error function :math:`\frac{2}{\sqrt\pi}\int_0^x e^{-t^2}\,dt` [1]_.
 
+    Below ``|x| = 1e-8`` it is ``2x / sqrt(pi)``: the next term, ``x^2 / 3`` of it, is under
+    half an ulp, and nothing underflows on the way.
+
     Parameters
     ----------
     float_x : float
@@ -132,7 +137,11 @@ def erf(float_x: float) -> float:
     _check_not_nan(float_x)
     float_z = float_x * _SQRT_TWO
     if abs(float_z) <= _SERIES_LIMIT:
-        return 2.0 * _central_area(float_z)
+        return (
+            _TWO_OVER_SQRT_PI * float_x
+            if abs(float_x) < _LINEAR_LIMIT
+            else 2.0 * _central_area(float_z)
+        )
     return math.copysign(1.0 - 2.0 * _upper_tail(abs(float_z)), float_z)
 
 

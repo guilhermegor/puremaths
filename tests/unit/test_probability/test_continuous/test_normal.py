@@ -367,3 +367,59 @@ def test_linear_combination_of_nothing_raises() -> None:
     """Both coefficients zero leave a constant, which is not a normal law."""
     with pytest.raises(ValueError, match="float_std"):
         linear_combination(CLS_GENERAL, float_a=0.0, cls_y=CLS_STANDARD, float_b=0.0)
+
+
+def test_standardization_survives_an_overflowing_difference() -> None:
+    """``x - mean`` exceeds ``float64`` while ``z = 2`` does not."""
+    cls_law = NormalDistribution(float_mean=-1e308, float_std=1e308)
+    assert cls_law.sf(1e308) == CLS_STANDARD.sf(2.0)
+
+
+def test_pdf_scales_before_the_standard_density_underflows() -> None:
+    """``phi(40)`` is below ``float64``, ``phi(40) / 1e-200`` is not."""
+    cls_law = NormalDistribution(float_mean=0.0, float_std=1e-200)
+    assert cls_law.pdf(4e-199) == pytest.approx(1.46327e-148, rel=1e-5, abs=0.0)
+
+
+@pytest.mark.parametrize(("str_method", "float_q"), [("ppf", 0.99), ("isf", 0.01)])
+def test_quantile_survives_an_overflowing_product(str_method: str, *, float_q: float) -> None:
+    """``std * z`` exceeds ``float64``, and the mean brings it back.
+
+    Parameters
+    ----------
+    str_method : str
+        ``ppf`` or ``isf``.
+    float_q : float
+        The level.
+    """
+    cls_law = NormalDistribution(float_mean=-1e308, float_std=1e308)
+    assert getattr(cls_law, str_method)(float_q) == pytest.approx(1.32635e308, rel=1e-5)
+
+
+def test_linear_combination_cancels_large_weighted_means() -> None:
+    """``2 * 1e308 - 2 * 1e308`` is zero, not ``inf - inf``."""
+    cls_law = NormalDistribution(float_mean=1e308, float_std=1.0)
+    cls_w = linear_combination(cls_law, float_a=2.0, cls_y=cls_law, float_b=-2.0)
+    assert (cls_w.mean(), cls_w.std()) == (0.0, math.sqrt(8.0))
+
+
+@pytest.mark.parametrize(
+    ("float_a", "float_c"), [(2.0, 0.0), (math.inf, 0.0), (math.nan, 0.0), (1.0, math.inf)]
+)
+def test_linear_combination_without_a_finite_mean_raises(
+    float_a: float, *, float_c: float
+) -> None:
+    """A non-finite argument or result is a ``ValueError``, never an ``OverflowError``.
+
+    Parameters
+    ----------
+    float_a : float
+        Coefficient of both laws.
+    float_c : float
+        The constant.
+    """
+    cls_law = NormalDistribution(float_mean=1e308, float_std=1.0)
+    with pytest.raises(ValueError, match="finite|integer ratio"):
+        linear_combination(
+            cls_law, float_a=float_a, cls_y=cls_law, float_b=float_a, float_c=float_c
+        )

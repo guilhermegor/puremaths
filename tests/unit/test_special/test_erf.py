@@ -81,7 +81,7 @@ def test_erf_is_odd() -> None:
     assert [erf(-x) for x in LIST_POINTS] == [-erf(x) for x in LIST_POINTS]
 
 
-@pytest.mark.parametrize("float_x", [1e-300, 1e-12])
+@pytest.mark.parametrize("float_x", [5e-324, 1e-300, 1e-12])
 def test_erf_keeps_relative_precision_near_zero(float_x: float) -> None:
     """A tiny argument is not lost against 1.
 
