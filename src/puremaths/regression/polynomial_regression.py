@@ -1,5 +1,6 @@
 """Ordinary least squares on the powers of one variable."""
 
+from fractions import Fraction
 import math
 from typing import Self
 
@@ -12,7 +13,8 @@ from puremaths.regression._least_squares import (
     RegressionResult,
     _build_result,
     _change_basis,
-    _require_finite,
+    _exact,
+    _round_exact,
     _Solution,
     _solve,
 )
@@ -138,7 +140,8 @@ class PolynomialRegression(metaclass=TypeChecker):
         Returns
         -------
         NDArray[np.float64]
-            One prediction per point.
+            One prediction per point. A point whose intermediate values overflow is redone in
+            exact rational arithmetic.
 
         Raises
         ------
@@ -154,7 +157,17 @@ class PolynomialRegression(metaclass=TypeChecker):
         with np.errstate(over="ignore", invalid="ignore"):
             arr_t = np.ldexp(arr_x - float_center, -int_scale)
             arr_value = np.ldexp(_horner(arr_working, arr_x=arr_t), int_y)
-        return _require_finite(arr_value)
+        arr_over = ~np.isfinite(arr_value)
+        arr_value[arr_over] = [
+            _exact_horner(
+                arr_working,
+                cls_t=(_exact(float_x, int_exponent=0) - _exact(float_center, int_exponent=0))
+                * _exact(1.0, int_exponent=-int_scale),
+                int_y=int_y,
+            )
+            for float_x in arr_x[arr_over]
+        ]
+        return arr_value
 
     def _fitted(self) -> tuple[RegressionResult, NDArray[np.float64], float, int, int]:
         """Return the fitted state, refusing an unfitted model."""
@@ -188,6 +201,15 @@ def _horner(
     for float_coefficient in arr_coefficients[::-1]:
         arr_value = arr_value * arr_x + float_coefficient
     return arr_value
+
+
+@type_checker
+def _exact_horner(arr_coefficients: NDArray[np.float64], *, cls_t: Fraction, int_y: int) -> float:
+    """Return ``2**int_y`` times the polynomial at ``t`` in exact arithmetic, rounded once."""
+    cls_value = Fraction(0)
+    for float_coefficient in arr_coefficients[::-1]:
+        cls_value = cls_value * cls_t + _exact(float_coefficient, int_exponent=0)
+    return _round_exact(cls_value * _exact(1.0, int_exponent=int_y))
 
 
 @type_checker

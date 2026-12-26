@@ -135,3 +135,34 @@ def test_linear_regression_intercept_far_from_the_data_has_float_spacing() -> No
     array_x = 1e12 + np.arange(4.0)
     cls_model = LinearRegression().fit(array_x, array_y=[0, 3, 6, 9])
     assert cls_model.result.arr_coefficients[0] == pytest.approx(-3e12, abs=4.9e-4, rel=0)
+
+
+def test_linear_regression_predict_survives_an_overflowing_difference() -> None:
+    """``a - (-a)`` exceeds ``float64`` and the prediction is 1."""
+    float_a = 2.0**1023
+    array_x = [-float_a, 0.0, float_a]
+    cls_model = LinearRegression().fit(array_x, array_y=[-1, 0, 1])
+    assert cls_model.predict(array_x) == pytest.approx([-1.0, 0.0, 1.0], abs=1e-15)
+
+
+def test_polynomial_regression_predict_survives_an_overflowing_power() -> None:
+    """``(2**600)**2`` exceeds ``float64`` and ``2**-1000`` times it does not."""
+    float_u = 2.0**-1000
+    cls_model = PolynomialRegression(int_degree=2).fit([-1, 0, 1], array_y=[float_u, 0, float_u])
+    assert cls_model.predict([2.0**600]) == pytest.approx([2.0**200], rel=1e-12)
+
+
+@pytest.mark.filterwarnings("error")
+def test_polynomial_regression_predict_beyond_float64_raises() -> None:
+    """A value that really overflows stays an ``ArithmeticError``."""
+    cls_model = PolynomialRegression(int_degree=2).fit([-1, 0, 1], array_y=[1, 0, 1])
+    with pytest.raises(ArithmeticError, match="not representable"):
+        cls_model.predict([2.0**600])
+
+
+@pytest.mark.filterwarnings("error")
+def test_linear_regression_predict_beyond_float64_raises() -> None:
+    """A value that really overflows stays an ``ArithmeticError``."""
+    cls_model = LinearRegression().fit([0, 1, 2], array_y=[0, 4, 8])
+    with pytest.raises(ArithmeticError, match="not representable"):
+        cls_model.predict([1e308])
