@@ -6,7 +6,6 @@ change. ``newton_system`` replaces ``scipy.optimize.fsolve`` for square systems.
 """
 
 from collections.abc import Callable
-from contextlib import suppress
 from dataclasses import dataclass
 from functools import partial
 import math
@@ -25,8 +24,11 @@ State = TypeVar("State")
 FLOAT_DEFAULT_TOL = 1e-12
 INT_DEFAULT_MAX_ITER = 200
 FLOAT_DIFFERENCE_STEP = 6e-6
+FLOAT_DIFFERENCE_NOISE = math.sqrt(sys.float_info.epsilon)
 FLOAT_QUARTER = 0.25
 INT_ULP_FACTOR = 4
+INT_NOISE_FACTOR = 64
+FLOAT_LANDING_RATIO = 0.01
 
 
 @dataclass(frozen=True)
@@ -236,10 +238,38 @@ def bisection(
 
 
 @type_checker
-def _open_done(x: float, *, fx: float, step: float, tol: float) -> bool:
-    """Stop on a small step or an exact zero, only where ``x`` and ``fx`` are both finite."""
+def _step_limit(tol: float, *, x: NDArray[np.float64] | float) -> NDArray[np.float64]:
+    """Return the largest step that counts as small beside ``x``, never above ``tol`` plus ulps."""
+    arr_size = np.abs(x)
+    arr_limit = (
+        tol * np.minimum(1.0, arr_size) + INT_ULP_FACTOR * sys.float_info.epsilon * arr_size
+    )
+    return np.asarray(arr_limit)
+
+
+@type_checker
+def _lands_on_zero(
+    x: NDArray[np.float64] | float, *, step: NDArray[np.float64] | float, tol: float
+) -> NDArray[np.bool_]:
+    """Say where a step of at most ``tol`` left an iterate far smaller than the step itself.
+
+    That is how an iteration arrives at a root at zero; on the way to a small non-zero root
+    the iterate stays as large as the step or larger.
+    """
+    return np.asarray((np.asarray(step) <= tol) & (np.abs(x) <= FLOAT_LANDING_RATIO * step))
+
+
+@type_checker
+def _open_done(x: float, *, fx: float, step: float, tol: float, ceiling: float) -> bool:
+    """Stop on an exact zero, a step small beside ``x``, or an arrival at a root at zero.
+
+    The arrival also needs ``|fx|`` at most ``ceiling``, ``tol`` times the starting residual.
+    """
     bool_finite = math.isfinite(x) and math.isfinite(fx)
-    return bool(bool_finite and (step <= _slack(tol, x=x) or fx == 0))
+    bool_small = step <= _step_limit(tol, x=x) or (
+        abs(fx) <= ceiling and _lands_on_zero(x, step=step, tol=tol)
+    )
+    return bool(bool_finite and (bool_small or fx == 0))
 
 
 class _Point(NamedTuple):
@@ -249,22 +279,54 @@ class _Point(NamedTuple):
 
 
 @type_checker
-def _central_quotient(rise_over: Callable[[float], ArrayLike], *, x: float) -> NDArray[np.float64]:
+def _sample_wide(
+    rise_over: Callable[[float], ArrayLike], *, width: float, causes: list[Exception]
+) -> NDArray[np.float64]:
+    """Return the slope over ``width``, or NaN with the error added to ``causes``."""
+    try:
+        return np.asarray(rise_over(width), dtype=np.float64) / (2 * width)
+    except (ValueError, ArithmeticError) as cls_error:
+        causes.append(cls_error)
+        return np.full((), np.nan)
+
+
+@type_checker
+def _central_quotient(
+    rise_over: Callable[[float], ArrayLike],
+    *,
+    x: float,
+    causes: list[Exception],
+    scale: NDArray[np.float64] | float = 0.0,
+) -> NDArray[np.float64]:
     """Divide the rise of a function across ``x`` by the run, with a step relative to ``x``.
 
-    An entry whose two samples are equal is taken again over ``6e-6 * max(1, |x|)``, and
-    stays zero when ``func`` cannot be evaluated that far out.
+    An entry whose rise is zero, or at most ``sqrt(eps) * scale``, is sampled again over
+    ``6e-6 * max(1, |x|)``. That wider slope replaces a non-zero narrow one only when the two
+    agree within the rounding noise of the narrow one, so a function that bends inside the
+    wide step keeps its narrow slope.
     """
     float_h = FLOAT_DIFFERENCE_STEP * abs(x)
     arr_rise = np.asarray(rise_over(float_h), dtype=np.float64)
-    if np.all(arr_rise):
+    arr_clear = np.abs(arr_rise) > FLOAT_DIFFERENCE_NOISE * scale
+    if np.all(arr_clear):
         return arr_rise / (2 * float_h)
     float_wide = FLOAT_DIFFERENCE_STEP * max(1.0, abs(x))
-    arr_wide = np.zeros_like(arr_rise)
-    with suppress(ValueError, ArithmeticError):
-        arr_wide = np.asarray(rise_over(float_wide), dtype=np.float64) / (2 * float_wide)
-    arr_wide = np.where(np.isfinite(arr_wide), arr_wide, 0.0)
-    return np.where(arr_rise != 0, arr_rise / (2 * (float_h or float_wide)), arr_wide)
+    float_run = 2 * (float_h or float_wide)
+    arr_narrow = arr_rise / float_run
+    arr_wide = _sample_wide(rise_over, width=float_wide, causes=causes)
+    arr_noise = INT_NOISE_FACTOR * sys.float_info.epsilon * scale / float_run
+    arr_agrees = (arr_rise == 0) | (np.abs(arr_wide - arr_narrow) <= arr_noise)
+    return np.where(~arr_clear & np.isfinite(arr_wide) & arr_agrees, arr_wide, arr_narrow)
+
+
+@type_checker
+def _explain_zero_slope(slope: float, *, x: float, causes: list[Exception]) -> float:
+    """Return ``slope``, raising from the suppressed error when that error made it zero."""
+    if slope == 0 and causes:
+        raise ValueError(
+            f"derivative or secant slope is {slope} at x={x}; the widened sample failed"
+        ) from causes[-1]
+    return slope
 
 
 @type_checker
@@ -272,15 +334,19 @@ def _central_slope(func: Callable[[float], float]) -> Callable[[float], float]:
     """Return a central finite-difference derivative of ``func``."""
 
     def slope(x: float) -> float:
-        return float(_central_quotient(lambda h: func(x + h) - func(x - h), x=float(x)))
+        list_causes: list[Exception] = []
+        float_slope = float(
+            _central_quotient(lambda h: func(x + h) - func(x - h), x=float(x), causes=list_causes)
+        )
+        return _explain_zero_slope(float_slope, x=x, causes=list_causes)
 
     return slope
 
 
 @type_checker
 def _require_slope(slope: float, *, x: float) -> None:
-    """Raise on a zero or infinite slope: the first cannot step, the second fakes a zero step."""
-    if slope == 0 or math.isinf(slope):
+    """Raise on a zero or non-finite slope, none of which gives a usable step."""
+    if slope == 0 or not math.isfinite(slope):
         raise ValueError(f"derivative or secant slope is {slope} at x={x}; cannot step")
 
 
@@ -322,8 +388,10 @@ def newton_raphson(
         Analytic derivative; a central difference with step ``6e-6 * |x|`` is used when
         omitted, widened to ``6e-6 * max(1, |x|)`` when both samples are equal.
     tol : float
-        Stop when the step is at most ``tol + 4 * sys.float_info.epsilon * abs(x)`` or
-        ``func`` is exactly zero.
+        Stop when ``func`` is exactly zero, when the step is at most
+        ``tol * min(1, abs(x)) + 4 * sys.float_info.epsilon * abs(x)``, or, arriving at a
+        root at zero, when it is at most ``tol``, ``abs(x)`` is at most a hundredth of it and
+        ``abs(func(x))`` is at most ``tol`` times its starting value.
     max_iter : int
         Iteration budget.
 
@@ -336,12 +404,12 @@ def newton_raphson(
     Raises
     ------
     ValueError
-        If the derivative is zero or infinite at an iterate, ``tol`` is not positive and
+        If the derivative is zero, NaN or infinite at an iterate, ``tol`` is not positive and
         finite, or ``max_iter`` is below 1.
     Exception
         Whatever the caller's function raises propagates unchanged, except a ``ValueError``
         or ``ArithmeticError`` from the widened finite-difference sample (no ``deriv``),
-        which is suppressed and leaves that derivative at zero.
+        which leaves that derivative at zero; the ``ValueError`` then raised is chained to it.
 
     Notes
     -----
@@ -355,10 +423,12 @@ def newton_raphson(
     """
     _check_options(tol=tol, max_iter=max_iter)
     slope = deriv if deriv is not None else _central_slope(func)
+    start = _Point(float(x0), func(float(x0)), math.inf)
+    float_ceiling = tol * abs(float(start.fx))
     point, int_iter, bool_ok = _drive(
         lambda p: _newton_step(func, slope=slope, point=p),
-        converged=lambda p: _open_done(p.x, fx=p.fx, step=p.step, tol=tol),
-        state=_Point(float(x0), func(float(x0)), math.inf),
+        converged=lambda p: _open_done(p.x, fx=p.fx, step=p.step, tol=tol, ceiling=float_ceiling),
+        state=start,
         max_iter=max_iter,
     )
     return RootResult(float(point.x), int_iter, bool_ok)
@@ -377,7 +447,7 @@ def _secant_step(func: Callable[[float], float], *, chord: _Chord) -> _Chord:
     """Move to the zero of the line through the last two iterates."""
     float_run = chord.fx - chord.f_prev
     _require_slope(float_run, x=chord.x)
-    float_x = chord.x - chord.fx * (chord.x - chord.x_prev) / float_run
+    float_x = chord.x - chord.fx / float_run * (chord.x - chord.x_prev)
     return _Chord(chord.x, chord.fx, float_x, func(float_x), abs(float_x - chord.x))
 
 
@@ -388,6 +458,13 @@ def _secant_start(func: Callable[[float], float], *, x0: float, x1: float) -> _C
     if float_f0 == 0:
         return _Chord(x1, float_f1, x0, float_f0, math.inf)
     return _Chord(x0, float_f0, x1, float_f1, math.inf)
+
+
+@type_checker
+def _secant_done(chord: _Chord, *, tol: float, ceiling: float) -> bool:
+    """Stop when converged, or when a chord after the first step is flat and cannot step."""
+    bool_flat = math.isfinite(chord.step) and chord.fx == chord.f_prev
+    return bool_flat or _open_done(chord.x, fx=chord.fx, step=chord.step, tol=tol, ceiling=ceiling)
 
 
 @type_checker
@@ -413,22 +490,24 @@ def secant(
     x1 : float
         Second starting point, distinct from ``x0``.
     tol : float
-        Stop when the step is at most ``tol + 4 * sys.float_info.epsilon * abs(x)`` or
-        ``func`` is exactly zero.
+        Stop when ``func`` is exactly zero, when the step is at most
+        ``tol * min(1, abs(x)) + 4 * sys.float_info.epsilon * abs(x)``, or, arriving at a
+        root at zero, when it is at most ``tol``, ``abs(x)`` is at most a hundredth of it and
+        ``abs(func(x))`` is at most ``tol`` times its starting value.
     max_iter : int
         Iteration budget.
 
     Returns
     -------
     RootResult
-        Root, iteration count and convergence flag, which is ``False`` when ``func`` is not
-        finite at the root.
+        Root, iteration count and convergence flag. The flag is ``False`` when ``func`` is not
+        finite at the root, and when a chord after the first step is flat.
 
     Raises
     ------
     ValueError
-        If the starts are not distinct, a chord is flat or infinitely steep, ``tol`` is not
-        positive and finite, or ``max_iter`` is below 1.
+        If the starts are not distinct, their chord is flat, a chord is NaN or infinitely
+        steep, ``tol`` is not positive and finite, or ``max_iter`` is below 1.
     Exception
         Whatever the caller's function raises propagates unchanged.
 
@@ -445,12 +524,15 @@ def secant(
     _check_options(tol=tol, max_iter=max_iter)
     if x0 == x1:
         raise ValueError("the two starting points must be distinct")
-    chord, int_iter, bool_ok = _drive(
+    start = _secant_start(func, x0=float(x0), x1=float(x1))
+    float_ceiling = tol * max(abs(float(start.f_prev)), abs(float(start.fx)))
+    chord, int_iter, _ = _drive(
         lambda c: _secant_step(func, chord=c),
-        converged=lambda c: _open_done(c.x, fx=c.fx, step=c.step, tol=tol),
-        state=_secant_start(func, x0=float(x0), x1=float(x1)),
+        converged=lambda c: _secant_done(c, tol=tol, ceiling=float_ceiling),
+        state=start,
         max_iter=max_iter,
     )
+    bool_ok = _open_done(chord.x, fx=chord.fx, step=chord.step, tol=tol, ceiling=float_ceiling)
     return RootResult(float(chord.x), int_iter, bool_ok)
 
 
@@ -602,22 +684,37 @@ class _Vector(NamedTuple):
     x: NDArray[np.float64]
     fx: NDArray[np.float64]
     step: NDArray[np.float64]
+    noise: NDArray[np.float64]
+    stalled: bool = False
 
 
 @type_checker
-def _swap_pivot_row(augmented: NDArray[np.float64], *, col: int, floor: float) -> None:
-    """Swap the row with the largest entry in column ``col`` (at or below it) into place."""
-    int_pivot = col + int(np.argmax(np.abs(augmented[col:, col])))
-    if abs(augmented[int_pivot, col]) <= floor:
+def _swap_pivot_row(
+    augmented: NDArray[np.float64], *, bound: NDArray[np.float64], col: int
+) -> None:
+    """Swap into place the largest entry of column ``col`` that stands above its error bound."""
+    arr_entries = np.abs(augmented[col:, col])
+    arr_usable = np.where(arr_entries > bound[col:, col], arr_entries, 0.0)
+    int_pivot = col + int(np.argmax(arr_usable))
+    if arr_usable[int_pivot - col] == 0:
         raise ValueError("singular Jacobian: no usable pivot")
     augmented[[col, int_pivot]] = augmented[[int_pivot, col]]
+    bound[[col, int_pivot]] = bound[[int_pivot, col]]
 
 
 @type_checker
-def _eliminate_below(augmented: NDArray[np.float64], *, col: int, floor: float) -> None:
-    """Zero the entries under the pivot of column ``col``."""
-    _swap_pivot_row(augmented, col=col, floor=floor)
-    arr_factor = augmented[col + 1 :, col] / augmented[col, col]
+def _eliminate_below(
+    augmented: NDArray[np.float64], *, bound: NDArray[np.float64], col: int
+) -> None:
+    """Zero the entries under the pivot of column ``col``, carrying their error bounds."""
+    _swap_pivot_row(augmented, bound=bound, col=col)
+    float_pivot = augmented[col, col]
+    arr_factor = augmented[col + 1 :, col] / float_pivot
+    arr_factor_error = (bound[col + 1 :, col] + np.abs(arr_factor) * bound[col, col]) / abs(
+        float_pivot
+    )
+    bound[col + 1 :] += np.abs(arr_factor)[:, np.newaxis] * bound[col]
+    bound[col + 1 :] += arr_factor_error[:, np.newaxis] * np.abs(augmented[col, :-1])
     augmented[col + 1 :] -= arr_factor[:, np.newaxis] * augmented[col]
 
 
@@ -635,18 +732,46 @@ def _back_substitute(augmented: NDArray[np.float64]) -> NDArray[np.float64]:
 
 
 @type_checker
-def _solve_linear(matrix: NDArray[np.float64], *, rhs: NDArray[np.float64]) -> NDArray[np.float64]:
+def _largest_or_one(matrix: NDArray[np.float64], *, axis: int) -> NDArray[np.float64]:
+    """Return the largest magnitude along ``axis``, or 1 where everything is zero."""
+    arr_largest = np.max(np.abs(matrix), axis=axis)
+    return np.where(arr_largest > 0, arr_largest, 1.0)
+
+
+@type_checker
+def _require_finite(matrix: NDArray[np.float64]) -> None:
+    """Raise ``ValueError`` when the Jacobian holds a NaN or an infinity."""
+    if not np.isfinite(matrix).all():
+        raise ValueError("the Jacobian is not finite; cannot step")
+
+
+@type_checker
+def _rounding_level(matrix: NDArray[np.float64], *, x: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Return the size each residual has from rounding alone, ``64 eps |J| |x|``."""
+    arr_terms = np.sum(np.abs(matrix) * np.abs(x), axis=1)
+    return INT_NOISE_FACTOR * sys.float_info.epsilon * arr_terms
+
+
+@type_checker
+def _solve_linear(
+    matrix: NDArray[np.float64], *, rhs: NDArray[np.float64], noise: float
+) -> NDArray[np.float64]:
     """Solve ``matrix @ x = rhs`` by Gaussian elimination with partial pivoting, O(n^3).
+
+    Rows and then columns are scaled to a largest entry of 1. Each entry carries a
+    first-order bound on its error, which starts at ``n * noise`` times its size and grows
+    through the elimination; a pivot inside its bound counts as zero and raises ``ValueError``.
 
     Switch to ``puremaths.linear_algebra`` once #17 lands.
     """
-    augmented = np.column_stack((matrix, rhs)).astype(np.float64)
-    arr_scale = np.max(np.abs(matrix), axis=1)
-    augmented /= np.where(arr_scale > 0, arr_scale, 1.0)[:, np.newaxis]
-    float_floor = augmented.shape[0] * sys.float_info.epsilon
+    arr_rows = _largest_or_one(matrix, axis=1)
+    arr_scaled = matrix / arr_rows[:, np.newaxis]
+    arr_columns = _largest_or_one(arr_scaled, axis=0)
+    augmented = np.column_stack((arr_scaled / arr_columns, rhs / arr_rows))
+    arr_bound = augmented.shape[0] * noise * np.abs(augmented[:, :-1])
     for int_col in range(augmented.shape[0]):
-        _eliminate_below(augmented, col=int_col, floor=float_floor)
-    return _back_substitute(augmented)
+        _eliminate_below(augmented, bound=arr_bound, col=int_col)
+    return _back_substitute(augmented) / arr_columns
 
 
 @type_checker
@@ -687,15 +812,25 @@ def _rise_along(
 
 @type_checker
 def _central_jacobian(
-    func: Callable[[NDArray[np.float64]], NDArray[np.float64]], *, x: NDArray[np.float64]
+    func: Callable[[NDArray[np.float64]], NDArray[np.float64]],
+    *,
+    x: NDArray[np.float64],
+    fx: NDArray[np.float64],
+    causes: list[Exception],
 ) -> NDArray[np.float64]:
-    """Central finite-difference Jacobian, one column per variable."""
+    """Central finite-difference Jacobian, one column per variable.
+
+    A rise that is small beside ``|F(x)|`` carries few digits and is checked again.
+    """
+    arr_scale = np.abs(fx)
     list_cols = []
     for int_j in range(x.size):
         arr_unit = np.zeros(x.size)
         arr_unit[int_j] = 1.0
         rise_over = partial(_rise_along, func=func, x=x, direction=arr_unit)
-        list_cols.append(_central_quotient(rise_over, x=float(x[int_j])))
+        list_cols.append(
+            _central_quotient(rise_over, x=float(x[int_j]), causes=causes, scale=arr_scale)
+        )
     return np.column_stack(list_cols)
 
 
@@ -704,31 +839,79 @@ def _make_jacobian(
     func: Callable[[NDArray[np.float64]], NDArray[np.float64]],
     *,
     jac: Callable[[NDArray[np.float64]], ArrayLike] | None,
-) -> Callable[[NDArray[np.float64]], NDArray[np.float64]]:
+    causes: list[Exception],
+) -> Callable[[NDArray[np.float64], NDArray[np.float64]], NDArray[np.float64]]:
     """Wrap the analytic Jacobian, or build a finite-difference one when none is given."""
     if jac is None:
-        return lambda x: _central_jacobian(func, x=x)
-    return lambda x: _checked_jacobian(jac, x=x)
+        return lambda x, fx: _central_jacobian(func, x=x, fx=fx, causes=causes)
+    return lambda x, _: _checked_jacobian(jac, x=x)
+
+
+@type_checker
+def _give_up(error: ValueError, *, first: bool, causes: list[Exception]) -> None:
+    """Raise ``error`` when it stops the first step, chained to a failed difference sample."""
+    if first:
+        raise error from (causes[-1] if causes else None)
+
+
+@type_checker
+def _solve_step(
+    matrix: NDArray[np.float64],
+    *,
+    rhs: NDArray[np.float64],
+    noise: float,
+    first: bool,
+    causes: list[Exception],
+) -> NDArray[np.float64] | None:
+    """Solve for the Newton step, or return ``None`` on a later singular Jacobian."""
+    _require_finite(matrix)
+    try:
+        return _solve_linear(matrix, rhs=rhs, noise=noise)
+    except ValueError as cls_error:
+        _give_up(cls_error, first=first, causes=causes)
+    return None
 
 
 @type_checker
 def _vector_step(
     func: Callable[[NDArray[np.float64]], NDArray[np.float64]],
     *,
-    jacobian: Callable[[NDArray[np.float64]], NDArray[np.float64]],
+    jacobian: Callable[[NDArray[np.float64], NDArray[np.float64]], NDArray[np.float64]],
     state: _Vector,
+    noise: float,
+    causes: list[Exception],
 ) -> _Vector:
-    """Solve ``J dx = -F`` and move by ``dx``."""
-    arr_dx = _solve_linear(jacobian(state.x), rhs=-state.fx)
+    """Solve ``J dx = -F`` and move by ``dx``, or mark the state stalled."""
+    causes.clear()
+    arr_jacobian = jacobian(state.x, state.fx)
+    arr_dx = _solve_step(
+        arr_jacobian,
+        rhs=-state.fx,
+        noise=noise,
+        first=bool(np.isinf(state.step).all()),
+        causes=causes,
+    )
+    if arr_dx is None:
+        return state._replace(stalled=True)
     arr_x = state.x + arr_dx
-    return _Vector(arr_x, func(arr_x), np.abs(arr_dx))
+    arr_noise = _rounding_level(arr_jacobian, x=arr_x)
+    return _Vector(arr_x, func(arr_x), np.abs(arr_dx), arr_noise)
 
 
 @type_checker
-def _vector_done(state: _Vector, *, tol: float) -> bool:
-    """Stop when every step component is within its own tolerance, or ``F`` is zero."""
-    arr_slack = tol + INT_ULP_FACTOR * sys.float_info.epsilon * np.abs(state.x)
-    bool_done = (state.step <= arr_slack).all() or not np.any(state.fx)
+def _vector_done(state: _Vector, *, tol: float, ceiling: float) -> bool:
+    """Stop when ``F`` is zero, or every step component is small.
+
+    A component is small by the rule of ``_open_done``, or when its step is at most ``tol`` and
+    every residual is down to rounding: an unknown that is zero beside non-zero ones only
+    jitters there.
+    """
+    arr_jitter = (state.step <= tol) & np.all(np.abs(state.fx) <= state.noise)
+    bool_collapsed = np.max(np.abs(state.fx)) <= ceiling
+    arr_small = (state.step <= _step_limit(tol, x=state.x)) | (
+        bool_collapsed & _lands_on_zero(state.x, step=state.step, tol=tol)
+    )
+    bool_done = (arr_small | arr_jitter).all() or not np.any(state.fx)
     return bool(np.isfinite(state.x).all() and np.isfinite(state.fx).all() and bool_done)
 
 
@@ -745,8 +928,10 @@ def newton_system(
 
     Each iteration solves ``J(x) dx = -F(x)`` with Gaussian elimination and partial
     pivoting (O(n^3)) and sets ``x += dx``. Quadratic convergence near a regular root.
-    Equations are scaled but unknowns are not, so a regular system whose unknowns differ
-    by about ``1e16`` in magnitude is rejected as singular.
+    Equations and unknowns are both scaled before pivoting. A pivot counts as zero when it
+    lies inside its error bound, built from a relative error of ``n`` times the machine epsilon
+    in each entry with ``jac``, and of ``n * 1.5e-8`` without it. A singular Jacobian at the
+    first step raises; later, the last iterate is returned with ``converged=False``.
 
     Parameters
     ----------
@@ -757,26 +942,32 @@ def newton_system(
     jac : Callable[[NDArray[np.float64]], ArrayLike] | None
         Analytic ``n x n`` Jacobian; a central finite difference is used when omitted.
     tol : float
-        Stop when every step component is at most
-        ``tol + 4 * sys.float_info.epsilon * abs(x_i)``, or ``func`` is exactly zero.
+        Stop when ``func`` is exactly zero, or every step component is at most
+        ``tol * min(1, abs(x_i)) + 4 * sys.float_info.epsilon * abs(x_i)``. A component also
+        passes on a step of at most ``tol`` that leaves ``abs(x_i)`` a hundredth of it, once the
+        largest residual is ``tol`` times its starting value, or on such a step once every
+        residual is at most ``64 eps`` times ``abs(jac) @ abs(x)``, its rounding level.
     max_iter : int
         Iteration budget.
 
     Returns
     -------
     VectorRootResult
-        Root vector, iteration count and convergence flag, which is ``False`` when ``func`` is
-        not finite at the root.
+        Root vector, iteration count and convergence flag. The flag is ``False`` when ``func``
+        is not finite at the root, and when a later Jacobian is singular.
 
     Raises
     ------
     ValueError
-        If the Jacobian is singular, ``x0`` is empty, ``x0``, ``func(x)`` or ``jac(x)`` has the
-        wrong shape, ``tol`` is not positive and finite, or ``max_iter`` is below 1.
+        If the first Jacobian is singular, any Jacobian is not finite, ``x0`` is empty, ``x0``,
+        ``func(x)`` or
+        ``jac(x)`` has the wrong shape, ``tol`` is not positive and finite, or ``max_iter``
+        is below 1.
     Exception
         Whatever the caller's function raises propagates unchanged, except a ``ValueError``
         or ``ArithmeticError`` from the widened finite-difference sample (no ``jac``),
-        which is suppressed and leaves that Jacobian entry at zero.
+        which keeps the narrow slope of that entry. A singular Jacobian raised in the same
+        step carries the last such error as ``__cause__``, which may not be its reason.
 
     Notes
     -----
@@ -795,14 +986,23 @@ def newton_system(
         _require_shape(arr_f, shape=x.shape, name="func(x)")
         return arr_f
 
-    jacobian = _make_jacobian(vector_func, jac=jac)
+    list_causes: list[Exception] = []
+    jacobian = _make_jacobian(vector_func, jac=jac, causes=list_causes)
+    float_noise = FLOAT_DIFFERENCE_NOISE if jac is None else sys.float_info.epsilon
     arr_x0 = as_float_array(x0).copy()
     _require_shape(arr_x0, shape=(arr_x0.size,), name="x0")
     _require_unknowns(arr_x0.size)
-    state, int_iter, bool_ok = _drive(
-        lambda s: _vector_step(vector_func, jacobian=jacobian, state=s),
-        converged=lambda s: _vector_done(s, tol=tol),
-        state=_Vector(arr_x0, vector_func(arr_x0), np.full(arr_x0.shape, math.inf)),
+    start = _Vector(
+        arr_x0, vector_func(arr_x0), np.full(arr_x0.shape, math.inf), np.zeros(arr_x0.shape)
+    )
+    float_ceiling = tol * float(np.max(np.abs(start.fx)))
+    state, int_iter, _ = _drive(
+        lambda s: _vector_step(
+            vector_func, jacobian=jacobian, state=s, noise=float_noise, causes=list_causes
+        ),
+        converged=lambda s: s.stalled or _vector_done(s, tol=tol, ceiling=float_ceiling),
+        state=start,
         max_iter=max_iter,
     )
-    return VectorRootResult(state.x, int_iter, bool_ok)
+    bool_ok = _vector_done(state, tol=tol, ceiling=float_ceiling)
+    return VectorRootResult(state.x, int_iter - state.stalled, bool_ok)
